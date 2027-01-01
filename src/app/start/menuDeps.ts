@@ -34,17 +34,24 @@ export function menuDeps(g: GameCore, entry: MenuEntry, o: MenuScene): MenuDeps 
       g.seat = { vesselId, name };
       link?.fly(g.seat);
     },
+    watch(watches, name) {
+      g.seat = { vesselId: null, name, watches };
+      link?.watch();
+    },
     seated(vesselId) {
       const s = o.scene();
       return g.up && s !== null && g.seat !== null && g.seat.vesselId === vesselId && s.sim.active !== s.home;
     },
     leaveSeat() {
+      const watched = g.seat?.watches !== undefined;
       g.seat = null;
       link?.fly(null);
       const s = o.scene();
-      if (!g.up || !s) return;
-      s.sim.use(s.home);
-      link?.shown(null);
+      if (g.up && s) {
+        s.sim.use(s.home);
+        link?.shown(null);
+      }
+      if (watched) link?.takeBack();
     },
     terrain: () => g.terrain,
     renderer: () => g.picture?.renderer ?? null,

@@ -27,7 +27,7 @@ it('is not left in the picture when it went while the page was being told everyt
   const at = { x: 6_371_000, y: 0, z: 0 };
   const stands = (id: string): void => {
     line.receive({ type: 'frames', entries: [{ index: 60, ref: { kind: 'body', body: 'earth' }, anchor: at }] });
-    line.receive({ type: 'nearSet', tick: ann.bot.session.replica.tick, entries: [{ is: 'came', what: 'vessel', id, vehicle: 0, revision: 0, rights: [] }, { is: 'rest', id, frame: 60, p: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } }] });
+    line.receive({ type: 'nearSet', tick: ann.bot.session.replica.tick, entries: [{ is: 'came', what: 'vessel', id, vehicle: 0, revision: 0, rights: [] }, { is: 'rest', id, frame: 60, p: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 }, channels: null }] });
   };
   const seen = (): string[] => [...ann.bot.session.near.statesAt(ann.bot.session.replica.tick).keys()].sort();
   const bob = seen();

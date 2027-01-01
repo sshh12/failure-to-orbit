@@ -3,20 +3,25 @@
  * the clock's tick, what rests as a place on the body that is said once. Whoever looks then only measures and compares.
  */
 import type { BodyId } from '@/core/contracts/defs';
+import type { FrameRef, FrameState, Motion } from '@/core/contracts/frames';
 import type { NearMotion } from '@/core/contracts/view';
 import type { NearSetMessage } from '@/core/contracts/wire';
+import { sameFrame } from '@/core/form/frame';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { accessBits } from '@/core/rights';
-import type { FarObject } from '@/sim/island';
+import { ALOFT, type FarObject } from '@/sim/island';
+import { passing } from '@/sim/person/frames';
+import { piecesAt } from '@/sim/modules/told';
 import { standsAt } from '@/sim/support/hold';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { accessOf } from './access';
 import { vesselOfRows } from './core';
 import type { Built, Structures } from './documentsOut';
 import { farSetNumber, islandNumber } from './frameTable';
-import type { Still, UniverseHost } from './host';
+import type { HostedIsland, Still, UniverseHost } from './host';
 import type { DirectoryPort } from './port';
+import { TPS } from './records';
 
 /** An exact Kepler orbit about a body through `r`, `v` at `tick`: what the samples of an island are counted from. */
 export interface NearOrigin {
@@ -49,13 +54,27 @@ export interface Moving extends Interest {
   /** Its island's own orbit; null: whoever looks makes one. */
   origin: NearOrigin | null;
   vessel: Vessel | Still;
+  /** What it stands, rolls or floats on, a ship or the ground, and how it goes there; null: it flies. */
+  on: { ref: FrameRef; m: Motion } | null;
 }
 
-/** What rests: its place in the frame that turns with the body. */
+/** What rests: its place on the body, or on the ship it lies on while she goes her way. */
 export interface Resting extends Interest {
   motion: 'resting';
+  /** The part it lies on; null: the body. */
+  on: FrameRef | null;
   p: Vec3;
   q: Quat;
+  /** Where that is on the body now. */
+  at: Vec3;
+  /** Where its moving pieces stand (`piecesAt`). Undefined: it is put away, and nobody was told of it yet (`Interests.piecesAtRest`). */
+  pieces: Uint8Array | null | undefined;
+}
+
+/** What is about a body on a clock, and of each that is told in the frame of a ship, which ship that is. */
+export interface Gathered {
+  things: readonly (Moving | Resting)[];
+  bearers: ReadonlyMap<string, string>;
 }
 
 /** What is said once of a vessel: how it is built, whose it is, and who may do what with it. The same object until one of them changes. */
@@ -73,6 +92,8 @@ export interface Whereabouts {
 
 /** What rested is looked at again after this long, ms: a parked fleet costs its neighbours nothing in between. What starts to move is seen at once, among what moves. */
 const LOOK_MS = 400;
+/** The pieces of what rests are looked at again so soon while they move, ms. */
+const STIR_MS = 100;
 /** It rests elsewhere when it is further than this from where it was, m, or turned by more than about this, rad. */
 const MOVED_M = 0.001;
 const TURNED = 1e-4;
@@ -82,6 +103,9 @@ const FORGET_MS = 30_000;
 interface Rested {
   thing: Resting;
   lookedMs: number;
+  /** When its pieces were looked at, and whether they had moved by then. */
+  piecesMs: number;
+  stirs: boolean;
 }
 
 /** A card, what it was made of, and when that was looked at last. */
@@ -102,16 +126,35 @@ function vehicleNumber(defs: Pick<DirectoryPort['defs'], 'vehicles'>, vehicleId:
   return known.get(vehicleId) ?? 0;
 }
 
-const rests = (v: Vessel): boolean => standsAt(v) !== null && !(v.thrust > 0);
+/** On what it lies and is not moved: a place on the body, or on a part of what bears it; null: it moves. */
+const restsOn = (v: Vessel): { on: FrameRef | null; p: Vec3; q: Quat } | null => {
+  if (v.thrust > 0 || v.hold === null) return null;
+  if (v.hold.frame.kind === 'part') return { on: v.hold.frame, p: v.hold.p, q: v.hold.q };
+  const at = standsAt(v);
+  return at && { on: null, p: at.p, q: at.q };
+};
+
+/** `a`: as they were told last; undefined: they were not. */
+const samePieces = (a: Uint8Array | null | undefined, b: Uint8Array | null | undefined): boolean => a === b || a === undefined || (a !== null && b !== null && b !== undefined && a.length === b.length && a.every((x, i) => x === b[i]));
+
+/** How something moves for somebody who rides a frame. */
+function motionIn(f: FrameState, { r, v, q, w }: { r: Vec3; v: Vec3; q: Quat; w: Vec3 }): Motion {
+  const p = quat.rotateInv(f.r, v3.sub(r, f.o));
+  const own = quat.normalize(quat.mul(quat.conj(f.r), q));
+  const by = passing({ o: r, r: q, v, w }, f, p);
+  return { p, q: own, v: by.v, w: quat.rotateInv(own, by.w) };
+}
 
 export class Interests {
   /** The pass the lists are of; what is asked for no pass is made for the one who asks. */
   private pass: number | null = null;
   private readonly ticks = new Map<string, number>();
-  private readonly lists = new Map<string, readonly (Moving | Resting)[]>();
+  private readonly lists = new Map<string, Gathered>();
   /** By clock and body, by id. */
   private readonly rested = new Map<string, Map<string, Rested>>();
   private readonly cards = new Map<string, Stated>();
+  /** Of this pass, where the moving pieces of each stand. */
+  private readonly pieces = new Map<string, Uint8Array | null>();
   private stamps = 0;
   private sweptMs = 0;
   /** Counts the passes. */
@@ -129,6 +172,7 @@ export class Interests {
     this.turn++;
     this.ticks.clear();
     this.lists.clear();
+    this.pieces.clear();
     const now = this.host.u.up;
     if (now - this.sweptMs < FORGET_MS) return;
     this.sweptMs = now;
@@ -152,10 +196,10 @@ export class Interests {
   }
 
   /** The members of the islands of a clock about a body, and what else of it moves there. What rests or coasts outside every island is asked of its surroundings (`parked`, `UniverseHost.stillNear`). */
-  gather(bodyId: BodyId, clockId: string): readonly (Moving | Resting)[] {
+  gather(bodyId: BodyId, clockId: string): Gathered {
     const key = `${clockId}|${bodyId}`;
-    let list = this.lists.get(key);
-    if (list) return list;
+    const had = this.lists.get(key);
+    if (had) return had;
     const { host } = this;
     const tick = this.tickOf(clockId);
     const out: (Moving | Resting)[] = [];
@@ -163,15 +207,25 @@ export class Interests {
       if (h.clockId !== clockId || h.island.bodyId !== bodyId) continue;
       const ref = h.island.reference;
       const origin = ref ? { bodyId, tick: ref.tick, r: ref.r0, v: ref.v0 } : null;
+      const turned = host.frames.orientAt(bodyId, tick / TPS);
       for (const m of h.island.members) {
-        if (rests(m.vessel)) out.push(this.stands(key, m.vessel.id, m.vessel.hold!.p, m.vessel.hold!.q, structureOf(m.vessel).boundingRadius, m.pilot !== null, h.id));
-        else out.push(this.moves(m.vessel, host.memberShownAt(h, m, tick), h.id, islandNumber(h.id), origin, m.pilot !== null));
+        const { vessel } = m;
+        const lies = restsOn(vessel);
+        if (lies === null) out.push(this.moves(vessel, host.memberShownAt(h, m, tick), h.id, islandNumber(h.id), origin, m.pilot !== null, this.upon(h, vessel, tick)));
+        else out.push(this.stands(key, vessel.id, lies, lies.on === null ? lies.p : quat.rotateInv(turned, host.memberShownAt(h, m, tick).r), tick, structureOf(vessel).boundingRadius, m.pilot !== null, h.id));
       }
     }
     const far = host.far(clockId);
     for (const o of far.moving) if (!o.removed && o.bodyId === bodyId) out.push(this.adrift(far, o, tick, clockId, key));
-    this.lists.set(key, (list = out));
-    return list;
+    const bearers = new Map<string, string>();
+    for (const { id, on } of out) {
+      const ref = on === null || 'kind' in on ? on : on.ref;
+      const ship = ref?.kind === 'part' ? host.u.carriers.of(ref.craft) : null;
+      if (ship?.kind === 'vessel') bearers.set(id, ship.vesselId);
+    }
+    const gathered = { things: out, bearers };
+    this.lists.set(key, gathered);
+    return gathered;
   }
 
   /** What rests on a body within `distance` of the point `p` of its own frame on this clock and is in no island, and those of `also` that do wherever they are; some lie a little beyond. */
@@ -192,7 +246,7 @@ export class Interests {
 
   /** Something that coasts clear of everything, as what moves. */
   coasting(clockId: string, s: Still): Moving {
-    return this.moves(s, s, null, farSetNumber(clockId), null, this.host.u.pilotsAboard(s.id).length > 0, this.radiusOf(s.id));
+    return this.moves(s, s, null, farSetNumber(clockId), null, this.host.u.pilotsAboard(s.id).length > 0, null, this.radiusOf(s.id));
   }
 
   /** Whether a craft of this account is part of a vessel. */
@@ -247,12 +301,52 @@ export class Interests {
   private adrift(far: ReturnType<UniverseHost['far']>, o: FarObject, tick: number, clockId: string, key: string): Moving | Resting {
     const v = o.vessel;
     const piloted = this.host.u.pilotsAboard(v.id).length > 0;
-    if (rests(v)) return this.stands(key, v.id, v.hold!.p, v.hold!.q, structureOf(v).boundingRadius, piloted, null);
-    return this.moves(v, { ...this.host.farStateAt(far, o, tick), q: v.q }, null, farSetNumber(clockId), null, piloted);
+    const lies = restsOn(v);
+    if (lies !== null && lies.on === null) return this.stands(key, v.id, lies, lies.p, tick, structureOf(v).boundingRadius, piloted, null);
+    return this.moves(v, { ...this.host.farStateAt(far, o, tick), q: v.q }, null, farSetNumber(clockId), null, piloted, null);
   }
 
-  private moves(vessel: Vessel | Still, s: { r: Vec3; v: Vec3; q: Quat }, islandId: string | null, island: number, origin: NearOrigin | null, piloted: boolean, radius = structureOf(vessel as Vessel).boundingRadius): Moving {
-    return { id: vessel.id, what: 'vessel', motion: 'arc', radius, piloted, islandId, stamp: 0, r: s.r, v: s.v, q: s.q, island, origin, vessel };
+  /**
+   * What a member is borne by, and how it goes there: the ship it stands on, be it through another that stands there too, else the
+   * ground or the sea. All of it is of one tick of the island, so nothing of the way they go together is in it.
+   */
+  private upon({ island }: HostedIsland, vessel: Vessel, tick: number): Moving['on'] {
+    const id = island.ridesOn(vessel.id);
+    if (id === null && !(vessel.contact.waterSubmersion > 0) && vessel.airborneTime > ALOFT) return null;
+    const borne = (ref: FrameRef, f: FrameState): Moving['on'] => {
+      const m = motionIn(f, { ...island.stateOf(vessel.id)!, q: vessel.q, w: vessel.w });
+      // (An island that stands a step behind the others: it has gone on meanwhile.)
+      return { ref, m: { ...m, p: v3.addScaled(m.p, m.v, (tick - island.tick) / TPS) } };
+    };
+    if (id === null) {
+      const { bodyId } = island;
+      const r = this.host.frames.orientAt(bodyId, island.tick / TPS);
+      return borne({ kind: 'body', body: bodyId }, { o: v3.zero(), r, v: v3.zero(), w: quat.rotateInv(r, this.host.u.system.spin(bodyId)) });
+    }
+    const bearer = island.member(id)!.vessel;
+    const part = bearer.parts[0]!;
+    const at = island.stateOf(id)!;
+    const arm = quat.rotate(bearer.q, part.pos);
+    const turns = quat.rotate(bearer.q, bearer.w);
+    const r = quat.normalize(quat.mul(bearer.q, part.rot));
+    return borne({ kind: 'part', craft: bearer.crafts[part.craft]!.craftId, part: part.instanceId }, { o: v3.add(at.r, arm), r, v: v3.add(at.v, v3.cross(turns, arm)), w: quat.rotateInv(r, turns) });
+  }
+
+  /** Where the moving pieces of something stand now, as others are told it; null: it has none, or nobody knows. */
+  piecesOf(id: string, tick: number): Uint8Array | null {
+    let now = this.pieces.get(id);
+    if (now === undefined) this.pieces.set(id, (now = this.structures.pieces(id, tick)));
+    return now;
+  }
+
+  /** The same of what rests, for whoever tells it. How something put away is built may not have been looked at yet, and that is work: ask when its turn comes, and not before. */
+  piecesAtRest(thing: Resting, tick: number): Uint8Array | null {
+    if (thing.pieces === undefined) thing.pieces = this.piecesOf(thing.id, tick);
+    return thing.pieces;
+  }
+
+  private moves(vessel: Vessel | Still, s: { r: Vec3; v: Vec3; q: Quat }, islandId: string | null, island: number, origin: NearOrigin | null, piloted: boolean, on: Moving['on'], radius = structureOf(vessel as Vessel).boundingRadius): Moving {
+    return { id: vessel.id, what: 'vessel', motion: 'arc', radius, piloted, islandId, stamp: 0, r: s.r, v: s.v, q: s.q, island, origin, vessel, on };
   }
 
   private radiusOf(id: string): number {
@@ -266,23 +360,31 @@ export class Interests {
     if (known && this.pass !== null && host.u.up - known.lookedMs < LOOK_MS) return known.thing;
     const o = host.outside(id);
     if (!o || o.clockId !== clockId || o.bodyId !== bodyId || !o.still || o.still.orbit !== null) return null;
-    return this.stands(key, id, o.still.p, o.still.q, this.radiusOf(id), host.u.pilotsAboard(id).length > 0, null);
+    return this.stands(key, id, { on: null, p: o.still.p, q: o.still.q }, o.still.p, this.tickOf(clockId), this.radiusOf(id), host.u.pilotsAboard(id).length > 0, null, true);
   }
 
-  private stands(key: string, id: string, p: Vec3, q: Quat, radius: number, piloted: boolean, islandId: string | null): Resting {
+  private stands(key: string, id: string, { on, p, q }: { on: FrameRef | null; p: Vec3; q: Quat }, at: Vec3, tick: number, radius: number, piloted: boolean, islandId: string | null, away = false): Resting {
     let there = this.rested.get(key);
     if (!there) this.rested.set(key, (there = new Map()));
+    const now = this.host.u.up;
     const known = there.get(id);
     const was = known?.thing;
-    if (known && was && v3.dist(was.p, p) <= MOVED_M && quat.angleBetween(was.q, q) <= TURNED) {
-      known.lookedMs = this.host.u.up;
+    const looks = !(away && was?.pieces === undefined) && (known === undefined || this.pass === null || now - known.piecesMs >= (known.stirs ? STIR_MS : LOOK_MS));
+    const pieces = looks ? this.piecesOf(id, tick) : was?.pieces;
+    const same = was !== undefined && samePieces(was.pieces, pieces);
+    const stirs = looks ? was !== undefined && !same : (known?.stirs ?? false);
+    const piecesMs = looks ? now : (known?.piecesMs ?? -Infinity);
+    if (known && was && same && (on === null ? was.on === null : was.on !== null && sameFrame(was.on, on)) && v3.dist(was.p, p) <= MOVED_M && quat.angleBetween(was.q, q) <= TURNED) {
+      Object.assign(known, { lookedMs: now, piecesMs, stirs });
+      was.pieces = pieces;
       was.radius = radius;
       was.piloted = piloted;
       was.islandId = islandId;
+      was.at = at;
       return was;
     }
-    const thing: Resting = { id, what: 'vessel', motion: 'resting', radius, piloted, islandId, stamp: ++this.stamps, p: { ...p }, q: { ...q } };
-    there.set(id, { thing, lookedMs: this.host.u.up });
+    const thing: Resting = { id, what: 'vessel', motion: 'resting', radius, piloted, islandId, stamp: ++this.stamps, on, p: { ...p }, q: { ...q }, at, pieces };
+    there.set(id, { thing, lookedMs: now, piecesMs, stirs });
     return thing;
   }
 }

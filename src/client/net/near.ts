@@ -13,7 +13,8 @@
  * asked for (./documents.ts). Until it is here the vessel is tracked and not drawn; one that was drawn already stays as it was until its
  * new document is here. So do two that docked, until the ship they are now is seen, and one that came apart, until its pieces are.
  * A stage is seen to fire when the structure says so, once. What stands on something that is not here yet, or no longer, is not drawn
- * either: it came to rest there, nothing more is said of it, and it is there again when its carrier is.
+ * either: it came to rest there, nothing more is said of it, and it is there again when its carrier is. Doors, wheels and flaps stand
+ * where the same samples say (./pieces.ts).
  *
  * The set IS the session's `FarSet` for the view (`PresentedHost.far`): `find` and `sync` are the two calls the presenter makes, and a
  * near vessel is in the snapshot as an object outside the island, solid.
@@ -27,7 +28,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { NEAR_ACC_MAX, NEAR_COARSE, NEAR_FINE, NEAR_TURN_MAX, ofAttitude15, ofByte } from '@/net';
 import { utOfTick } from '@/sim/clock';
-import { FarSet, IslandEnv, type BodyFrames, type FarObject, type TerrainPolicy } from '@/sim/island';
+import { ALOFT, FarSet, IslandEnv, type BodyFrames, type FarObject, type TerrainPolicy } from '@/sim/island';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit/kepler';
 import { builtOf, revisionOf, seenOf } from '@/sim/settlement/structure';
 import { assembleVessel, engineByThrust, eventPartId, partKeyOf, structureOf, throughAir, type CraftRuntime, type Vessel } from '@/sim/vessel';
@@ -37,7 +38,8 @@ import type { Handlers } from '../link/handlers';
 import type { Documents } from './documents';
 import type { Towns } from './towns';
 import { DrawnFrames, partFrame, partOf, type Drawn, type PartDrawn } from './frames';
-import { Delay, Eased, placed, slide, Track, within, type Sample } from './tracks';
+import { Pieces } from './pieces';
+import { Delay, Eased, FADE_MOST, placed, slide, Track, within, type Sample } from './tracks';
 
 /** The numbers of `UniverseRules.limits` that say how often a sample comes. */
 export interface NearRates {
@@ -86,7 +88,8 @@ interface Thing {
   bodyId: string | null;
   band: Band;
   track: Track;
-  eased: Eased;
+  /** What each of the last samples changed of the picture, the oldest first: every one fades by itself, however soon the next one comes. */
+  eased: { change: Eased; atMs: number }[];
   /** So far behind the viewer it is drawn, s; it is on its way to where its kind belongs. */
   behind: number;
   slidMs: number;
@@ -98,6 +101,7 @@ interface Thing {
   /** The structure drawn (null: not here yet) as the view's object, and which of what the server told that is. */
   object: FarObject | null;
   built: string | null;
+  pieces: Pieces;
   /** Never sampled: placed from the state it left the pilot's island with. */
   seeded: boolean;
   /** The last sample was set aside as implausible (the next one decides). */
@@ -153,6 +157,7 @@ export interface NearOptions {
   towns?: Towns;
 }
 
+const easedOnto = (t: Thing, m: Motion, nowMs: number): Motion => t.eased.reduce((at, { change }) => change.onto(at, nowMs), m);
 const helmOf = (v: Vessel): CraftRuntime | undefined => v.crafts[v.helm.craft];
 const throttleOf = (t: Thing): number => (t.engines.length === 0 ? 0 : t.engines.reduce((a, b) => a + b, 0) / t.engines.length);
 
@@ -216,6 +221,7 @@ export class NearSet extends FarSet {
     v.v = s.v;
     v.q = s.q;
     v.w = s.w;
+    t.pieces.show(this.shownAt(t));
     v.age = Math.max(0, (tick - o.bornTick) / TICKS_PER_SECOND);
     // (The server tells where it is and what its engines give, and nothing of the air: that is the body's own, wherever it is drawn.)
     const passed = Math.max(0, tick - o.reducedTick) / TICKS_PER_SECOND;
@@ -274,7 +280,7 @@ export class NearSet extends FarSet {
     this.deep++;
     try {
       const m = this.motion(t);
-      return m === null ? null : t.eased.onto(m, this.o.now());
+      return m === null ? null : easedOnto(t, m, this.o.now());
     } finally {
       this.deep--;
     }
@@ -373,6 +379,7 @@ export class NearSet extends FarSet {
         t.resting = true;
         t.engines = [];
         this.structure(t, m.tick);
+        if (e.channels !== null) t.pieces.hear(this.asTold(t), e.channels, m.tick);
       }
     }
   }
@@ -443,6 +450,7 @@ export class NearSet extends FarSet {
       t!.flameout = s.flameout;
       t!.engines = (s.arc?.thrust ?? []).map((x) => x / 65535);
       this.structure(t!, m.tick);
+      if (s.channels !== null) t!.pieces.hear(this.asTold(t!), s.channels, m.tick);
       this.engines(t!, m.tick);
     }
     this.gather();
@@ -509,7 +517,7 @@ export class NearSet extends FarSet {
     const drawn = goesOn ? this.drawnMotion(t) : null;
     if (!goesOn) {
       t.track.clear();
-      t.eased = new Eased();
+      t.eased = [];
     }
     t.bodyId = bodyId;
     t.band = band;
@@ -519,7 +527,12 @@ export class NearSet extends FarSet {
     t.goneMs = null;
     t.track.add(s);
     const right = drawn === null ? null : this.motion(t);
-    if (drawn !== null && right !== null) t.eased.from(drawn, right, nowMs);
+    if (drawn !== null && right !== null) {
+      t.eased = t.eased.filter((e) => nowMs - e.atMs < FADE_MOST);
+      const change = new Eased();
+      change.from(drawn, easedOnto(t, right, nowMs), nowMs);
+      t.eased.push({ change, atMs: nowMs });
+    }
     return t;
   }
 
@@ -550,16 +563,21 @@ export class NearSet extends FarSet {
 
   /** A vessel left the pilot's island as the replica held it (`Departure`, reason 'left'): its structure is known and it stays in view where it was until a sample names it. */
   know(vessel: Vessel, bodyId: string, tick: number, nowMs: number): void {
+    const borne = vessel.hold !== null || vessel.contact.waterSubmersion > 0 || vessel.airborneTime <= ALOFT;
     vessel.hold = null;
     let t = this.things.get(vessel.id);
     if (t === undefined || t.seeded) {
       const { mu, spin } = this.o.frames.info(bodyId);
       const { r, v, q } = vessel;
       const stands = v3.dist(v, v3.cross(spin, r)) < REST_SPEED.near;
+      const ground = this.places.bodyAt(bodyId, tick);
       // (Whichever band names it first: it is given the slower band's time to be named.)
       t = newThing(vessel.id, bodyId, 'far', nowMs);
       t.seeded = true;
-      t.track.add(stands ? standing(this.places.bodyAt(bodyId, tick), bodyId, tick, r, q) : { tick, ref: { kind: 'orbit', body: bodyId }, p: r, q, v, w: null, orbit: makeOrbit(bodyId, mu, r, v, utOfTick(tick)) });
+      // (What floats or rolls goes on as it went, and does not fall.)
+      if (stands) t.track.add(standing(ground, bodyId, tick, r, q));
+      else if (borne) t.track.add({ tick, ref: { kind: 'body', body: bodyId }, ...within(ground, { p: r, q, v, w: vessel.w }) });
+      else t.track.add({ tick, ref: { kind: 'orbit', body: bodyId }, p: r, q, v, w: null, orbit: makeOrbit(bodyId, mu, r, v, utOfTick(tick)) });
       this.things.set(vessel.id, t);
     }
     // (Sampled already, while it was still the island's: the samples keep its place, the island's vessel is its structure.)
@@ -567,6 +585,7 @@ export class NearSet extends FarSet {
     t.goneMs = null;
     const came = this.told.get(vessel.id);
     t.built = came && this.isAs(vessel, came) ? nameOf(came) : null;
+    if (t.built !== null) t.pieces.read(vessel);
     this.serial++;
   }
 
@@ -588,6 +607,12 @@ export class NearSet extends FarSet {
     this.engines(t, t.track.newest?.tick ?? this.places.tick);
   }
 
+  /** The structure of a thing when it is the one the server last told of; null: that one is still on its way. */
+  private asTold(t: Thing): Vessel | null {
+    const came = this.told.get(t.id);
+    return came !== undefined && t.built === nameOf(came) ? t.object!.vessel : null;
+  }
+
   /** The structure the server says a thing has, if it is another than the one drawn and is here; and the stages it shows were fired. */
   private structure(t: Thing, tick: number): void {
     const came = this.told.get(t.id);
@@ -595,6 +620,7 @@ export class NearSet extends FarSet {
     // (It came out of the pilot's own island: often there is nothing to ask for.)
     if (t.object !== null && t.built === null && this.isAs(t.object.vessel, came)) {
       t.built = nameOf(came);
+      t.pieces.read(t.object.vessel);
       return;
     }
     const made = this.build(t.id, came);
@@ -603,6 +629,7 @@ export class NearSet extends FarSet {
     t.built = nameOf(came);
     t.object = { ...this.objectOf(made, t.bodyId, tick), ...(old ? { revision: old.revision + 1, order: old.order, bornTick: old.bornTick } : {}) };
     this.serial++;
+    t.pieces.read(made);
     if (this.isPlaced(t)) this.takeIn(t, made);
     if (old === null) return;
     takeOver(old.vessel, made);
@@ -790,7 +817,7 @@ const delaysOf = (limits: NearRates): Record<Band, Delay> => ({
 });
 
 function newThing(id: string, bodyId: string | null, band: Band, nowMs: number): Thing {
-  return { id, bodyId, band, track: new Track(), eased: new Eased(), behind: 0, slidMs: nowMs, about: false, heardMs: nowMs, engines: [], flameout: false, object: null, built: null, seeded: false, doubted: false, resting: false, goneMs: null };
+  return { id, bodyId, band, track: new Track(), eased: [], behind: 0, slidMs: nowMs, about: false, heardMs: nowMs, engines: [], flameout: false, object: null, built: null, pieces: new Pieces(), seeded: false, doubted: false, resting: false, goneMs: null };
 }
 
 /** The sample of something that stands on the turning body `ground`, from where it is in space. */

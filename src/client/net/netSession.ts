@@ -41,6 +41,7 @@ import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { lookAheadWarpIndex, type WarpEvent } from '@/sim/orbit/warp';
 import { actOf, commandOf, BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, needsHelm, type SeatCommand, type SeatWord } from '@/sim/island';
+import { GROUND_LEAD } from '@/sim/island/terrainPolicy';
 import { controlProfiles } from '@/sim/control/stations';
 import { makersFor } from '@/sim/settlement/makers';
 import type { Vessel } from '@/sim/vessel';
@@ -339,6 +340,9 @@ const SEEN: ReadonlySet<ServerMessage['type']> = new Set<ServerMessage['type']>(
 
 /** What every call of a session that was disposed throws. */
 const DISPOSED = 'the session was disposed';
+/** What whoever only looks on holds of the terrain: the body below them, and near the ground all there is of that. How high they are is read at this band, m. */
+const [BODY_BELOW, GROUND_BELOW] = ['view', 'view:ground'];
+const BELOW_BAND = 1000;
 
 /** What the link store says of the picture while the link is being made again (`NetSession.linkChanged`; the cause follows in brackets). */
 const LEVERS_WAIT = 'The picture is held where the ship was last seen; your controls act when the link is back';
@@ -1016,8 +1020,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return at === null || !this.defs.bodies[at.bodyId]!.terrain || this.policy.isFinalAt(at.bodyId, at.dir);
   }
 
-  /** The place under the craft that is flown, near the ground, or under the player on their feet; null = none. */
+  /** The place under the craft that is flown, near the ground, or under the player on their feet, or under whoever looks on; null = none. */
   whereabouts(): { bodyId: string; dir: Vec3 } | null {
+    if (this.onlooker) return this.onlooker.over(REGION_CEILING);
     if (this.onFoot) return this.oneself.over();
     if (this.view.empty || !this.replica.island) return null;
     const s = this.view.subject();
@@ -1375,7 +1380,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The picture stands before a foreseen outcome only while the server can say what became of it.)
     this.replica.foresee = this.holdForeseen && this.client.phase === 'online';
     const was = this.weighed();
-    this.took(this.replica.advance(this.replica.tick, this.scheduler.now()));
+    this.took(this.replica.advance(this.replica.tick, this.scheduler.now()), nowMs - away + (this.lag * 1000) / Math.max(1, this.clockNow()?.rate ?? 1));
     this.countUnseen(was);
     if (this.replica.needsResync) this.askResync();
     if (this.cruiseLost === 'stated' && this.client.phase === 'online') this.standBack();
@@ -1669,6 +1674,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const before = onlooker.tick;
     if (!onlooker.advance()) return;
     this.link.viewing.say();
+    this.keepGroundBelow(onlooker);
     this.stepCount = onlooker.tick;
     this.revision++;
     // (What burns leaves its conic all the time; what coasts is measured anew with every sample, and once a second is enough.)
@@ -1680,6 +1686,27 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (unnamed !== null) this.driver.enter((s) => s.lookupNames(unnamed.vessels, unnamed.accounts));
     this.lag = onlooker.lag;
     this.touch();
+  }
+
+  /**
+   * The ground below whoever looks on. No island holds it for them: the body is asked for while they are high, whichever it is, and
+   * near the ground all there is of that, as under a craft.
+   */
+  private keepGroundBelow(onlooker: Onlooker): void {
+    const at = onlooker.over(REGION_CEILING, GROUND_LEAD);
+    this.regions.keep('craft', at);
+    const { policy } = this;
+    const { terrain } = this.deps;
+    if (at === null || !this.defs.bodies[at.bodyId]!.terrain) {
+      for (const slot of [GROUND_BELOW, BODY_BELOW]) if (policy.stateOf(slot) !== null) policy.drop(slot);
+      return;
+    }
+    const { bodyId, dir, ahead, height } = at;
+    policy.hold(BODY_BELOW, bodyId, false);
+    if (policy.stateOf(BODY_BELOW) === 'refused') policy.retry(BODY_BELOW);
+    const low = terrain.bodyLoaded(bodyId, dir) && height < terrain.stableHeightAt(bodyId, dir, BELOW_BAND) + (terrain.stableSurfaceBoundAt(bodyId, dir, BELOW_BAND) ?? 0) + this.rules.terrain.requestRadarAltitude;
+    if (low) policy.follow(GROUND_BELOW, bodyId, this.frames.info(bodyId).radius, dir, ahead);
+    else if (policy.stateOf(GROUND_BELOW) !== null) policy.drop(GROUND_BELOW);
   }
 
   /** What is drawn for one who only looks on, and the vessel followed. */
@@ -2035,7 +2062,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     if (was && this.view.present && this.active?.id === was.id && this.active.parts.length === was.parts) this.plan.flewUnseen(this.view.subject(), was.kg);
   }
 
-  private took(c: Correction | null): void {
+  /** `drawnMs`: when the picture stood at the tick that was put right; it has gone on since. */
+  private took(c: Correction | null, drawnMs = this.scheduler.now()): void {
     // (A restore makes a new island of new vessel objects, whether or not what was drawn moved.)
     this.syncRoster();
     this.judged();
@@ -2061,7 +2089,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         size = d;
         worst ??= id;
       }
-      if (this.offsets.add(id, off, now)) {
+      // (One's own craft answers one's own hands at once. What others do with theirs is heard late, and theirs gather pace in the picture too.)
+      const { pace, ...placed } = off;
+      if (this.offsets.add(id, id === this.activeId || !pace ? placed : { ...placed, pace: v3.scale(pace, this.clockNow()?.rate ?? 1) }, drawnMs)) {
         if (d === size && jumped === null) worst = id;
       } else if (jumped === null || d > jumped) {
         jumped = d;

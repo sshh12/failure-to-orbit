@@ -217,11 +217,25 @@ export function checkpointAll(host: HostImpl): string[] {
   return carrying.sort(byId);
 }
 
+/** So much of its cadence a checkpoint waits at most for a tick behind which nothing will be wanted: a few seconds of a minute. */
+const WAITS = 1 / 16;
+
 /** The checkpoint of an island is due (`HostOptions.checkpoints`: by ticks, or by the bytes its journal has grown by). */
 export function checkpointDue(host: HostImpl, h: HostedIsland): boolean {
   const c = host.cadence;
+  if (c === null || h.tail) return false;
   // (By the ticks it was STEPPED, not by those it passed on rails or rested through: `CheckpointCadence`.)
-  return c !== null && !h.tail && (h.stepped >= c.ticks || h.journalBytes >= c.journalBytes);
+  const over = Math.max(h.stepped / c.ticks, h.journalBytes / c.journalBytes) - 1;
+  return over >= WAITS || (over >= 0 && allIsHeard(host, h));
+}
+
+/**
+ * All that the drivers have done up to now is here. Behind a checkpoint no late hand goes back, and their own craft would jump under
+ * them; but a line keeps its order, and of whom something for this tick or a later one is here nothing for an earlier one will come.
+ */
+function allIsHeard(host: HostImpl, h: HostedIsland): boolean {
+  const ahead = new Set(host.queuedInputs.get(h.id)?.flatMap((q) => (q.tick >= h.island.tick ? [q.accountId] : [])));
+  return h.island.goesBackFor().every((account) => ahead.has(account));
 }
 
 /**

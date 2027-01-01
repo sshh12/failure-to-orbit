@@ -48,7 +48,7 @@ import { applyOp, applyReported, checksumOf } from './ops';
 import { contactTolerance, inContact, outcomeLost, outcomePending, replicaLost } from './outcomes';
 import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
 import { wakeUnsupported } from './rest';
-import { forgetPast } from './rewind';
+import { forgetPast, goesBackFor } from './rewind';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import { type Somebody, putPeople, somebody } from './persons';
@@ -487,6 +487,10 @@ export class IslandImpl implements Island {
 
   letPastGo(): void {
     forgetPast(this);
+  }
+
+  goesBackFor(): string[] {
+    return goesBackFor(this);
   }
 
   hintImpact(vesselId: string, point: { bodyId: string; latitude: number; longitude: number } | null): void {

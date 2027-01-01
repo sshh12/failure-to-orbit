@@ -1207,6 +1207,8 @@ export interface Island {
    * the journal's next inputs calls it when it takes them, and when it takes them up again, or the two go back differently.
    */
   letPastGo(): void;
+  /** Who steers a craft that a late input of theirs can still go back with. */
+  goesBackFor(): string[];
   /**
    * Null when no terrain request is in flight; otherwise a promise that settles when every request so far is
    * ANSWERED. Asked before every `step` and `advanceTo` and awaited, it is the whole protocol while the

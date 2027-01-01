@@ -105,11 +105,8 @@ export function seenOf(v: Vessel, defs: DefLibrary): StructureDoc {
   };
 }
 
-/** What anybody may see of a vessel that is put away as `doc`: the same as of the one that flew. */
-export function seenIn(id: string, doc: StructureDoc, defs: DefLibrary): StructureDoc {
-  const { vessel } = joined(id, '', doc, defs);
-  return { crafts: doc.crafts.map((c) => seenCraft(c, vessel)), links: doc.links, place: doc.place };
-}
+/** What anybody may see of a vessel that is put away as `doc`: the same as of the one that flew. `vessel`: the one it describes (`joined`). */
+export const seenIn = (doc: StructureDoc, vessel: Vessel): StructureDoc => ({ crafts: doc.crafts.map((c) => seenCraft(c, vessel)), links: doc.links, place: doc.place });
 
 /**
  * THE REVISION OF A VESSEL IS A HASH OF WHAT IS SEEN OF HOW IT IS BUILT, never 0. That says nothing that changes by itself all the time, so

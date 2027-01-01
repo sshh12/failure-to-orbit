@@ -113,6 +113,13 @@ export function forgetPast(island: IslandImpl, rec?: Rec): void {
   if (t.pasts.size === 0) t.moments.clear();
 }
 
+/** Whoever steers a craft of which something is kept. */
+export function goesBackFor(island: IslandImpl): string[] {
+  const pasts = times.get(island)?.pasts;
+  if (pasts === undefined || pasts.size === 0) return [];
+  return [...island.seats].flatMap(([account, { vesselId }]) => (pasts.has(island.rec(vesselId)!) ? [account] : []));
+}
+
 /**
  * What an input did to a craft besides its own step: a sample is remembered with its tick, anything else ends what is kept. `made`: what
  * the island judged to come of it.

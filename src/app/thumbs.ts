@@ -427,7 +427,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const bind = hands.now.mode?.binds.find((b) => b.touch.some((t) => t.slot === p.slot && t.part === null));
       const at = profile?.channels.findIndex((c) => c.id === bind?.channel) ?? -1;
       const c = profile?.channels[at];
-      if (!c || c.rest === 'spring') out[p.slot] = { asked: touch.pull(p.slot) ?? 0, applied: null, other: false };
+      // (The speed of a camera is the hands' alone: nobody else has it, and it stays where it was put.)
+      const camera = bind?.channel.startsWith('view.') ? now?.view[bind.channel.slice(5)] : undefined;
+      if (camera !== undefined) out[p.slot] = { asked: camera, applied: null, other: false };
+      else if (!c || c.rest === 'spring') out[p.slot] = { asked: touch.pull(p.slot) ?? 0, applied: null, other: false };
       else out[p.slot] = { asked: (now?.values[at] ?? 0) / 127, applied: (s.viewer?.station?.applied[at] ?? 0) / 127, other: (drivers[groups.indexOf(c.group)] ?? 'hand') !== 'hand' };
     }
     return out;

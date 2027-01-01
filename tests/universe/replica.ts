@@ -24,7 +24,7 @@ import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { NEAR_ACC_MAX } from '@/net';
+import { NEAR_ACC_MAX, NEAR_TURN_MAX } from '@/net';
 import { quantizePose, toAttitude15, toByte, type Attitude15 } from '@/net/codec/quant';
 import { controlProfiles } from '@/sim/control/stations';
 import { decodeIsland, decodeIslandInput, inputOfCommandEvent, opOfWire, type Island, type IslandInput } from '@/sim/island';
@@ -36,13 +36,14 @@ import { TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 
 /** The near tier on the wire's grids. */
-export const NEAR_GRIDS: Pick<NearOptions, 'attitude' | 'felt'> = {
+export const NEAR_GRIDS: Pick<NearOptions, 'attitude' | 'felt' | 'turn'> = {
   attitude: (q) => {
     const on: Attitude15 = { attLargest: 0, qa: 0, qb: 0, qc: 0 };
     toAttitude15(q, on);
     return [on.attLargest, on.qa, on.qb, on.qc];
   },
   felt: (a) => toByte(a, NEAR_ACC_MAX),
+  turn: (w) => toByte(w, NEAR_TURN_MAX),
 };
 
 /** Through the wire: the messages a client holds after decoding the frame a server encoded. */

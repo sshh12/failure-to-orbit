@@ -4,15 +4,20 @@
  *   nearSet   once: what came near and what it is, where it stands if it rests, that it left;
  *   near      again and again: what moves, what matters most first, as far as the session's share of the line goes.
  *
- * WHAT RESTS IS NEVER SAMPLED: it is told once as a place on its body, and again only when it rests in another place.
+ * WHAT RESTS IS NEVER SAMPLED: it is told once as a place on its body, or on the ship it lies on, and again only when it rests in another
+ * place. What moves on something is told in the frame of that, be it a deck or the ground: so it stays on it, however late it is heard of.
+ * Of the pieces that move on a vessel (src/sim/modules/told.ts) the same holds: they are told when they move, and while the vessel does all
+ * of them again now and then, for a sample may never arrive.
  */
 import type { NearOriginMessage, UniverseRules } from '@/core/contracts/net';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { PersonDoc } from '@/core/contracts/person';
 import { craftOfView, type View } from '@/core/contracts/view';
-import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage } from '@/core/contracts/wire';
+import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage, NearSupported } from '@/core/contracts/wire';
 import { conicApsides } from '@/core/math/conic';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { sayPieces } from '@/sim/modules/told';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
 import type { FrameTable } from './frameTable';
@@ -23,8 +28,8 @@ import { TPS } from './records';
 
 /** The wire's near-tier attitude (`toAttitude15` of src/net: the index of the largest component and the three others on its grid). */
 export type NearAttitude = (q: Quat) => [0 | 1 | 2 | 3, number, number, number];
-/** The wire's grid of an acceleration felt, m/s^2 (`toByte` of src/net with the greatest it carries). */
-export type NearAcceleration = (a: number) => number;
+/** The wire's grid of an acceleration felt, m/s^2, or of a turning rate, rad/s (`toByte` of src/net with the greatest it carries). */
+export type NearByte = (a: number) => number;
 
 /** What the tier is asked with: the wire's grids. The distances are the rules' unless a session has others. */
 export interface NearOptions {
@@ -39,7 +44,8 @@ export interface NearOptions {
   /** Up-time of the pass, ms: what is gathered is shared by everybody who asks with the same. Absent: gathered for this call. */
   pass?: number;
   attitude: NearAttitude;
-  felt: NearAcceleration;
+  felt: NearByte;
+  turn: NearByte;
 }
 
 /** The near tier of one session at one time, to be sent in this order; null is nothing to say. */
@@ -73,6 +79,7 @@ const SAVED_S = 1;
 const SAMPLE_BYTES = 14;
 const CAME_BYTES = 60;
 const REST_BYTES = 20;
+const ON_BYTES = 34;
 const MESSAGE_BYTES = 14;
 /** Nothing within reach waits longer than this for its turn, s, while the line has room at all. */
 const LONGEST_S = 4;
@@ -97,6 +104,12 @@ const ANCHOR_REACH = 8000;
 /** Units per metre of the near tier's fine and coarse grids (1 mm and 1 m; the wire's `NEAR_FINE`, `NEAR_COARSE`). */
 const NEAR_FINE_GRID = 1000;
 const NEAR_COARSE_GRID = 1;
+/** A pose on something is in short numbers: m from its frame's origin or anchor, and m/s. What is beyond them is told as if it flew. */
+const ON_REACH = 8388;
+const ON_SPEED = 327;
+/** Of the moving pieces in a sample, and when whatever moves is told all of them again, ms. */
+const PIECES_BYTES = 64;
+const PIECES_MS = 1000;
 const THRUST_GRID = 65535;
 
 /** The thrust of each engine that burns, in the order of the parts. */
@@ -136,6 +149,19 @@ function arcOf(m: Moving, thrust: number[], at: { r: Vec3; v: Vec3 }, coarse: bo
   };
 }
 
+/** In the frame `frame`, from whose origin or anchor `p` is; null: it is beyond the numbers of that. */
+function supportedOf({ v, q, w }: NonNullable<Moving['on']>['m'], frame: number, p: Vec3, vessel: Moving['vessel'], o: NearOptions): NearSupported | null {
+  const reach = (a: Vec3): number => Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z));
+  if (!(reach(p) < ON_REACH && reach(v) < ON_SPEED)) return null;
+  const [attLargest, qa, qb, qc] = o.attitude(q);
+  const a = 'parts' in vessel ? quat.rotate(q, vessel.properAccel) : v3.zero();
+  const on = (x: number, steps: number): number => Math.round(x * steps) + 0;
+  return {
+    frame, px: on(p.x, 1000), py: on(p.y, 1000), pz: on(p.z, 1000), vx: on(v.x, 100), vy: on(v.y, 100), vz: on(v.z, 100),
+    attLargest, qa: qa + 0, qb: qb + 0, qc: qc + 0, tx: o.turn(w.x) + 0, ty: o.turn(w.y) + 0, tz: o.turn(w.z) + 0, ax: o.felt(a.x) + 0, ay: o.felt(a.y) + 0, az: o.felt(a.z) + 0,
+  };
+}
+
 /** Bytes of a whole number as the wire writes one. */
 function lengthOf(x: number): number {
   let n = 1;
@@ -153,6 +179,9 @@ interface Told {
   /** `Interest.stamp` of the place it was said to rest at; 0: it was last said to move. */
   stamp: number;
   sampledMs: number;
+  /** Where its pieces were said to stand (-1: nothing was said), and when all of them were last. */
+  pieces: Int16Array;
+  piecesMs: number;
 }
 
 /** What the tier keeps for a session. */
@@ -317,12 +346,25 @@ export class NearView {
     }
     const turns: Turn[] = [];
     const orbits = new Set<number>();
+    const { things, bearers } = interests.gather(eye.bodyId, eye.clockId);
+    const distanceTo = (thing: Moving | Resting): number => (thing.motion === 'arc' ? v3.dist(thing.r, eye.r) : v3.dist(thing.at, at));
+    const isSeen = (thing: Moving | Resting, distance: number): boolean => distance <= reach || thing.piloted || eye.followed.has(thing.id);
+    // WHAT BEARS SOMETHING THAT IS TOLD IS TOLD WITH IT, however far off and whoever's it is, and as often: the place of that is in its frame.
+    const followed = new Set(eye.followed);
+    const bears = new Set<string>();
+    if (bearers.size > 0) {
+      for (const thing of things) {
+        if (!bearers.has(thing.id) || !isSeen(thing, distanceTo(thing))) continue;
+        const along = eye.followed.has(thing.id) ? followed : bears;
+        for (let id = bearers.get(thing.id); id !== undefined && !along.has(id); id = bearers.get(id)) along.add(id);
+      }
+    }
     const consider = (thing: Moving | Resting): void => {
       if (thing.islandId !== null && thing.islandId === sent) return;
       const moves = thing.motion === 'arc';
-      const distance = moves ? v3.dist(thing.r, eye.r) : v3.dist(thing.p, at);
-      const followed = eye.followed.has(thing.id);
-      if (distance > reach && !thing.piloted && !followed) return;
+      const distance = distanceTo(thing);
+      const isFollowed = followed.has(thing.id);
+      if (!isSeen(thing, distance) && !isFollowed && !bears.has(thing.id)) return;
       if (here.has(thing.id)) return;
       // (Whoever drifts out into the other band has not left.)
       here.add(thing.id);
@@ -332,17 +374,17 @@ export class NearView {
       const since = told && told.sampledMs >= 0 ? (nowMs - told.sampledMs) / 1000 : LONGEST_S;
       if (!moves) {
         if (told?.stamp === thing.stamp && told.card === card) return;
-      } else if (distance > nearBand || (!('parts' in thing.vessel) && !followed)) {
+      } else if (distance > nearBand || (!('parts' in thing.vessel) && !isFollowed)) {
         // (What is far off, and what its last sample still says the way of.)
         if (!slow || (!due && since < CAUGHT_UP_S)) return;
       }
       const d = Math.max(1, distance - thing.radius);
       const closing = moves ? v3.dist(thing.v, eye.v) : v3.len(drift);
-      const relation = followed ? FOLLOWED : interests.owns(this.accountId, thing.id) ? OWN : thing.piloted ? PILOTED : 1;
+      const relation = isFollowed ? FOLLOWED : interests.owns(this.accountId, thing.id) ? OWN : thing.piloted ? PILOTED : 1;
       const score = Math.max(1e-5, Math.min(1, thing.radius / d)) * (1 + Math.min(4, closing / d / CROSSING)) * relation * since;
-      turns.push({ thing, told, card, distance, first: followed ? 2 : since >= LONGEST_S ? 1 : 0, score });
+      turns.push({ thing, told, card, distance, first: isFollowed ? 2 : since >= LONGEST_S ? 1 : 0, score });
     };
-    for (const thing of interests.gather(eye.bodyId, eye.clockId)) consider(thing);
+    for (const thing of things) consider(thing);
     const coasting = (within: number, followed: readonly string[]): void => {
       for (const s of host.stillNear({ clockId: eye.clockId, bodyId: eye.bodyId, at: eye.r, tick: eye.tick, reach: within, resting: false, followed })) if (s.coasts) consider(interests.coasting(eye.clockId, s));
     };
@@ -353,8 +395,8 @@ export class NearView {
       for (const thing of due ? interests.parked(eye.bodyId, eye.clockId, at, reach, also) : this.waiting.slice(0, CATCH_UP)) consider(thing);
     } else {
       // (What coasts is where its last sample says it will be: the slow turn is often enough for all but what is followed.)
-      const followed = [...eye.followed].filter((id) => !here.has(id));
-      if (followed.length > 0) coasting(0, followed);
+      const missing = [...eye.followed].filter((id) => !here.has(id));
+      if (missing.length > 0) coasting(0, missing);
     }
     turns.sort((a, b) => b.first - a.first || b.score - a.score);
 
@@ -368,14 +410,16 @@ export class NearView {
         waits = true;
         break;
       }
-      const place = thing.motion === 'arc' ? null : this.frames.placeOf(eye.bodyId, thing.p, ANCHOR_REACH);
+      const place = thing.motion === 'arc' ? null : this.placeOn(eye, thing.on, thing.p);
       if (thing.motion === 'resting' && place === null) {
         waits = true;
         continue;
       }
       const card = known ?? interests.cardOf(thing);
-      const t: Told = told ?? { card, stamp: 0, sampledMs: -1 };
+      const t: Told = told ?? { card, stamp: 0, sampledMs: -1, pieces: new Int16Array(0), piecesMs: -Infinity };
       if (told?.card !== card) {
+        // (It may be built otherwise, and its pieces are others.)
+        t.piecesMs = -Infinity;
         entries.push(card);
         left -= CAME_BYTES;
       }
@@ -383,18 +427,30 @@ export class NearView {
       this.told.set(thing.id, t);
       if (thing.motion === 'resting') {
         t.stamp = thing.stamp;
-        entries.push({ is: 'rest', id: thing.id, frame: place!.frame, p: place!.p, q: thing.q });
-        left -= REST_BYTES;
+        const pieces = interests.piecesAtRest(thing, eye.tick);
+        entries.push({ is: 'rest', id: thing.id, frame: place!.frame, p: place!.p, q: thing.q, channels: pieces && sayPieces(pieces, new Int16Array(pieces.length).fill(-1), Infinity) });
+        t.piecesMs = -Infinity;
+        left -= REST_BYTES + (pieces?.length ?? 0);
         continue;
       }
       t.stamp = 0;
       t.sampledMs = nowMs;
       const coarse = distance > nearBand;
+      const thrust = thrustOf(thing.vessel);
+      const channels = this.piecesFor(t, interests.piecesOf(thing.id, eye.tick), nowMs);
+      left -= channels?.length ?? 0;
+      const about = { id: thing.id, flameout: flamedOut(thing.vessel), piloted: thing.piloted, channels };
+      const supported = thing.on !== null && thrust.length === 0 ? this.supported(eye, thing.on, thing.vessel, o) : null;
+      if (supported !== null) {
+        left -= ON_BYTES;
+        (coarse ? far : near).push({ ...about, arc: null, supported });
+        continue;
+      }
       const from = used.get(thing.island) ?? this.origin(thing, eye, reach, out.origins);
       used.set(thing.island, from);
-      const arc = arcOf(thing, thrustOf(thing.vessel), from, coarse, o);
+      const arc = arcOf(thing, thrust, from, coarse, o);
       left -= bytesOf(arc);
-      (coarse ? far : near).push({ id: thing.id, arc, supported: null, flameout: flamedOut(thing.vessel), piloted: thing.piloted, channels: null });
+      (coarse ? far : near).push({ ...about, arc, supported: null });
     }
     if (due) this.waiting = waits ? turns.flatMap(({ thing }) => (thing.motion === 'resting' && this.told.get(thing.id)?.stamp !== thing.stamp ? [thing] : [])) : [];
     else if (slow) this.waiting = this.waiting.filter((thing) => this.told.get(thing.id)?.stamp !== thing.stamp);
@@ -404,6 +460,26 @@ export class NearView {
     if (due) for (const island of [...this.origins.keys()]) if (!orbits.has(island)) this.origins.delete(island);
     if (near.length > 0) out.near = { type: 'near', band: 'near', tick: eye.tick, vessels: near };
     if (far.length > 0) out.far = { type: 'near', band: 'far', tick: eye.tick, vessels: far };
+  }
+
+  /** A place on a part, or on the body: the number of its frame, and where it is from there. Null: there is no number free. */
+  private placeOn(eye: Eye, on: FrameRef | null, p: Vec3): { frame: number; p: Vec3 } | null {
+    return on === null || on.kind === 'body' ? this.frames.placeOf(eye.bodyId, p, ANCHOR_REACH) : { frame: this.frames.numberOf(on), p };
+  }
+
+  private supported(eye: Eye, { ref, m }: NonNullable<Moving['on']>, vessel: Moving['vessel'], o: NearOptions): NearSupported | null {
+    const at = this.placeOn(eye, ref, m.p);
+    return at && supportedOf(m, at.frame, at.p, vessel, o);
+  }
+
+  /** What a sample says of the pieces of a thing. */
+  private piecesFor(t: Told, now: Uint8Array | null, nowMs: number): Uint8Array | null {
+    if (now === null) return null;
+    if (nowMs - t.piecesMs >= PIECES_MS || t.pieces.length !== now.length) {
+      t.pieces = new Int16Array(now.length).fill(-1);
+      t.piecesMs = nowMs;
+    }
+    return sayPieces(now, t.pieces, PIECES_BYTES);
   }
 
   /** Bytes there are for this turn. */

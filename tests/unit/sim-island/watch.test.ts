@@ -6,6 +6,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
 import { DECK_TOP, floatingHull, hullOf, yardSetup } from '../docking/stacks';
+import { harbour, seaAt, ship } from '../sim-modules/harbour';
 import { Driver, onDeck } from '../sim-modules/roads';
 import { islandAt, loadLibrary, type Setup, setup } from './helpers';
 import { block, Documents, lander, near, siteOn, withTown } from './town';
@@ -62,6 +63,39 @@ describe('over the deck of a ship', () => {
       island.step();
       if (i > 12) expect(island.member(id)!.thresholdWatch, `tick ${i}`).toBe(false);
     }
+  });
+});
+
+describe('on the open sea', () => {
+  const DEEP = 4000;
+  /** Put on the water under way, or `height` metres over it: the ticks it was watched at, and the one it broke at. */
+  const sails = (vehicle: string, height: number, seconds: number): { watched: number[]; broke: number | null } => {
+    const sea = harbour(lib, 1, DEEP, false);
+    const island = seaAt(sea, 'authoritative', false);
+    const v = ship(sea, vehicle, 'it', { x: 3000, y: 0, heading: 0.5, speed: 8, z: height });
+    const parts = v.parts.length;
+    island.add(v);
+    const watched: number[] = [];
+    for (let i = 0; i < seconds * 120; i++) {
+      island.step();
+      const m = island.member('it');
+      if (m === null || m.vessel.parts.length < parts) return { watched, broke: i };
+      if (m.thresholdWatch) watched.push(i);
+    }
+    return { watched, broke: null };
+  };
+
+  it.each(['fleet-carrier', 'harbour-tug', 'rescue-boat'])('a %s goes up and down in the swell, and whoever steers her is not held back by a watch', (vehicle) => {
+    const { watched, broke } = sails(vehicle, 0, 30);
+    expect(broke).toBeNull();
+    expect(watched.filter((tick) => tick > 10 * 120)).toEqual([]);
+  });
+
+  it('a car that is dropped into it from the height of a house is watched until the water breaks it', () => {
+    const { watched, broke } = sails('jeep', 6, 10);
+    expect(broke).not.toBeNull();
+    expect(broke! - watched.length).toBeLessThan(60);
+    expect(watched.at(-1)).toBe(broke! - 1);
   });
 });
 

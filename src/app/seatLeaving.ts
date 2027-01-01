@@ -49,5 +49,5 @@ export function leaveSeat(universe: Pick<UniverseCommands, 'detach'>, report: (m
   );
 }
 
-/** What a player reads while their session is on its way. */
-export const joiningWords = (vesselId: string | null): string => (vesselId === null ? 'Waiting for the ground to stand on' : 'Joining your ship');
+/** What a player reads while their session is on its way. `watches`: they only look on. */
+export const joiningWords = (vesselId: string | null, watches = false): string => (watches ? 'Opening the view' : vesselId === null ? 'Waiting for the ground to stand on' : 'Joining your ship');
