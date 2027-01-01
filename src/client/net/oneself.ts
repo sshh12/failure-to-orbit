@@ -175,8 +175,9 @@ export class Oneself {
     const stride = cutStride(island.rate);
     const steps = (island.tick % stride) / stride - (lag * TICKS_PER_SECOND) / stride;
     const before = person.mode === 'path' || person.mode === 'ladder' ? this.h.before(island.tick) : null;
-    // (By a timed way nothing says how fast they go: they are drawn between their last two steps.)
-    let p = before !== null && sameFrame(before.frame, person.frame) ? v3.lerp(before.p, person.p, Math.max(0, steps)) : v3.addScaled(person.p, person.v, steps / STEPS_PER_SECOND);
+    // (By a timed way nothing says how fast they go: they are drawn between their last two steps. And where hands took hold in the last
+    // one they are there at once: they may have floated before, told by the hips.)
+    let p = before !== null && (before.mode === 'path' || before.mode === 'ladder') && sameFrame(before.frame, person.frame) ? v3.lerp(before.p, person.p, Math.max(0, steps)) : v3.addScaled(person.p, person.v, steps / STEPS_PER_SECOND);
     const aside = this.h.aside(island.tick);
     if (aside !== null) p = v3.add(p, aside.move);
     // One's own look is the hand's of this very moment.
