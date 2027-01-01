@@ -340,6 +340,8 @@ interface SentCommand {
   structural: boolean;
   kind: string;
   setting: string | null;
+  /** The seat's own duty, which nobody pressed: nobody is told when nothing comes of it. */
+  unasked?: boolean;
 }
 
 /** The buttons that part the craft or move its legs: shown before the server's answer only where nothing else could have changed the craft. */
@@ -1469,9 +1471,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       const island = this.replica.island;
       const seat = island !== null ? island.seatOf(this.accountId) : null;
       if (island !== null && island.member(seat !== null ? seat.vesselId : vesselId)?.pilot !== this.accountId) return { appliedTick: tick, accepted: false, reason: 'Not at the helm' };
-      return taken(this.press(input));
+      return taken(this.press(input, true));
     }
-    return taken(this.press(input.command));
+    return taken(this.press(input.command, true));
   }
 
   /** What an advance of the replica changed of the session's view of it. */
@@ -2695,7 +2697,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
    * An act of the station held: sent stamped with the tick the replica stands at; applied here at once when its profile
    * says so and it may be shown before the server, else where the answer says.
    */
-  private press(command: SeatCommand): CommandResult {
+  private press(command: SeatCommand, unasked = false): CommandResult {
     if (this.ended !== null) return refused(this.ended.reason);
     const island = this.replica.island;
     if (!island || this.activeId === null) return refused('No vessel');
@@ -2718,7 +2720,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const setting = TURNS.has(command.kind) ? null : JSON.stringify([station, command]);
     if (setting !== null) {
       const same = this.settings.get(setting);
-      if (same && (!same.answered || same.stamp > island.tick)) return { ok: true, pending: true, cmdId: same.cmdId };
+      if (same && (!same.answered || same.stamp > island.tick)) {
+        const sent = this.commandOwn.get(same.cmdId) ?? this.commandAnswered.get(same.cmdId);
+        if (sent !== undefined && !unasked) sent.unasked = false;
+        return { ok: true, pending: true, cmdId: same.cmdId };
+      }
     }
     // A STRUCTURAL COMMAND ON ITS WAY IS NOT GIVEN AGAIN (builder 22; the entry at rtt300-stalls, which lost its capsule). One
     // that may not be shown before the server (`mayPredict`: a threshold watch, a margin the link took away) changes nothing in
@@ -2735,11 +2741,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         return { ok: true, pending: true, cmdId: way.cmdId };
       }
     }
-    const cmdId = this.send(island, own, { shown: show, structural, kind: command.kind, setting });
+    const cmdId = this.send(island, own, { shown: show, structural, kind: command.kind, setting, unasked });
     return cmdId;
   }
 
-  private send(island: Island, own: Extract<OwnInput, { kind: 'act' }>, { shown: show, structural, kind, setting }: Pick<SentCommand, 'shown' | 'structural' | 'kind' | 'setting'>): CommandResult {
+  private send(island: Island, own: Extract<OwnInput, { kind: 'act' }>, { shown: show, structural, kind, setting, unasked }: Omit<SentCommand, 'own'>): CommandResult {
     // (No button overtakes the levers that were set before it: they wait for a control tick, and a button does not.)
     if (own.station !== 0 && this.firstLevers !== 'awaited' && !this.cruising()) this.stateHand();
     const ownId = `c${++this.ownSeq}`;
@@ -2747,7 +2753,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const stamp = (show ? this.replica.ownInput(ownId, own, ahead) : this.replica.ownPending(ownId, own, ahead)) ?? island.tick + ahead;
     if (show) this.queuedAt = island.tick;
     // (The session layer answers a command over its own rate window AT ONCE, inside the call: the entry stands before it.)
-    const entry = { own: ownId, shown: show, structural, kind, setting };
+    const entry: SentCommand = { own: ownId, shown: show, structural, kind, setting, unasked };
     this.sending = entry;
     let cmdId = 0;
     this.driver.enter((s) => (cmdId = s.act(stamp, own.station, own.action, own.arg)));
@@ -2803,7 +2809,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         this.droppedMarked.set(again.own, { kind: again.kind, structural: again.structural, shown: again.shown, reason });
         if (this.droppedMarked.size > ANSWERED_KEPT) this.droppedMarked.delete(this.droppedMarked.keys().next().value as string);
       }
-      if (this.replica.island) {
+      if (this.replica.island && !again.unasked) {
         this.view.push({ type: 'commandResult', ut: utOfTick(this.replica.tick), vesselId: this.activeId ?? '', cmdId, ok: false, appliedTick: this.replica.tick, ...(reason !== null ? { reason } : {}) });
         this.touch();
       }
