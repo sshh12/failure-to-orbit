@@ -35,95 +35,128 @@ function freePorts(vessel: Vessel): Vec3[] {
   );
 }
 
-/** `craft`: whose station it is, by its place in the vessel. */
-export function assistView(vessel: Vessel, craft: number, profile: AssistView['profile'], env: () => VesselEnvironment, frames: Frames, dt: number): AssistView {
-  const place = (): Vec3 => {
-    const { origin } = env();
-    return origin ? v3.add(vessel.r, origin.r) : vessel.r;
-  };
-  const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(vessel.q, { x, y, z });
-  const inAxes = (x: Vec3): Vec3 => quat.rotateInv(vessel.q, x);
-  let known: Readonly<Record<string, number>> | undefined;
-  const handling = (): Readonly<Record<string, number>> => (known ??= handlingOf(vessel, craft));
-  let stood: Stance | null | undefined;
-  const stance = (): Stance | null => (stood === undefined ? (stood = stanceOf(vessel, structureOf(vessel), craft)) : stood);
-  return {
-    dt,
-    profile,
-    get body() {
-      return { kind: 'body' as const, body: env().bodyId };
-    },
-    axes: vessel.q,
-    com: vessel.mp.com,
-    get velocity() {
-      return stance()?.over ?? inAxes(vessel.aero.airVelocity);
-    },
-    get attitude() {
-      const enu = enuBasis(env().qFixedToInertial, place());
-      const nose = axis(0, 1, 0);
-      return {
-        pitch: Math.asin(Math.max(-1, Math.min(1, v3.dot(nose, enu.up)))),
-        heading: Math.atan2(v3.dot(nose, enu.east), v3.dot(nose, enu.north)),
-        bank: Math.atan2(-v3.dot(axis(1, 0, 0), enu.up), v3.dot(axis(0, 0, 1), enu.up)),
-      };
-    },
-    rate: vessel.w,
-    get altitude() {
-      return v3.len(place()) - env().radius;
-    },
-    height: vessel.groundClearance,
-    get climb() {
-      return v3.dot(vessel.aero.airVelocity, v3.normalize(place()));
-    },
-    authority: { x: vessel.authority[0], y: vessel.authority[1], z: vessel.authority[2] },
-    mass: vessel.mp.mass,
-    inertia: { x: vessel.mp.i[0], y: vessel.mp.i[1], z: vessel.mp.i[2] },
-    get gravity() {
-      const { mu, spin } = env();
-      const r = place();
-      const l = v3.len(r);
-      return inAxes(v3.sub(v3.scale(r, -mu / (l * l * l)), v3.cross(spin, v3.cross(spin, r))));
-    },
-    felt: vessel.properAccel,
-    effect(channel) {
-      const out: Effect = { force: v3.zero(), torque: v3.zero(), lag: 0, min: 0 };
-      const st = structureOf(vessel);
-      const slide = SLIDES[channel];
-      const has = channelEffect(vessel, st, craft, channel, out) || (channel === 'throttle' ? engineEffect(st, out) : slide !== undefined && thrusterEffect(vessel, st, slide, out));
-      return has ? out : null;
-    },
-    get support(): AssistView['support'] {
-      const on = stance();
-      if (on === null && !vessel.contact.anyContact && vessel.hold === null) return null;
-      const { surfaceFriction, bodyId } = env();
-      // (What it rolls over is known by its frame once it rests on it.)
-      return { mu: on?.grip ?? surfaceFriction, frame: vessel.hold?.frame ?? { kind: 'body', body: bodyId }, speed: v3.len(on?.over ?? vessel.aero.airVelocity), way: on?.way ?? 0, tips: on?.tips ?? null };
-    },
-    get ports() {
-      return freePorts(vessel);
-    },
-    get caught() {
-      return vessel.parts.some((part) => portModulesOf(part).some(({ index }) => portStateAt(part, index).state === 'soft'));
-    },
-    frame(ref, ahead = 0) {
-      const f = frames(ref, ahead);
-      if (f === null) return null;
-      const { mp, r, v, w, q } = vessel;
-      // (Of the centre of mass: it is that which goes straight on.)
-      const own = v3.cross(w, mp.com);
-      const turn = quat.mul(quat.conj(q), f.r);
-      return {
-        p: v3.addScaled(v3.sub(inAxes(v3.sub(f.o, v3.addScaled(r, v, ahead))), mp.com), own, -ahead),
-        v: v3.sub(inAxes(v3.sub(f.v, v)), own),
-        q: turn,
-        w: quat.rotate(turn, f.w),
-      };
-    },
-    get handling() {
-      return handling();
-    },
-    get air() {
-      return airView(vessel, env(), handling());
-    },
-  };
+/** Nothing is taken from the vessel but what its law asks: most stand at a level that asks nothing, at every control tick. */
+class View implements AssistView {
+  private known: Readonly<Record<string, number>> | undefined;
+  private stood: Stance | null | undefined;
+
+  constructor(
+    private readonly vessel: Vessel,
+    private readonly craft: number,
+    readonly profile: AssistView['profile'],
+    private readonly env: () => VesselEnvironment,
+    private readonly frames: Frames,
+    readonly dt: number,
+  ) {}
+
+  private place(): Vec3 {
+    const { origin } = this.env();
+    return origin ? v3.add(this.vessel.r, origin.r) : this.vessel.r;
+  }
+  private inAxes(x: Vec3): Vec3 {
+    return quat.rotateInv(this.vessel.q, x);
+  }
+  private stance(): Stance | null {
+    return this.stood === undefined ? (this.stood = stanceOf(this.vessel, structureOf(this.vessel), this.craft)) : this.stood;
+  }
+
+  get body(): FrameRef {
+    return { kind: 'body', body: this.env().bodyId };
+  }
+  get axes(): AssistView['axes'] {
+    return this.vessel.q;
+  }
+  get com(): Vec3 {
+    return this.vessel.mp.com;
+  }
+  get velocity(): Vec3 {
+    return this.stance()?.over ?? this.inAxes(this.vessel.aero.airVelocity);
+  }
+  get attitude(): AssistView['attitude'] {
+    const axis = (x: number, y: number, z: number): Vec3 => quat.rotate(this.vessel.q, { x, y, z });
+    const enu = enuBasis(this.env().qFixedToInertial, this.place());
+    const nose = axis(0, 1, 0);
+    return {
+      pitch: Math.asin(Math.max(-1, Math.min(1, v3.dot(nose, enu.up)))),
+      heading: Math.atan2(v3.dot(nose, enu.east), v3.dot(nose, enu.north)),
+      bank: Math.atan2(-v3.dot(axis(1, 0, 0), enu.up), v3.dot(axis(0, 0, 1), enu.up)),
+    };
+  }
+  get rate(): Vec3 {
+    return this.vessel.w;
+  }
+  get altitude(): number {
+    return v3.len(this.place()) - this.env().radius;
+  }
+  get height(): number {
+    return this.vessel.groundClearance;
+  }
+  get climb(): number {
+    return v3.dot(this.vessel.aero.airVelocity, v3.normalize(this.place()));
+  }
+  get authority(): Vec3 {
+    const { authority } = this.vessel;
+    return { x: authority[0], y: authority[1], z: authority[2] };
+  }
+  get mass(): number {
+    return this.vessel.mp.mass;
+  }
+  get inertia(): Vec3 {
+    const { i } = this.vessel.mp;
+    return { x: i[0], y: i[1], z: i[2] };
+  }
+  get gravity(): Vec3 {
+    const { mu, spin } = this.env();
+    const r = this.place();
+    const l = v3.len(r);
+    return this.inAxes(v3.sub(v3.scale(r, -mu / (l * l * l)), v3.cross(spin, v3.cross(spin, r))));
+  }
+  get felt(): Vec3 {
+    return this.vessel.properAccel;
+  }
+  effect(channel: string): Effect | null {
+    const { vessel, craft } = this;
+    const out: Effect = { force: v3.zero(), torque: v3.zero(), lag: 0, min: 0 };
+    const st = structureOf(vessel);
+    const slide = SLIDES[channel];
+    const has = channelEffect(vessel, st, craft, channel, out) || (channel === 'throttle' ? engineEffect(st, out) : slide !== undefined && thrusterEffect(vessel, st, slide, out));
+    return has ? out : null;
+  }
+  get support(): AssistView['support'] {
+    const { vessel } = this;
+    const on = this.stance();
+    if (on === null && !vessel.contact.anyContact && vessel.hold === null) return null;
+    const { surfaceFriction, bodyId } = this.env();
+    // (What it rolls over is known by its frame once it rests on it.)
+    return { mu: on?.grip ?? surfaceFriction, frame: vessel.hold?.frame ?? { kind: 'body', body: bodyId }, speed: v3.len(on?.over ?? vessel.aero.airVelocity), way: on?.way ?? 0, tips: on?.tips ?? null };
+  }
+  get ports(): readonly Vec3[] {
+    return freePorts(this.vessel);
+  }
+  get caught(): boolean {
+    return this.vessel.parts.some((part) => portModulesOf(part).some(({ index }) => portStateAt(part, index).state === 'soft'));
+  }
+  frame(ref: FrameRef, ahead = 0): ReturnType<AssistView['frame']> {
+    const f = this.frames(ref, ahead);
+    if (f === null) return null;
+    const { mp, r, v, w, q } = this.vessel;
+    // (Of the centre of mass: it is that which goes straight on.)
+    const own = v3.cross(w, mp.com);
+    const turn = quat.mul(quat.conj(q), f.r);
+    return {
+      p: v3.addScaled(v3.sub(this.inAxes(v3.sub(f.o, v3.addScaled(r, v, ahead))), mp.com), own, -ahead),
+      v: v3.sub(this.inAxes(v3.sub(f.v, v)), own),
+      q: turn,
+      w: quat.rotate(turn, f.w),
+    };
+  }
+  get handling(): Readonly<Record<string, number>> {
+    return (this.known ??= handlingOf(this.vessel, this.craft));
+  }
+  get air(): AssistView['air'] {
+    return airView(this.vessel, this.env(), this.handling);
+  }
 }
+
+/** `craft`: whose station it is, by its place in the vessel. */
+export const assistView = (vessel: Vessel, craft: number, profile: AssistView['profile'], env: () => VesselEnvironment, frames: Frames, dt: number): AssistView => new View(vessel, craft, profile, env, frames, dt);

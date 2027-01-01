@@ -314,7 +314,9 @@ export function takeUp(host: HostImpl, h: HostedIsland, craft: string, account: 
 /** Who sits and who does not is the island's to say: the directory's seats follow. */
 export function seatsAgree(host: HostImpl, h: HostedIsland): void {
   const { u } = host;
-  if (h.island.persons.every(({ person }) => agrees(host, h, person.account))) return;
+  let all = true;
+  for (const { person } of h.island.persons) all &&= agrees(host, h, person.account);
+  if (all) return;
   host.deferredCalls.push(() => {
     if (host.islands.get(h.id) !== h) return;
     for (const { person } of h.island.persons.slice()) {

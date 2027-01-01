@@ -2,13 +2,14 @@
  * ONE STEP OF A PERSON, 1/30 s, the same on both sides. They are stepped after everything that can carry them, over what their frame
  * has done since their last step.
  */
+import type { StationDef } from '@/core/contracts/form';
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
 import { sameFrame } from '@/core/form/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { goAfloat, HIPS, onFeet, turnBody, turnUpTo } from './afloat';
-import { fly, frameOfTheLoose, handOver, placeIn, speedIn } from './frames';
+import { fly, frameOfTheLoose, handOver, placeIn, pullAtRest, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
 import { down, fallDown } from './modes/down';
@@ -16,7 +17,7 @@ import { float, frameAfloat } from './modes/float';
 import { ladder } from './modes/ladder';
 import { path } from './modes/path';
 import { FORESIGHT, stand } from './modes/stand';
-import { station } from './modes/station';
+import { sit, station } from './modes/station';
 import { swim, waterOver } from './modes/swim';
 import { GROUND, lower, newFloor, newNear, NOTHING, SOLE, soles, surround, type Size, type Walker } from './mover';
 import type { BodyInput, Carried, PersonEvents, PersonWorld, Stride } from './stride';
@@ -53,10 +54,7 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
   const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false, frameLost: false };
   if (p.mode === 'float') turnBody(p, input.turn, input.tilt, stepsFor(input.roll * ROLL * dt));
   else look(p, input.turn, input.tilt);
-  if (p.timers.hurt > 0) {
-    p.timers.hurt = Math.max(0, p.timers.hurt - dt);
-    if (p.timers.hurt === 0) p.body.hurt = 0;
-  }
+  recover(p, dt);
 
   const f0 = world.frames.at(p.frame, -12);
   const f1 = world.frames.at(p.frame, 4);
@@ -71,7 +69,7 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
 
   const g = meanGravity(p, f0, world, dt);
   // (Whoever is in free space falls with it: its axes do not, and nothing of what they show is weight.)
-  let pull = p.frame.kind === 'orbit' ? v3.zero() : v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
+  let pull = p.frame.kind === 'orbit' ? v3.zero() : pullIn(p, f0, f1, g, dt);
 
   if (p.mode !== 'float') sway(p, pull, rules, dt);
   const carry = CARRIED[p.mode];
@@ -166,6 +164,26 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
   }
   return out;
 }
+
+/**
+ * The same step for somebody who sits still in a seat that is there at both its ends: `f0` and `f1`, the frame of the part. They are carried,
+ * so it asks for nothing that is about them. `seat` null: the part states no places for its crew.
+ */
+export function stepSeated(p: Person, input: Pick<BodyInput, 'turn' | 'tilt'>, seat: StationDef | null, f0: FrameState, f1: FrameState, gravity: Parameters<typeof pullAtRest>[3], rules: PersonRules, dt: number): void {
+  look(p, input.turn, input.tilt);
+  recover(p, dt);
+  sway(p, pullAtRest(p.p, f0, f1, gravity, dt), rules, dt);
+  sit(p, seat);
+}
+
+function recover(p: Person, dt: number): void {
+  if (p.timers.hurt <= 0) return;
+  p.timers.hurt = Math.max(0, p.timers.hurt - dt);
+  if (p.timers.hurt === 0) p.body.hurt = 0;
+}
+
+/** What something let go at their place would do over the step, seen from the frame, m/s^2; `g`: the mean gravity. */
+const pullIn = (p: Person, f0: FrameState, f1: FrameState, g: Vec3, dt: number): Vec3 => v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
 
 /** Modes in which nothing but a floor holds a person: without weight they float. */
 const LOOSE: ReadonlySet<PersonMode> = new Set<PersonMode>(['stand', 'air', 'down', 'float']);

@@ -674,7 +674,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
 }
 
 export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: ControlInputs, dt: number, opts?: StepOptions): StepResult {
-  const { burden } = opts ?? {};
+  const burden = opts?.burden;
   if (burden === undefined || burden.length === 0) return takeStep(vessel, env, controls, dt, opts);
   const bare = { st: null as Structure | null, mp: vessel.mp };
   const res = takeStep(vessel, env, controls, dt, opts, bare);
@@ -1259,12 +1259,12 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   // decision is a threshold outcome, and the server's island tells it at its tick (the `asleep` outcome, the member whole:
   // its hold, surface, anchor and count). (A replica may hold a vessel the server follows through a contact only within the
   // tolerances, and there it would decide another tick: docs/handoff/contact-docking.md 30.2.)
-  if (!floating && vessel.thrust === 0 && !anyPending(vessel) && !modulesMoving(st)) {
+  if (!floating && (contact.anyContact || on !== null) && vessel.thrust === 0 && !anyPending(vessel) && !modulesMoving(st)) {
     const rules = opts?.rest ?? SUPPORT_RULES;
     const wrx = w.x - (n[0]! * tx + n[3]! * ty + n[6]! * tz);
     const wry = w.y - (n[1]! * tx + n[4]! * ty + n[7]! * tz);
     const wrz = w.z - (n[2]! * tx + n[5]! * ty + n[8]! * tz);
-    if ((contact.anyContact || on !== null) && slip < rules.restSpeed && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < rules.restRate) {
+    if (slip < rules.restSpeed && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < rules.restRate) {
       vessel.restTimer += dt;
       if (!predict && vessel.restTimer >= rules.restTime && !(opts !== undefined && opts.groupRest === true)) fallAsleep(vessel, env, dt);
     } else {

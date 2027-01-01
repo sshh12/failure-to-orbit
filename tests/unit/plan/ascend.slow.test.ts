@@ -69,15 +69,14 @@ describe('the climb to orbit', () => {
   });
 
   // The engines that are left push so far beside the middle that nothing holds the craft: only without that stage is there a way up.
-  it.each(['meridian-lunar', 'meridian-egret'])('%s: reaches orbit though half of its engines die in the middle of the climb', { timeout: 300_000 }, async (rocket) => {
-    for (const at of [0.4, 0.43, 0.46, 0.48]) {
-      const ship = await Ship.onPad(defs, rocket);
-      expect(await troubled(ship, { what: 'engineOut', at, lasts: 0.15, dice: [0.7, 0.5, 0.5] })).toBe(true);
-      const end = await ship.fly(planOf(ship));
-      expect(end.damage, `at ${at}`).toEqual([]);
-      expect(end.path.pe, `at ${at}`).toBeGreaterThan(floorOf(defs.bodies[end.state.body]!));
-      ship.session.dispose();
-    }
+  const losses = ['meridian-lunar', 'meridian-egret'].flatMap((rocket) => [0.4, 0.43, 0.46, 0.48].map((at) => [rocket, at] as const));
+  it.each(losses)('%s: reaches orbit though half of its engines die in the middle of the climb, at %d of it', { timeout: 150_000 }, async (rocket, at) => {
+    const ship = await Ship.onPad(defs, rocket);
+    expect(await troubled(ship, { what: 'engineOut', at, lasts: 0.15, dice: [0.7, 0.5, 0.5] })).toBe(true);
+    const end = await ship.fly(planOf(ship));
+    expect(end.damage).toEqual([]);
+    expect(end.path.pe).toBeGreaterThan(floorOf(defs.bodies[end.state.body]!));
+    ship.session.dispose();
   });
 
   it('after its engines were out for minutes it climbs out of the hot air before it is fast, or says that the air would burn it', { timeout: 300_000 }, async () => {

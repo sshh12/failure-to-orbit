@@ -36,6 +36,7 @@ import { orbitOf, railsStateAt } from './rails';
 import { emptyReport } from './report';
 import { cutStride, gridTicksIn, nextGridTick } from './schedule';
 import { profilesOf, seated, standUp } from './seats';
+import { seatNow, stepStrapped, strappedIn } from './strapped';
 import { Surroundings } from './surroundings';
 import { goesIn, heardAt } from './walks';
 
@@ -88,8 +89,9 @@ export const seenNow = (island: IslandImpl, { seen }: Somebody): Seen | null => 
 /** Their next step starts from their frame as it is now, or as it was at an earlier tick by how it moves now. */
 export function see(island: IslandImpl, s: Somebody, at: Surroundings, tick = island.tick): void {
   const state = tick === island.tick ? at.now(s.person.frame) : at.earlier(s.person.frame, tick);
-  s.seen = state === null ? null : { tick, bodyId: island.bodyId, reference: axesOf(island), state };
+  s.seen = state === null ? null : seenAs(island, state, tick);
 }
+const seenAs = (island: IslandImpl, state: FrameState, tick: number): Seen => ({ tick, bodyId: island.bodyId, reference: axesOf(island), state });
 
 /**
  * The server is about to put a vessel where it says it is. To be called when it is there: who is in it was taken along, and no floor was
@@ -140,6 +142,8 @@ export function stepPersons(island: IslandImpl): void {
   const profile = bodyProfile(island);
   if (island.persons.length === 0 || rules === undefined || profile === null) return;
   handsBefore(island);
+  // (A door somebody was at shuts behind them, whoever sits by then.)
+  if (island.doorways.size === 0 && stepStrapped(island, rules, profile)) return;
   const at = around(island);
   for (const s of island.persons) follow(island, s, at);
   // (Whose frame is gone is seen to at once: at the next tick of the grid nobody would know any more where it was.)
@@ -148,7 +152,7 @@ export function stepPersons(island: IslandImpl): void {
   at.people = island.persons.flatMap(({ person }) => (person.mode === 'station' ? [] : [person]));
   const due = island.page === null ? steps : steps.filter(walkedOn(island.page, island, at));
   if (due.length === 0) return;
-  at.begin();
+  at.solid();
   island.walks.anew();
   for (const s of due) {
     if (!island.replays) groundUnder(island, s.person, at);
@@ -172,19 +176,23 @@ function walkedOn(page: string, island: IslandImpl, at: Surroundings): (s: Someb
 
 /** When everything of the tick is done, for the next step: another origin or another body in between takes nobody along. */
 export function seePersons(island: IslandImpl): void {
-  if (island.persons.length === 0) return;
-  const at = around(island);
+  let at: Surroundings | null = null;
   for (const s of island.persons) {
     const seen = seenNow(island, s);
     // (Their step takes a control interval in: what is seen less than that before it would leave only a part of one.)
     if (seen !== null && seen.tick !== island.tick && stepsOf(island, s) === 0 && nextGridTick(island.tick, island.rate) - island.tick < CONTROL_TICKS) continue;
+    const strapped = strappedIn(island, s);
+    if (strapped !== null) {
+      s.seen = seenAs(island, seatNow(island, strapped), island.tick);
+      continue;
+    }
     if (seen !== null) fallOn(island, s.person, seen.tick, island.tick);
-    see(island, s, at);
+    see(island, s, (at ??= around(island)));
   }
 }
 
 /** The steps of a person since they were last seen; more than one where the island jumped. */
-const stepsOf = (island: IslandImpl, s: Somebody): number => gridTicksIn(s.seen?.tick ?? island.tick - CONTROL_TICKS, island.tick, island.rate);
+export const stepsOf = (island: IslandImpl, s: Somebody): number => gridTicksIn(s.seen?.tick ?? island.tick - CONTROL_TICKS, island.tick, island.rate);
 
 /** The tick of the `n`th step from now. */
 export const tickOfStep = (island: IslandImpl, n: number): number => nextGridTick(island.tick, island.rate) + (n - 1) * cutStride(island.rate);
@@ -328,12 +336,20 @@ export const personSlot = (account: string): string => `person:${account}`;
 
 function groundUnder(island: IslandImpl, p: Person, at: Surroundings): void {
   const base = island.frames.base(island.bodyId);
-  const x = !base.hasTerrain || base.noSurface || (p.frame.kind === 'part' && at.find(p.frame)?.rec?.terrainRegime) ? null : at.onBody(p.frame, p.p);
+  const aboard = p.frame.kind === 'part' ? (at.find(p.frame)?.rec ?? null) : null;
+  // (Who sits in a craft needs no ground but the craft's.)
+  const x = !base.hasTerrain || base.noSurface || (aboard !== null && (p.mode === 'station' || aboard.terrainRegime)) ? null : at.onBody(p.frame, p.p);
   const r = x === null ? Infinity : v3.len(x);
   if (r - base.info.radius < base.top + HIGH) {
     const dir = v3.scale(x!, 1 / r);
     island.policy.follow(personSlot(p.account), island.bodyId, base.info.radius, dir, dir, GROUND_ABOUT);
-  } else if (island.policy.stateOf(personSlot(p.account)) !== null) island.policy.drop(personSlot(p.account));
+  } else giveGroundBack(island, p.account);
+}
+
+/** They need none of it any more. */
+export function giveGroundBack(island: IslandImpl, account: string): void {
+  const slot = personSlot(account);
+  if (island.policy.stateOf(slot) !== null) island.policy.drop(slot);
 }
 
 // ------------------------------------------------------------------------------------------------------- coming and going
