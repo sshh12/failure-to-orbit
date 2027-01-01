@@ -4,7 +4,7 @@
   "vehicle": "meridian-lunar",
   "site": "ka-lae",
   "pad": "lc-1",
-  "startUt": 938527561.0666667,
+  "startUt": 938602997.7,
   "start": {
     "kind": "landed",
     "bodyId": "moon",
@@ -20,12 +20,12 @@
     "ascent-stage": {
       "LOX": 8452.174,
       "CH4": 2347.826,
-      "RCSProp": 224.359
+      "RCSProp": 220.707
     },
     "descent-stage": {
-      "LOX": 3853.558,
-      "CH4": 1070.433,
-      "RCSProp": 113.27
+      "LOX": 4387.018,
+      "CH4": 1218.616,
+      "RCSProp": 102.76
     }
   },
   "target": "moon",
