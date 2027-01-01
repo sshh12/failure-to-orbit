@@ -49,13 +49,12 @@ export class Browser {
       terrain: flatTerrain(defs),
       input: { bindings: {} },
       embodiment: { controller: { setThrottle: (to: number) => void (this.hold = { ...this.hold, throttle: to }) }, assist: null, pointed: { took: false } },
-      hud: null,
+      hud: { bindings: {}, words: (said: string) => said, card: (root: unknown) => void this.card.append(root as Box), hud: { root: this.page.uiRoot, phone: { boxes: null } } },
       snapshot: () => this.sim.snapshot(),
       notify: (m: string) => void this.notes.push(m),
     };
-    const hud = { bindings: {}, words: (said: string) => said, card: (root: unknown) => void this.card.append(root as Box), hud: { root: this.page.uiRoot, phone: { boxes: null } } };
     this.page.uiRoot.append(this.card);
-    this.desk = createGoalDesk({ ...scene, hud } as unknown as GameScene);
+    this.desk = createGoalDesk(scene as unknown as GameScene);
   }
 
   /** Time passes, with the frames the game makes of it, until `done`; false when it did not come. (Keys are made outside the virtual clock: it may take a second of the real one.) */
