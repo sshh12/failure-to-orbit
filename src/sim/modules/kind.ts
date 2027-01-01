@@ -100,6 +100,8 @@ export interface Authority {
   swing: number;
   /** Of those that join an axis only where the others are weak (thrusters). */
   reserve: [number, number, number];
+  /** The least command that moves any of those: they answer a weaker one with nothing. */
+  least: [number, number, number];
   /** Whether the reserve joins the axis in this step (decided when every kind has said what it has). */
   useReserve: [boolean, boolean, boolean];
 }

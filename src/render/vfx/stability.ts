@@ -9,8 +9,8 @@
  *   noise    the marches' start offsets (every volume's ray starts at a blue-noise fraction of its first step) are
  *            taken from the noise tile at a fixed place: the core turns its blue noise to another place every frame
  *            (FrameUniforms.noiseOffset, frame.misc.zw)
- *   boil     the boiling of the plumes' and the cloud's noise and the flames' flicker stand still (the noise clock;
- *            the cloud's flow still moves the cloud)
+ *   boil     the boiling of the plumes' noise and the flames' flicker stand still (the noise clock; the launch cloud has
+ *            none: its relief goes with its gas)
  *   stagger  a particle's sun-shadow tap is taken on every step instead of one step in four (particles.ts; the same
  *            smoothing time)
  *   denoise  the composite reads the half-resolution volume image before its depth-aware filter (as

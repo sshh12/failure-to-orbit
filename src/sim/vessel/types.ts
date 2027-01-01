@@ -202,6 +202,8 @@ export interface SasState {
   mode: SasMode;
   /** Unit direction to hold, BCI/ROOT axes; supplied by the orchestrator for every non-stability mode. */
   holdDir: Vec3 | null;
+  /** How fast that direction goes round, rad/s: given with it for one step, and taken out by that step. */
+  holdTurn: Vec3 | null;
   /** Stability target (VES -> BCI) and whether one is captured. */
   target: Quat;
   hasTarget: boolean;

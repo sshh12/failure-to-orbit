@@ -21,13 +21,13 @@ import type { Vessel } from '../vessel/types';
 export const RCS_QUIET_RATIO = 3;
 
 /** What `computeAuthority` found for the craft it was last asked about. */
-export const authority: Authority = { main: [0, 0, 0], push: [0, 0, 0], swing: 0, reserve: [0, 0, 0], useReserve: [false, false, false] };
+export const authority: Authority = { main: [0, 0, 0], push: [0, 0, 0], swing: 0, reserve: [0, 0, 0], least: [0, 0, 0], useReserve: [false, false, false] };
 const command: Vec3 = { x: 0, y: 0, z: 0 };
 
 /** Compute the torque authority of every actuator about the current CoM and store vessel.authority. */
 export function computeAuthority(vessel: Vessel, st: Structure): void {
   const A = authority;
-  for (let k = 0; k < 3; k++) A.main[k] = A.push[k] = A.reserve[k] = 0;
+  for (let k = 0; k < 3; k++) A.main[k] = A.push[k] = A.reserve[k] = A.least[k] = 0;
   A.swing = 0;
   moduleAuthority(vessel, st, A);
   for (let k = 0; k < 3; k++) {

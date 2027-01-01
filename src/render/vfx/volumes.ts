@@ -140,8 +140,9 @@ const COMPOSITE_WGSL = /* wgsl */ `
 #include "upsample"
 @group(2) @binding(0) var volumeTex: texture_2d<f32>;
 @group(2) @binding(1) var momentTex: texture_2d<f32>;
-/// A scene depth as the upsample counts it: beyond 'zCap' it is 'zCap', by the share 'capped' (0..1).
-fn volumeZ(z: f32, zCap: f32, capped: f32) -> f32 { return mix(z, min(z, zCap), capped); }
+/// How far away the upsample counts a scene depth: beyond 'zCap' it is 'zCap', by the share 'capped' (0..1). (Mixed as the depth,
+/// not as the distance: beside the sky's nothing would be left of the other, and sky and ground would part along the horizon.)
+fn volumeZ(d: f32, zCap: f32, capped: f32) -> f32 { return viewZFromDepth(mix(d, max(d, frame.cameraForward.w / zCap), capped)); }
 /// The core's depth-aware 4-tap upsample, with every scene depth beyond 'zCap' counted as 'zCap' (by 'capped').
 /// EVERY WEIGHT IS A CONTINUOUS FUNCTION OF THE DEPTHS IT READS: the full- and the half-resolution depths are drawn under
 /// the frame's jitter, and a tap cut off at a fixed difference, or a fall-back to the single nearest tap where none passes,
@@ -151,13 +152,13 @@ fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
   let st = uv * vec2f(size) - 0.5;
   let base = floor(st);
   let f = st - base;
-  let zFull = volumeZ(viewZFromDepth(fullDepth), zCap, capped);
+  let zFull = volumeZ(fullDepth, zCap, capped);
   var sum = vec4f(0.0);
   var wsum = 0.0;
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);
     let ip = clamp(vec2i(base) + o, vec2i(0), size - 1);
-    let z = volumeZ(viewZFromDepth(textureLoad(sceneDepthHalfTex, ip, 0).r), zCap, capped);
+    let z = volumeZ(textureLoad(sceneDepthHalfTex, ip, 0).r, zCap, capped);
     let diff = min(abs(z - zFull) / max(min(z, zFull), 1e-3), 1000.0);
     let bil = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
     // (The measure's switch 'updepth', stability.ts: plain bilinear, no depth read.)

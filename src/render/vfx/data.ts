@@ -155,39 +155,20 @@ export interface VfxData {
     noiseScale: number;
     noiseAmount: number;
   };
+  /** The cloud of a launch or a landing (billows.ts, smoke.ts). */
   padSmoke: {
     trenchModels: string[];
-    activationRange: number;
-    plumeReach: number;
-    grid: Vec3Tuple;
-    halfExtent: number;
-    height: number;
-    centerCell: number;
-    bottomCell: number;
-    jetSpeed: number;
-    jetRadius: number;
-    trenchFocus: number;
-    trenchLength: number;
-    buoyancy: number;
-    /** The free jet between the vehicle and the pad: gas speed (m/s), entrainment coefficient, radius gained per metre. */
-    jet: { speed: number; entrainment: number; spread: number };
     /** Strength 0..1 of the cloud's shadow on the opaque scene under it. */
     groundShadow: number;
-    cooling: number;
-    turbulence: number;
-    wind: { headingDeg: number; speed: number };
-    dissipation: number;
-    /** Seconds the volume lives on after the last source. */
+    /** Seconds after the last jet by which nothing of it is to be seen any more. */
     linger: number;
+    /** A pad's water: seconds until it is shut, and until it runs in full. */
     deluge: { duration: number; ramp: number };
-    /** Extinction cross-section produced per kilogram of exhaust reaching the pad, m^2/kg. */
-    smoke: { albedo: Vec3Tuple; yield: number };
-    steam: { albedo: Vec3Tuple; yield: number };
-    /** Glow of gas fresh from the plume. */
-    glow: { color: Vec3Tuple; luminance: number };
+    /** Extinction cross-section per kilogram of exhaust reaching the ground, m^2/kg, and how fast it goes (1/s). */
+    smoke: { albedo: Vec3Tuple; yield: number; drying: number };
+    steam: { albedo: Vec3Tuple; yield: number; drying: number };
+    /** Most steps of a ray. */
     steps: number;
-    erosion: number;
-    erosionScale: number;
   };
   particles: {
     pool: number;
@@ -421,32 +402,12 @@ const ROOT: Schema = {
   },
   padSmoke: {
     trenchModels: 'ss',
-    activationRange: 'p',
-    plumeReach: 'p',
-    grid: 'n3',
-    halfExtent: 'p',
-    height: 'p',
-    centerCell: 'p',
-    bottomCell: 'p',
-    jetSpeed: 'p',
-    jetRadius: 'p',
-    trenchFocus: 'u',
-    trenchLength: 'p',
-    buoyancy: 'n',
-    jet: { speed: 'p', entrainment: 'n', spread: 'n' },
     groundShadow: 'u',
-    cooling: 'p',
-    turbulence: 'n',
-    wind: { headingDeg: 'n', speed: 'n' },
-    dissipation: 'n',
     linger: 'p',
     deluge: { duration: 'p', ramp: 'p' },
-    smoke: { albedo: 'c', yield: 'n' },
-    steam: { albedo: 'c', yield: 'n' },
-    glow: { color: 'c', luminance: 'n' },
+    smoke: { albedo: 'c', yield: 'n', drying: 'n' },
+    steam: { albedo: 'c', yield: 'n', drying: 'n' },
     steps: 'i',
-    erosion: 'u',
-    erosionScale: 'p',
   },
   particles: {
     pool: 'i',
@@ -613,7 +574,6 @@ export function validateVfxData(raw: unknown): VfxData {
   }
   if (data.particles.pool > 1 << 20) fail('$.particles.pool', 'expected at most 1048576 particles');
   if (data.trail.maxNodes < 4 || data.trail.maxNodes > 256) fail('$.trail.maxNodes', 'expected 4..256');
-  for (const k of [0, 1, 2] as const) if (!Number.isInteger(data.padSmoke.grid[k]) || data.padSmoke.grid[k] < 16 || data.padSmoke.grid[k] > 256) fail(`$.padSmoke.grid[${k}]`, 'expected an integer in 16..256');
   return data;
 }
 
