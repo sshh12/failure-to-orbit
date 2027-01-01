@@ -3,7 +3,7 @@
  * the camera, eclipse geometry and planetshine. Pure functions (no GPU, no DOM): unit-tested in vitest.
  */
 import type { PlanShine } from '../shadows/cascadeMath';
-import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
+import type { AtmosphereRenderDef, BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { BodyPose, CameraState, VesselPose } from '@/core/contracts/render';
 import { NEAR_PLANE } from '@/core/contracts/render';
 import type { BodySnapshot, SimSnapshot } from '@/core/contracts/sim';
@@ -495,6 +495,64 @@ export function shineAtCamera(shine: readonly ShineLight[][], frameIds: readonly
     })
     .filter((l) => l.body >= 0)
     .sort((a, b) => b.illuminance - a.illuminance);
+}
+
+/** Sine of the height over which a light comes in on the air of a place, half of it before it rises: twilight and the thick of the air. */
+const LIGHT_COMES_IN = 0.2;
+
+/**
+ * What shines on the air of a frame by night: lux, square to their beams, of the bodies that do as they arrive at the camera, and the
+ * share, 0..1, of the frame that is air they light: all of it with the whole air above the camera, and with less the ground under it
+ * where they are up. Null: nothing does, or the nearest body has no air. `shine`: `frameShine` of the frame.
+ */
+export function shineOnAir(shine: readonly ShineLight[][], frameIds: readonly string[], snapshot: SimSnapshot, defs: DefLibrary, camera: CameraState, aspect: number): { illuminance: number; share: number } | null {
+  const near = nearestBody(camera.positionRoot, snapshot, defs);
+  const air = near?.def.render.atmosphere;
+  if (!near || !air) return null;
+  const above = airAbove(air, near.altitude);
+  const system = focusSystem(snapshot, defs);
+  let [illuminance, lit] = [0, 0];
+  for (const l of shine[frameIds.indexOf(near.body.id)] ?? []) {
+    const visible = discVisibleBeside(system, camera.positionRoot, l.bodyId, l.dir, l.angularRadius ?? 0, snapshot, defs);
+    const lux = visible > 0 ? visible * luma(l.illuminance) * luma(atmosphereTransmittanceAlong(camera.positionRoot, l.dir, snapshot, defs)) : 0;
+    if (lux <= 0) continue;
+    illuminance += lux;
+    lit += lux * Math.max(above, litShareOfFrame(camera, aspect, v3.sub(near.body.rRoot, camera.positionRoot), near.def.radius, l.dir));
+  }
+  return illuminance > 0 ? { illuminance, share: lit / illuminance } : null;
+}
+
+/** The share of a body's air, by what it scatters, that is still above so many metres. */
+function airAbove({ rayleighScattering, rayleighScaleHeight, mieScattering, mieScaleHeight }: AtmosphereRenderDef, altitude: number): number {
+  const gas = luma(rayleighScattering) * rayleighScaleHeight;
+  const haze = mieScattering * mieScaleHeight;
+  const h = Math.max(0, altitude);
+  return gas + haze > 0 ? (gas * Math.exp(-h / rayleighScaleHeight) + haze * Math.exp(-h / mieScaleHeight)) / (gas + haze) : 0;
+}
+
+/**
+ * The share, 0..1, of a camera's frame that is the side of a ball (its middle relative to the camera) lit from `dir`, without a step as
+ * it comes in at the frame's edge or over the terminator.
+ */
+export function litShareOfFrame(camera: CameraState, aspect: number, centre: Vec3, radius: number, dir: Vec3): number {
+  const d = v3.len(centre);
+  const basis = cameraBasis(camera);
+  const tanY = Math.tan(camera.fovY / 2);
+  const edge = Math.asin(Math.min(1, radius / d));
+  const N = 8;
+  let share = 0;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const ray = v3.normalize(v3.addScaled(v3.addScaled(basis.forward, basis.right, ((2 * i + 1) / N - 1) * tanY * aspect), basis.up, ((2 * j + 1) / N - 1) * tanY));
+      const covers = clamp(0.5 + (edge - v3.angle(ray, centre)) / (camera.fovY / N), 0, 1);
+      if (covers <= 0) continue;
+      // Where the ray meets the ball, or passes it nearest.
+      const along = v3.dot(ray, centre);
+      const at = v3.sub(v3.scale(ray, along - Math.sqrt(Math.max(0, along * along - d * d + radius * radius))), centre);
+      share += covers * clamp(0.5 + v3.dot(v3.normalize(at), dir) / LIGHT_COMES_IN, 0, 1);
+    }
+  }
+  return share / (N * N);
 }
 
 /** Body of the snapshot whose surface is nearest to a ROOT-frame point (stars excluded). */

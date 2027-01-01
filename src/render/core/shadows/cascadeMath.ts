@@ -36,7 +36,7 @@ export const INTERIOR_CASCADE_RADIUS = 6;
 /** Upper bound on cascades re-rendered every frame (GPU cost guard). */
 export const MAX_EVERY_FRAME = 4;
 /** The longest a cascade captured in turn waits for its next capture, frames. */
-const LONGEST_TURN = 8;
+export const LONGEST_TURN = 8;
 /** Whether a cascade captured in turn may hold a caster that comes this far over the ground in a frame, m: until the next capture it is not half a texel off. */
 export const heldInTurn = (moved: number, texelSize: number): boolean => moved * LONGEST_TURN <= texelSize / 2;
 /** Staggered cascades are re-captured early when their light has moved this much in the anchor frame (rad). */

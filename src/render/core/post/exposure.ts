@@ -618,6 +618,12 @@ export interface MeterInput {
   skyInAir?: number;
   sunDirectShare?: number;
   /**
+   * The light of the bodies that shine on the air here (lux, square to their beams, as it arrives at the camera) and how much
+   * of the picture is that air, 0..1: what the air scatters of it is there where nothing else is lit, and would be a grey
+   * sheet at the dark floor. Exterior and map views. Absent: no such light.
+   */
+  shine?: { illuminance: number; share: number };
+  /**
    * The rules in use (RendererOptions.look): 2 or absent (DEFAULT_LOOK) = with the bounds on small bright
    * subjects and under a low sun (METER2_*, below); 1 = the meter as it was before them.
    */
@@ -1346,7 +1352,9 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
   const sunlit = interior ? 0 : sunlitOutside * (1 - skyWeight) * (1 - (look2 ? smooth(METER2_EMITTER_SCENE_FROM, METER2_EMITTER_SCENE_FULL, emitterShare) : 0));
   const evSunlitMax = evSun + SUNLIT_HIGHLIGHT_MAX_EV;
   const underTheSun = (evHighlight: number, weight = sunlit): number => (weight > 0 && evHighlight > evSunlitMax ? evHighlight + (evSunlitMax - evHighlight) * weight : evHighlight);
-  let evPrior = somethingLit >= 1 ? Math.max(EV_DARK_FLOOR, evSun) : EV_DARK_FLOOR + (Math.max(EV_DARK_FLOOR, evSun) - EV_DARK_FLOOR) * somethingLit;
+  // (By night the floor is sunny 16 of what shines on the air, as far as air is what the picture shows.)
+  const evNight = interior || !m.shine ? EV_DARK_FLOOR : EV_DARK_FLOOR + Math.max(0, sunny16Ev(m.shine.illuminance) - EV_DARK_FLOOR) * m.shine.share;
+  let evPrior = somethingLit >= 1 ? Math.max(evNight, evSun) : evNight + (Math.max(evNight, evSun) - evNight) * somethingLit;
   // (Sunny 16 of the light that arrives, as far as anything is seen in the frame.)
   const evScene = evPrior;
   // Under the sun, what is brighter than anything it lights raises the target by a quarter stop at most.

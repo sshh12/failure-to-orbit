@@ -18,6 +18,7 @@
   { "id": "glass-clear", "$comment": "Seen from both sides. What a renderer cannot see through it draws as a dark mirror.", "color": [0.16, 0.175, 0.185], "metallic": 1, "roughness": 0.03, "doubleSided": true, "lite": [-1, -1] },
   { "id": "glass-tint", "color": [0.07, 0.085, 0.08], "metallic": 1, "roughness": 0.04, "doubleSided": true, "lite": [-1, -1] },
   { "id": "glass-gold", "$comment": "A visor against the sun.", "color": [0.72, 0.46, 0.13], "metallic": 1, "roughness": 0.05, "doubleSided": true, "lite": [-1, -1] },
+  { "id": "lens-white", "$comment": "Cover of a lamp: frosted glass, that gives no light of its own.", "color": [0.62, 0.63, 0.62], "metallic": 0, "roughness": 0.18, "lite": [-1, -1] },
   { "id": "lens-red", "$comment": "Cover of a red lamp. The lamp behind it gives the light, so it is dark while that is out.", "color": [0.3, 0.012, 0.01], "metallic": 0, "roughness": 0.12, "lite": [-1, -1] },
   { "id": "deck-nonskid", "$comment": "Dark grit in resin, rolled on in ridges.", "color": [1, 1, 1], "metallic": 0, "roughness": 1, "tile": [2.4, 2.4], "tex": {"a": "nonskid_albedo", "n": "nonskid_n", "o": "nonskid_orm"}, "lite": [20, 22] },
   { "id": "ramp-metal", "color": [1, 1, 1], "metallic": 0.3, "roughness": 0.8, "tile": [3.6, 3.6], "tex": {"a": "deck_albedo", "n": "deck_n", "o": "deck_orm"}, "lite": [19, 21] },
