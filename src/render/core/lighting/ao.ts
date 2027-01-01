@@ -165,10 +165,12 @@ fn contactTap(S: vec3f, P: vec3f, N: vec3f, size: vec2i) -> ContactTap {
   if (sd == 0.0) { return ContactTap(-1.0e9, c.w, 0.0, ip); }
   return ContactTap(c.w - viewZFromDepth(sd), c.w, dot(posAt(ip, sd) - P, N), ip);
 }
-/// Whether what a sample lies behind is a line: beside it, two pixels to either side, the sample would be seen.
-fn contactLine(tap: ContactTap, size: vec2i) -> bool {
+/// Whether what a sample lies behind is a line: less wide than the sample is deep behind it (px), for past it, on
+/// either side, the sample would be seen.
+fn contactLine(tap: ContactTap, deep: f32, size: vec2i) -> bool {
+  let reach = clamp(i32(ceil(0.5 * deep)), 2, 8);
   for (var k = 0; k < 2; k++) {
-    let o = select(vec2i(0, 2), vec2i(2, 0), k == 0);
+    let o = select(vec2i(0, reach), vec2i(reach, 0), k == 0);
     // (Reversed depth: the smaller is the farther, and the sky 0.)
     let near = max(loadDepth(tap.at + o, size), loadDepth(tap.at - o, size));
     if (near == 0.0 || viewZFromDepth(near) > tap.w) { return true; }
@@ -278,7 +280,7 @@ const CONTACT_FIRST = /* wgsl */ `
   }
 `;
 
-/** The march with the near field's rules (with none of them set it is the first rule, sample for sample). */
+/** The march with the near field's rules. */
 const CONTACT_NEAR = /* wgsl */ `
   // Where one texel of the finest cascade covers many pixels, the cascade draws everything the picture can show.
   let strength = 1.0 - smoothstep(contactU.c.x, contactU.c.y, contactU.c.z * pxPerMetre);
@@ -305,7 +307,7 @@ const CONTACT_NEAR = /* wgsl */ `
       if ((rules & 6u) == 0u) {
         // Every sample on its own: shadowed when it lies behind a surface by less than the thickness; and a rail is no
         // thicker than it is wide.
-        if (behind && tap.delta < thickness && (tap.delta * pxPerMetre < 4.0 || !contactLine(tap, size))) {
+        if (behind && tap.delta < thickness && (tap.delta * pxPerMetre < 4.0 || !contactLine(tap, tap.delta * pxPerMetre, size))) {
           contact = 0.0;
           break;
         }
