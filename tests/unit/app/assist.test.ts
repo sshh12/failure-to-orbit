@@ -149,6 +149,31 @@ describe('the guide card', () => {
     expect(flies(v3.normalize(v3.anyOrthogonal(nose)))).toBe('Nose into the airflow');
   });
 
+  it('a page that is opened again in the air goes on with the climb of a ship that climbs, and with the way home of one that comes home', async () => {
+    const page = await Page.open(defs, 'fleet-solstice-kestrel');
+    page.liftOff(40);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const nose = quat.rotate(q, v3.unitY());
+    const opened = (at: Vec3, velocity: Vec3): string | undefined => {
+      page.session.debug.setVesselState(id, bodyId, at, velocity);
+      page.run(0.2);
+      return new LaunchGuide({ air: { [bodyId]: defs.bodies[bodyId]!.atmosphere!.simTop } }).update(page.snapshot)?.title;
+    };
+    page.frame(['throttleCut']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    expect(opened(r, v3.addScaled(wind, nose, -v3.len(v3.sub(v, wind)))), 'falls back on a first stage that is off').toBe('Open the throttle');
+
+    const high = v3.scale(v3.normalize(v3.anyOrthogonal(nose)), v3.len(r) + 200_000);
+    const sinking = v3.scale(high, -3 / v3.len(high));
+    opened(high, v3.addScaled(sinking, nose, 6000));
+    page.frame(['throttleFull']);
+    for (let i = 0; i < 2; i++) page.session.commands.stage(), page.run(3);
+    page.until((p) => p.snapshot.readouts.thrust > 0, 20);
+    expect(opened(high, v3.addScaled(sinking, nose, 6000)), 'sinks a little while it gains speed').not.toBe('Cut the engines');
+    expect(opened(high, v3.addScaled(sinking, nose, -7700)), 'slows down out of its orbit').toBe('Cut the engines');
+  });
+
   it('leaves the engines off while the air still tears at a rocket that is too fast, and has them on again when it does not', async () => {
     const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
     page.liftOff(40);

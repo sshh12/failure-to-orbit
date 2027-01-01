@@ -18,7 +18,7 @@ import { quat } from '@/core/math/quat';
 import { bendingAngle, DEG, wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { above, engineReady, enginesThrust, horizon, horizontalOf } from './generic/common';
-import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, propulsive, SCALE_HEIGHT, stagesLeft, steersToOrbit, thinAir, THIN_AIR_ALTITUDE, THIN_AIR_Q } from './ascentLaw';
+import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, propulsive, SCALE_HEIGHT, stagesLeft, STEER_ALTITUDE, STEER_Q, steersToOrbit, thinAir, THIN_AIR_ALTITUDE, THIN_AIR_Q } from './ascentLaw';
 import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Climb, type Outlook } from './guidance';
 
 /** A stick deflection as the keys give it: one axis, one way. */
@@ -199,6 +199,8 @@ const LIFT_DONE = 20 * DEG;
 const LIFT_SPIN = 20 * DEG;
 /** The lift turns with the capsule once the air holds it this far off the path, rad, against its thrusters. */
 const LIFT_TRIM = 8 * DEG;
+/** From this angle to the airflow, rad, a nose stays behind the ship while the air gets thicker. */
+const WELL_ROUND = 120 * DEG;
 /** A nose this close to the path, rad, is steered from there by the climb. */
 const NEAR_PATH = 60 * DEG;
 const G0 = 9.80665;
@@ -206,8 +208,14 @@ const G0 = 9.80665;
 const km = (m: number): string => `${Math.round(m / 1000)} km`;
 const degrees = (rad: number): string => `${Math.round(rad / DEG)}°`;
 
-/** Tail first into air that is too thick to steer in, or soon will be: the nose is up, and the engines push against the fall. */
-const fallsBackwards = (s: SimSnapshot): boolean => s.readouts.verticalSpeed < 0 && s.readouts.angleOfAttack > Math.PI / 2 && (s.readouts.dynamicPressure > THIN_AIR_Q || !steersToOrbit(s));
+/**
+ * Tail first into air that is too thick to steer in, or soon will be: the nose is up, and the engines push against the fall.
+ * Where the air can still be steered in, a ship that lies across it is turned further round and not left to it.
+ */
+function fallsBackwards(s: SimSnapshot): boolean {
+  const { verticalSpeed, angleOfAttack, dynamicPressure } = s.readouts;
+  return verticalSpeed < 0 && (steersToOrbit(s) ? dynamicPressure > THIN_AIR_Q && angleOfAttack > WELL_ROUND : angleOfAttack > Math.PI / 2);
+}
 
 export class LaunchGuide {
   private readonly target: number;
@@ -287,7 +295,11 @@ export class LaunchGuide {
   /** The best climb with what is left; null where it cannot be told, down in the air or with no ship. */
   lookAhead(s: SimSnapshot): Outlook | null {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
-    return v !== undefined && v.controllable && s.readouts.altitudeAsl > THIN_AIR_ALTITUDE ? outlook({ ...this.climb(s, v), floor: THIN_AIR_ALTITUDE }) : null;
+    const { altitudeAsl, dynamicPressure } = s.readouts;
+    if (v === undefined || !v.controllable || altitudeAsl < THIN_AIR_ALTITUDE) return null;
+    // (It may sink as far as the air lets it be steered at the speed it has.)
+    const steered = altitudeAsl - SCALE_HEIGHT * Math.log(STEER_Q / Math.max(1, dynamicPressure));
+    return outlook({ ...this.climb(s, v), floor: Math.min(THIN_AIR_ALTITUDE, Math.max(STEER_ALTITUDE, steered)) });
   }
 
   /** The ship was in orbit and is in need of the guide again: it comes down, or it has to climb out of the air. */
@@ -318,12 +330,21 @@ export class LaunchGuide {
     this.vesselId = v.id;
     this.padAltitude = v.situation === 'prelaunch' ? s.readouts.altitudeAsl : null;
     this.tilted = this.easing = this.aside = this.raising = this.falling = false;
-    // (One that falls tail first on its engines is still on its way up.)
-    this.arrived = v.situation === 'orbiting' || (v.situation !== 'prelaunch' && s.readouts.verticalSpeed < 0 && !(fallsBackwards(s) && enginesThrust(v) > 0));
+    this.arrived = v.situation === 'orbiting' || (v.situation !== 'prelaunch' && this.comesHome(s, v));
     this.pitchGoal = this.tilting = null;
     this.stick = { time: 0, gained: 0 };
     this.firedStages = s.staging.nextStage;
-    this.lastStageUt = this.lastLitUt = -Infinity;
+    this.lastStageUt = -Infinity;
+    // (Engines that do not push yet may still be lighting.)
+    this.lastLitUt = enginesThrust(v) > 0 ? -Infinity : s.simUt;
+  }
+
+  /** A flight that is joined in the air is on its way home and not on its way up: it sinks, or slows down for it out of the air. */
+  private comesHome(s: SimSnapshot, v: VesselSnapshot): boolean {
+    const r = s.readouts;
+    if (enginesThrust(v) > 0) return !fallsBackwards(s) && offPath(v) > (r.verticalSpeed < 0 ? Math.PI / 2 : Math.PI - NEAR_PATH);
+    // (Tail first is also how a capsule comes down: one that still has its first stage has not been up yet.)
+    return r.verticalSpeed < 0 && !(fallsBackwards(s) && engineReady(v) && s.staging.nextStage <= 1);
   }
 
   private onPad(s: SimSnapshot): GuideAdvice {
@@ -537,6 +558,7 @@ export class LaunchGuide {
     // (In a fall tail first it is the air that pushes, and the engines are what ends it.)
     this.easing = !fallsBackwards(s) && r.throttle > 0.1 && r.gLoad > (this.easing ? EASE_TO : EASE_FROM);
     if (this.easing) return say('ease', stage, 'do', 'Ease the throttle', `The tanks are nearly empty and the ship is light: ${r.gLoad.toFixed(1)} g now, and more would break it. Short taps until the g load reads ${EASE_TO}.`, { kind: 'throttleDown' });
+    if (r.dynamicPressure > SLOWED_Q && !fallsBackwards(s)) return null;
     const full = this.accel(s) / G0;
     if (r.throttle < 0.95 && (full < EASE_TO || (r.throttle < GENTLE_LEVER && r.gLoad < GENTLE))) return this.open(s, stage, 'Open the throttle', 'The engines give too little push now.');
     return null;
@@ -575,7 +597,8 @@ export class LaunchGuide {
     const room = airRoom(r.dynamicPressure, this.loadLimit, TILT_LOAD_SHARE);
     const goal = Math.min(height < 2 * PROGRADE_HEIGHT ? TILT_ANGLE : Math.max(TILT_ANGLE, climbs), flowTilt + room);
     const back = Math.max(goal, flowTilt - room);
-    const flat = flowTilt > TILT_ANGLE + QUICK_TURN * climbs;
+    // (The path comes round to where the nose points.)
+    const flat = Math.max(flowTilt, lean) > TILT_ANGLE + QUICK_TURN * climbs;
     const over = height < PROGRADE_HEIGHT ? TILT_OVER : flat ? LEANS_OVER : Infinity;
     const turning = -this.pitchRate(v, up);
     if (this.tilting === null) {
@@ -601,7 +624,7 @@ export class LaunchGuide {
     if (height < PROGRADE_HEIGHT) {
       return say('settle', TILT, 'wait', 'Let it lean', `Hold this until ${km(PROGRADE_HEIGHT)}: the path comes round to where the nose points.`, null, height / PROGRADE_HEIGHT);
     }
-    if (flat && lean < flowTilt - TILT_OVER) return say('turn', CLIMB, 'wait', 'Hands off', 'The engines lift the rocket first: its path is still too flat to follow.');
+    if (flat) return say('turn', CLIMB, 'wait', 'Hands off', 'The engines lift the rocket first: its path is still too flat to follow.');
     return say('prograde', TILT, 'do', 'Follow the path', 'Set the SAS to prograde: the nose then stays in the airflow all the way up.', { kind: 'sas', mode: 'prograde' });
   }
 
