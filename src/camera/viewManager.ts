@@ -159,6 +159,8 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   const used = new Map<string, string>();
   /** The view has not gone over to those of the place yet: none of them was available. */
   let due = false;
+  /** What was asked for before anybody said which views the place has: it holds there too. */
+  let early: ViewMode | null = null;
   /** The epoch of the ROOT frame the presented camera (`last`) and its snapshot are held in. */
   const frameEpochs = new FrameEpochTracker();
 
@@ -231,6 +233,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   /** A switch the player or the app asked for: the view is then where they put it. */
   const choose = (next: ViewMode, s: SimSnapshot): boolean => {
     if (!switchTo(next, s)) return false;
+    if (offered === null) early = next;
     displaced = null;
     due = false;
     return true;
@@ -290,7 +293,8 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   /** At another place: over to its views. */
   const arrive = (s: SimSnapshot): void => {
     const before = used.get(offered!.join(' '));
-    const next = (before === undefined ? null : modeOf(before, s)) ?? placeModes(s)[0];
+    const next = (before === undefined ? null : modeOf(before, s)) ?? placeModes(s).find((m) => m === early) ?? placeModes(s)[0];
+    early = null;
     due = next === undefined;
     if (next === undefined) return;
     if (!activated) mode = placeModes(s).includes(mode) ? mode : next;
