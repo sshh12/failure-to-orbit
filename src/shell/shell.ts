@@ -276,8 +276,8 @@ export function createShell(deps: ShellDeps): Shell {
   let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
-  /** Where the page was opened for, until the player is on the way there or does something else. */
-  let opensAt = deps.opensAt ?? null;
+  /** What is done once the player has a callsign and is in the menu: the place the page was opened for, or the view they asked for before they had one. Null: that was done, or they did something else. */
+  let next: (() => void) | null = deps.opensAt ? () => comeIn(deps.opensAt!) : null;
   let namedFor = false;
   let modal: OpenModal | null = null;
   /**
@@ -812,7 +812,7 @@ export function createShell(deps: ShellDeps): Shell {
     });
   };
   const comeIn = (to: ComesIn): void => {
-    opensAt = null;
+    next = null;
     resumeName = to.name;
     transitRequest = null;
     deps.intent({ kind: 'comeIn', place: to.place, name: to.name });
@@ -820,9 +820,17 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const watch = (from: WatchedFrom, name: string): void => {
     if (!linkUp()) {
-      setNote(deps.identity?.callsign() === null ? 'Choose a callsign first: press Launch' : 'The universe cannot be reached now');
+      setNote('The universe cannot be reached now');
       return;
     }
+    // (Also who only looks on is let in by their callsign.)
+    if (needsIdentity(deps.identity, identityFlow)) {
+      next = () => watch(from, name);
+      namedFor = false;
+      leadOn();
+      return;
+    }
+    next = null;
     // (The line that only looks on is another one: nothing waits on it.)
     if (padInTheWay('Looking on gives that pad up.', 'Give it up and look', () => watch(from, name))) return;
     if (lobbyFlow.pending()) {
@@ -834,21 +842,21 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'watch', from, name });
     send({ type: 'comeIn' });
   };
-  /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
+  /** From the first press on to what is next, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
-    if (opensAt === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
+    if (next === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
     // (A launch, a pad that waits, a ship: what the player does goes first.)
     if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
-      opensAt = null;
+      next = null;
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
-    if (!needsIdentity(deps.identity, identityFlow)) comeIn(opensAt);
+    if (!needsIdentity(deps.identity, identityFlow)) next();
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
-    } else if (st.overlay !== 'identity') opensAt = null;
+    } else if (st.overlay !== 'identity') next = null;
   };
   const leaveRequest = (): void => {
     void flow()
@@ -1095,7 +1103,7 @@ export function createShell(deps: ShellDeps): Shell {
             // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
             if (created) {
               codeOffered = false;
-              if (opensAt !== null) send({ type: 'back' });
+              if (next !== null) send({ type: 'back' });
               else enterLive();
               setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
             } else send({ type: 'back' });
@@ -2222,6 +2230,7 @@ export function createShell(deps: ShellDeps): Shell {
         // The host says THAT the craft was rolled back, not which clock ran out: the rule is stated, none is guessed (review 2, N9).
         return notice('flightEnded', 'Back in the hangar', [`${name} was rolled back from its pad, and the pad went to the next launch.`, `A pad is yours for ${span(rules.pads.maxStay)}, and ${span(rules.pads.stayExtension)} more while engines run; one that stands ready with nobody aboard goes when a launch waits for the pad.`, 'Nothing is lost. Launch again when you are ready.', ...said]);
       case 'takenOver':
+        if (end.craftName === null) return notice('flightEnded', 'Opened somewhere else', ['This account opened the game in another tab or on another device. That session goes on from where you were: only one session plays at a time.', ...said], 'warn');
         return notice('flightEnded', 'Flown from somewhere else', [`This account opened the game in another tab or on another device. That session flies ${name} now: only one session flies at a time.`, ...said], 'warn');
       case 'destroyed':
         return notice('flightEnded', 'Your craft is gone', [`${name} was destroyed.`, ...said, `Collisions and damage are real here. Wreckage on the ground is removed after ${span(rules.expiry.wreckRetention)}.`], 'warn');
@@ -2230,7 +2239,7 @@ export function createShell(deps: ShellDeps): Shell {
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'notLetIn':
-        return notice('flightEnded', `You cannot go to ${name} now`, said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+        return notice('flightEnded', end.craftName !== null ? `You cannot go to ${name} now` : 'You cannot go back there now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'practiceLost':
         return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }

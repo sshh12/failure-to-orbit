@@ -257,8 +257,8 @@ export function engage(s: StationRuntime, profile: Profile, goal: string | null,
     s.drivers[g] = wanted ? 'plan' : 'assist';
     profile.def.channels.forEach((c, i) => {
       if (profile.groupOf[i] !== g || c.by !== undefined) return;
-      // A lever is where the plan left it; a stick is where the hand is.
-      if (!wanted && c.rest === 'spring') s.controls.values[i] = s.hand[i]!;
+      // A lever is where the plan left it, or where a hand that was just taking it has put it; a stick is where the hand is.
+      if (!wanted && (c.rest === 'spring' || (c.range !== 'dir' && offRest(s, c, i, EDGE)))) s.controls.values[i] = s.hand[i]!;
       else if (!wanted) s.hand[i] = s.controls.values[i]!;
       s.still[i] = c.rest === 'latched' ? s.hand[i]! : 0;
     });
@@ -266,13 +266,15 @@ export function engage(s: StationRuntime, profile: Profile, goal: string | null,
   answer(s, profile);
 }
 
+const offRest = (s: StationRuntime, c: ChannelDef, i: number, by: number): boolean => Math.abs(valueOf(c, s.hand[i]!) - valueOf(c, s.still[i]!)) > by;
+
 /** Some channel of the group is off its rest. A direction is no lever: it takes nothing over. */
 function moved(s: StationRuntime, profile: Profile, g: number, latched: boolean): boolean {
   const { channels } = profile.def;
   for (let i = 0; i < channels.length; i++) {
     const c = channels[i]!;
     if (profile.groupOf[i] !== g || c.range === 'dir' || c.by !== undefined || (c.rest === 'latched' && !latched)) continue;
-    if (Math.abs(valueOf(c, s.hand[i]!) - valueOf(c, s.still[i]!)) > (latched ? EDGE : 0)) return true;
+    if (offRest(s, c, i, latched ? EDGE : 0)) return true;
   }
   return false;
 }

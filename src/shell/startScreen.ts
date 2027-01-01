@@ -266,6 +266,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   else {
     if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
+    if (deps.spectate) links.append(S.button('look-around', 'Look around', instead(() => S.lookAround(ctx))));
   }
 
   // ---- the one button, by what can be done now

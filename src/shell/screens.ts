@@ -486,7 +486,7 @@ function lobbyLine(ctx: ScreenCtx, l: LobbySummary): string {
 }
 
 /** To the first pad of the first site, as somebody who only looks. */
-function lookAround(ctx: ScreenCtx): void {
+export function lookAround(ctx: ScreenCtx): void {
   const site = sitesIn(ctx.deps.defs)[0];
   const pad = site?.pads[0];
   if (pad) ctx.watch({ site: site.id, pad: pad.id }, site.name);

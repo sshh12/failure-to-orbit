@@ -417,7 +417,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   readonly oneself: Oneself;
   private readonly homes: PageHomes;
   /** They are on their feet, as the island was seen last. */
-  private onFoot = false;
+  onFoot = false;
   /** The link the session flies on, and its session layer. */
   readonly link: ClientLink;
   readonly client: ClientSession;
@@ -2196,6 +2196,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
       return;
     }
     if (this.client.phase !== 'online' || this.replica.islandNumber === null) return;
+    if ((this.clockNow()?.rate ?? 0) > PHYSICS_WARP_RATE) {
+      // (On rails the ship is in no island: the one that comes when the warp ends serves every need.)
+      this.resyncStanding = this.resyncKept = null;
+      return;
+    }
     const s = this.resyncStanding;
     if (s !== null) {
       if (this.scheduler.now() < s.deadlineMs) return;

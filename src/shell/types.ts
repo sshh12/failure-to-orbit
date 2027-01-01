@@ -243,7 +243,7 @@ export interface FlightEnd {
    * 'notLetIn' the player could not come in at a place; 'practiceLost' the page had to be loaded anew under a practice flight.
    */
   cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'notLetIn' | 'practiceLost';
-  /** The craft's name as the snapshot had it (a player's string). */
+  /** The craft's name as the snapshot had it (a player's string); of somebody who was let in at a place and could not be again, that place. Null: they sat in no craft. */
   craftName: string | null;
   /** The server's own words, when it gave any. */
   reason: string | null;

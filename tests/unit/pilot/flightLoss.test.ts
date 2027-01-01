@@ -24,7 +24,7 @@ interface Hand {
 async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, t: number) => Hand, linkLost: (broken: boolean, s: SimSnapshot) => boolean = () => false): Promise<{ loss: FlightLoss | null; brokenAt: SimSnapshot | null; t: number }> {
   const session = createSession(defs, scenario, { terrain: fleetTerrain(defs) });
   await session.ready;
-  const watch = new FlightLossWatch(defs.bodies);
+  const watch = new FlightLossWatch(defs);
   let brokenAt: SimSnapshot | null = null;
   let before = session.snapshot();
   watch.update(before);
@@ -89,7 +89,7 @@ describe('why the ship was lost', () => {
     const s = session.snapshot();
     const id = s.activeVesselId!;
     const lost = (event: Partial<SimEvent>, change: Partial<VesselSnapshot>, airDensity: number): string => {
-      const watch = new FlightLossWatch(defs.bodies);
+      const watch = new FlightLossWatch(defs);
       const flies = { ...s, readouts: { ...s.readouts, dynamicPressure: 0 }, vessels: s.vessels.map((v) => (v.id === id ? { ...v, ...change, aero: { ...v.aero, airDensity } } : v)) };
       watch.update(flies);
       watch.update({ ...flies, events: [{ vesselId: id, ut: s.simUt, ...event } as SimEvent] });
@@ -104,6 +104,27 @@ describe('why the ship was lost', () => {
     expect(lost(breaks, { w: { x: 2, y: 0, z: 0 } }, 1.2)).toMatch(/turned over/);
   });
 
+  it('a car, a plane or a boat that is wrecked is called what it is, and nobody is told to fly it to orbit', async () => {
+    const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const s = session.snapshot();
+    const id = s.activeVesselId!;
+    const wrecked = (vehicleId: string, events: Partial<SimEvent>[]): FlightLoss => {
+      const watch = new FlightLossWatch(defs);
+      const drives = { ...s, vessels: s.vessels.map((v) => (v.id === id ? { ...v, vehicleId, situation: 'landed' as const } : v)) };
+      watch.update(drives);
+      watch.update({ ...drives, events: events.map((e) => ({ vesselId: id, ut: s.simUt, ...e }) as SimEvent) });
+      return watch.loss!;
+    };
+    for (const [id, { kind }] of Object.entries(defs.vehicles)) {
+      const word = ({ ground: 'car', aircraft: 'plane', sea: 'boat' } as Record<string, string>)[kind];
+      if (word === undefined) continue;
+      const loss = wrecked(id, [{ type: 'touchdown', speed: 19 }, { type: 'vesselRemoved', reason: 'impact' }]);
+      expect(loss, id).toMatchObject({ craft: word, cause: 'Hit the ground at 19 m/s' });
+      expect(loss.advice ?? '', id).not.toMatch(/orbit|engines|parachute|ship/);
+    }
+  });
+
   it('a ship that breaks up while the connection is lost, or in the first seconds after, is not her pilot\'s fault', async () => {
     const over = (s: SimSnapshot, t: number): Hand => ({ stage: t === 1, pitch: s.readouts.altitudeAsl > 5000 ? 1 : 0 });
     const away = await flight('fleet-solstice-kestrel', 400, over, (_b, s) => s.readouts.altitudeAsl > 5000);
@@ -116,7 +137,7 @@ describe('why the ship was lost', () => {
     const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
     await session.ready;
     const s = session.snapshot();
-    const watch = new FlightLossWatch(defs.bodies);
+    const watch = new FlightLossWatch(defs);
     watch.update(s);
     watch.update(s, true);
     watch.update(s);
@@ -130,7 +151,7 @@ describe('why the ship was lost', () => {
     const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
     await session.ready;
     const s = session.snapshot();
-    const watch = new FlightLossWatch(defs.bodies);
+    const watch = new FlightLossWatch(defs);
     watch.update(s);
     const falls = { ...s, simUt: s.simUt + 60, vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const })), readouts: { ...s.readouts, altitudeAsl: 9_000, altitudeRadar: 9_000, dynamicPressure: 15_000, angleOfAttack: 178 * DEG, gLoad: 7 } };
     watch.update(falls);
