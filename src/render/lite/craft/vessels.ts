@@ -13,7 +13,6 @@ import { jointPose } from '@/core/form/pose';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { isPane } from '../../vehicle/materials';
 import { engineMounts } from '../../vehicle/mounts';
 import { PartHistory } from '../../vehicle/partHistory';
 import { channelsAlike, posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
@@ -126,7 +125,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
         input: { def, modules: p.modules, panel, anim },
         posedFrom: had?.posedFrom ?? null,
         glows: had?.glows ?? false,
-        house: byForm(def) && (def.form!.zones.length > 0 || def.look?.lamps.length) ? { key: `${id}/${p.instanceId}`, craft: id, form: def.form!, channels: null, p: v3.zero(), q: quat.identity(), glazed: glazed(def), lamps: def.look?.lamps ?? [], power: 1, near: false } : null,
+        house: byForm(def) && (def.form!.zones.length > 0 || def.look?.lamps.length) ? { key: `${id}/${p.instanceId}`, craft: id, form: def.form!, channels: null, p: v3.zero(), q: quat.identity(), lamps: def.look?.lamps ?? [], power: 1, near: false } : null,
       });
     });
     if (!ready) return null;
@@ -356,9 +355,6 @@ function asVessel({ craft, vehicleId, parts, channels }: StandingSnapshot): Vess
     parts: parts.map((p) => ({ ...p, craftId: craft, ...(channels[p.instanceId] && p.channels ? { channels: { names: p.channels.names, values: Float64Array.from(channels[p.instanceId]!) } } : {}) })),
   } as unknown as VesselSnapshot;
 }
-
-/** Whether a part has glass its form does not speak of: the look has it. */
-const glazed = ({ form, look }: PartDef): boolean => form?.panes.length === 0 && !!look && 'kit' in look.model && look.model.kit.some((x) => Object.values(x.materials).some(isPane));
 
 /** A ball that holds all of the balls. */
 export function ballRound(balls: readonly { centre: Vec3; radius: number }[]): { centre: Vec3; radius: number } {

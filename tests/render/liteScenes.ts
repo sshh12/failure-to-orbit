@@ -1,7 +1,7 @@
 /**
  * The pictures a phone is shown: a craft on its pad with the site round it, one in orbit, one landed on a body without air, and
- * forty craft in one field; and a town there, from outside, out of a window of it and along its doors. Snapshots made of the
- * library alone: no session, no clock.
+ * forty craft in one field; a town there, from outside, out of a window of it and along its doors; and ships with rooms, over the
+ * deck, before the bridge and in the hangar. Snapshots made of the library alone: no session, no clock.
  */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
@@ -21,18 +21,33 @@ import { vesselBaseY } from '@/sim/vessel/structure';
 
 export const SCENES = ['pad', 'orbit', 'moon', 'forty'] as const;
 export const TOWN_SCENES = ['town', 'window', 'doors'] as const;
-export type SceneId = (typeof SCENES)[number] | (typeof TOWN_SCENES)[number];
-/** How a town is found: with its inner doors shut, with modules (by row and place) that have no power. */
-export interface TownState {
+export const SHIP_SCENES = ['deck', 'bridge', 'hangar'] as const;
+export type SceneId = (typeof SCENES)[number] | (typeof TOWN_SCENES)[number] | (typeof SHIP_SCENES)[number];
+/** How a town or a ship is found. */
+export interface SceneState {
+  /** The inner doors of a town are shut, and so are its shutters. */
   shut?: boolean;
+  shutters?: boolean;
+  /** Modules (by row and place) that have no power; a ship is 'ship'. */
   dark?: readonly string[];
+  night?: boolean;
+  /** How far the eye is from a ship, m. */
+  far?: number;
 }
+/** Which ships, from where they are seen in their own axes (Z up, Y ahead) and how far off where nobody says it, m; null: from within. */
+const SHIPS: Record<(typeof SHIP_SCENES)[number], { vehicle: string; at: Vec3; from: Vec3; far: number | null }> = {
+  deck: { vehicle: 'rescue-boat', at: { x: 0, y: -4, z: 3 }, from: { x: 0.35, y: -0.85, z: 0.8 }, far: 24 },
+  bridge: { vehicle: 'fleet-carrier', at: { x: 29, y: -25, z: 32 }, from: { x: -0.35, y: 0.95, z: 0.1 }, far: 40 },
+  hangar: { vehicle: 'fleet-carrier', at: { x: 0, y: 40, z: 9.5 }, from: { x: 6, y: -60, z: 11 }, far: null },
+};
 /** Rows of modules along north, a tunnel from each to the next, their windows to the east. */
 export const TOWN = [
   ['module-store', 'module-node', 'module-hab', 'module-hab'],
   ['module-hab', 'module-node', 'module-commons', 'module-ops'],
   ['module-hab', 'module-node', 'module-commons', 'module-store'],
 ];
+/** What the scenes with rooms are made of. */
+export const WITH_ROOMS = [...new Set([...TOWN.flat(), ...Object.values(SHIPS).map((s) => s.vehicle)])];
 const PORT = 3.3;
 const TUNNEL = 1.4;
 const APART = 2 * PORT + TUNNEL;
@@ -41,7 +56,13 @@ const DOORWAY = [[-0.6, -1.05], [0.6, -1.05], [0.6, 1.05], [-0.6, 1.05]] as cons
 const ROW_TO_ROW = 9;
 /** Its middle over the ground, m. */
 const ON_JACKS = 2.75;
+/** A ship stands as on a slip, m. */
+const ON_SLIP = 8;
 const DOOR_OPEN = 0.62;
+const SHUTTER_DOWN = 1.6;
+/** How high the Sun stands, by day and by night. */
+const DAY = 35;
+const NIGHT = -20;
 /** The eyes of who stands in a module, over its middle, m. */
 const EYES = 0.55;
 
@@ -54,7 +75,7 @@ const CRAFT = 40;
 const ORBIT_HEIGHT = 4e5;
 
 /** `groundAt`: the height of what is drawn as the ground in a direction, m. */
-export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string, dir: Vec3) => number = () => 0, { shut = false, dark = [] }: TownState = {}): Scene {
+export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string, dir: Vec3) => number = () => 0, { shut = false, shutters = false, dark = [], night = false, far }: SceneState = {}): Scene {
   const scenarios = Object.values(defs.scenarios);
   const find = (kind: ScenarioDef['start']['kind'], where: (s: ScenarioDef) => boolean = () => true): ScenarioDef => scenarios.find((s) => s.start.kind === kind && where(s))!;
   const launch = find('pad');
@@ -65,7 +86,8 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
   if (stand === undefined) throw new Error(`site "${site.id}" has no pad`);
   const system = createBodySystem(defs);
   const inTown = (TOWN_SCENES as readonly SceneId[]).includes(id);
-  const afield = (id === 'moon' || inTown) && landing.start.kind === 'landed' ? landing.start : null;
+  const ship = Object.hasOwn(SHIPS, id) ? SHIPS[id as keyof typeof SHIPS] : null;
+  const afield = (id === 'moon' || inTown || ship) && landing.start.kind === 'landed' ? landing.start : null;
   const bodyId = afield?.bodyId ?? site.bodyId;
 
   const bodiesAt = (ut: number): BodySnapshot[] => {
@@ -81,12 +103,12 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
     const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, up));
     return { up, east, north: v3.cross(up, east) };
   };
-  // The hour at which the Sun stands nearest to 35 degrees high: every picture has its shadows.
+  // The hour at which the Sun stands nearest to so many degrees high: every picture by day has its shadows.
   let ut = launch.startUt;
   for (let i = 0, best = Infinity; i < 240; i++) {
     const t = launch.startUt + i * (bodyId === site.bodyId ? 900 : 3 * 3600);
     const bodies = bodiesAt(t);
-    const off = Math.abs(v3.dot(axesAt(bodies).up, v3.normalize(bodies.find((b) => b.id === system.starId)!.rRoot)) - Math.sin(35 * DEG));
+    const off = Math.abs(v3.dot(axesAt(bodies).up, v3.normalize(bodies.find((b) => b.id === system.starId)!.rRoot)) - Math.sin((night ? NIGHT : DAY) * DEG));
     if (off < best) [best, ut] = [off, t];
   }
   const bodies = bodiesAt(ut);
@@ -120,15 +142,14 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
   };
 
   /** The module at a place of the town: its doors stand open where another one is behind them. */
+  const stands = (craft: string, vehicleId: string, middle: Vec3, radius: number, open: (part: string) => boolean): StandingSnapshot => {
+    const parts = vesselPartSnapshots(assembleVessel(defs, vehicleId)).map((p) => ({ ...p, craftId: craft, channels: { names: ['door', 'shutter', 'lamps.on'], values: Float64Array.of(open(p.instanceId) ? DOOR_OPEN : 0, shutters ? SHUTTER_DOWN : 0, 1) } }));
+    return { craft, settlement: 'town', vehicleId, body: bodyId, poseRoot: { p: middle, q: quat.fromBasis(east, north, up) }, radius, parts, channels: {}, power: dark.includes(craft) ? 0 : 1, revision: 1 };
+  };
   const moduleAt = (row: number, nth: number, ground: number): StandingSnapshot => {
-    const vehicleId = TOWN[row]![nth]!;
-    const craft = `${row}-${nth}`;
-    const parts = vesselPartSnapshots(assembleVessel(defs, vehicleId)).map((p) => {
-      const open = !shut && ((p.instanceId === 'a' && nth + 1 < TOWN[row]!.length) || (p.instanceId === 'b' && nth > 0));
-      return { ...p, craftId: craft, channels: { names: ['door'], values: Float64Array.of(open ? DOOR_OPEN : 0) } };
-    });
-    const middle = at((row - 1) * ROW_TO_ROW, (nth - 1.5) * APART, ground + ON_JACKS);
-    return { craft, settlement: 'town', vehicleId, body: bodyId, poseRoot: { p: middle, q: quat.fromBasis(east, north, up) }, radius: 5, parts, channels: {}, power: dark.includes(craft) ? 0 : 1, revision: 1, ...(nth + 1 < TOWN[row]!.length ? { tunnels: [[PORT, PORT + TUNNEL].map((y) => DOORWAY.map(([x, z]) => ({ x, y, z })))] } : {}) };
+    const last = nth + 1 === TOWN[row]!.length;
+    const module = stands(`${row}-${nth}`, TOWN[row]![nth]!, at((row - 1) * ROW_TO_ROW, (nth - 1.5) * APART, ground + ON_JACKS), 5, (part) => !shut && ((part === 'a' && !last) || (part === 'b' && nth > 0)));
+    return { ...module, ...(nth + 1 < TOWN[row]!.length ? { tunnels: [[PORT, PORT + TUNNEL].map((y) => DOORWAY.map(([x, z]) => ({ x, y, z })))] } : {}) };
   };
 
   let vessels: VesselSnapshot[];
@@ -152,6 +173,12 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
     vessels = [v];
     to = middleOf(v);
     from = v3.addScaled(v3.addScaled(v3.addScaled(to, east, 14), north, 12), up, 4);
+  } else if (ship) {
+    const ground = groundAt(bodyId, fixedPosition(lat * DEG, lon * DEG, 1)) + ON_SLIP;
+    vessels = [];
+    standing = [stands('ship', ship.vehicle, at(0, 0, ground), 180, () => false)];
+    const off = ship.far === null ? ship.from : v3.addScaled(ship.at, v3.normalize(ship.from), far ?? ship.far);
+    [from, to] = [at(off.x, off.y, ground + off.z), at(ship.at.x, ship.at.y, ground + ship.at.z)];
   } else if (inTown) {
     const ground = groundAt(bodyId, fixedPosition(lat * DEG, lon * DEG, 1));
     vessels = [];
@@ -197,6 +224,6 @@ export function sceneOf(defs: DefLibrary, id: SceneId, groundAt: (bodyId: string
       mission: { failed: false, failureReason: null, crewAlive: true },
       cheatCounter: 0,
     },
-    camera: { mode: inTown ? 'eyes' : 'chase', kind: id === 'window' || id === 'doors' ? 'interior' : 'external', positionRoot: from, qViewToRoot: quat.fromBasis(right, v3.cross(right, ahead), v3.neg(ahead)), fovY: 0.95, insideVesselId: null, focusVesselId: vessels[0]?.id ?? null, focusBodyId: null, exposureCompensation: 0, minEv100: null, fillLight: 0 },
+    camera: { mode: inTown || ship ? 'eyes' : 'chase', kind: id === 'window' || id === 'doors' || id === 'hangar' ? 'interior' : 'external', positionRoot: from, qViewToRoot: quat.fromBasis(right, v3.cross(right, ahead), v3.neg(ahead)), fovY: 0.95, insideVesselId: null, focusVesselId: vessels[0]?.id ?? null, focusBodyId: null, exposureCompensation: 0, minEv100: null, fillLight: 0 },
   };
 }

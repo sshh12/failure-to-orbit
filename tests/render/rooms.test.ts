@@ -30,23 +30,30 @@ interface Module {
   doors?: number;
   shutter?: number;
   power?: number;
+  /** Values of other channels of its parts. */
+  more?: Readonly<Record<string, number>>;
+}
+
+/** What the renderer has been given of the rooms last. */
+const tables = new WeakMap<LiteRooms, Float32Array>();
+function theRooms(): LiteRooms {
+  const rooms: LiteRooms = new LiteRooms({ buffer: () => ({}) as GPUBuffer, device: { queue: { writeBuffer: (_b: GPUBuffer, _at: number, data: Float32Array) => void tables.set(rooms, data.slice()) } } as unknown as GPUDevice });
+  return rooms;
 }
 
 /** What an eye sees that stands at `eye` and looks along `ahead`: Z is up. */
-function seen(modules: readonly Module[], eye: Vec3, ahead: Vec3, out: Outdoors = NIGHT, { ev = null as number | null, passages = [] as Passage[] } = {}) {
-  const parts = modules.flatMap(({ vehicle, at, doors = 0, shutter = 0, power = 1 }, i): HousePart[] =>
+function seen(modules: readonly Module[], eye: Vec3, ahead: Vec3, out: Outdoors = NIGHT, { ev = null as number | null, passages = [] as Passage[], rooms = theRooms() } = {}) {
+  const parts = modules.flatMap(({ vehicle, at, doors = 0, shutter = 0, power = 1, more = {} }, i): HousePart[] =>
     vesselPartSnapshots(assembleVessel(defs, vehicle)).flatMap((p) => {
       const def = defs.parts[p.def]!;
       if (!def.form) return [];
-      const channels: PartChannels = { names: ['door', 'shutter'], values: Float64Array.of(doors, shutter) };
-      return [{ key: `${i}/${p.instanceId}`, craft: String(i), form: def.form, channels, p: v3.sub(v3.add(at, p.localPos), eye), q: p.localRot, glazed: false, lamps: def.look?.lamps ?? [], power, near: true }];
+      const channels: PartChannels = { names: ['door', 'shutter', ...Object.keys(more)], values: Float64Array.of(doors, shutter, ...Object.values(more)) };
+      return [{ key: `${i}/${p.instanceId}`, craft: String(i), form: def.form, channels, p: v3.sub(v3.add(at, p.localPos), eye), q: p.localRot, lamps: def.look?.lamps ?? [], power, near: true }];
     }),
   );
   const open = evFor(Math.max(out.sun[0] + Math.PI * out.around[0], 0.12), []);
   const right = v3.normalize(v3.cross(ahead, { x: 0, y: 0, z: 1 }));
   const look: Quat = quat.fromBasis(right, v3.cross(right, ahead), v3.neg(ahead));
-  let table = new Float32Array();
-  const rooms = new LiteRooms({ buffer: () => ({}) as GPUBuffer, device: { queue: { writeBuffer: (_b: GPUBuffer, _at: number, data: Float32Array) => void (table = data.slice()) } } as unknown as GPUDevice });
   const frame = (exposure: number): FrameContext => ({ camera: { qViewToRoot: look, fovY: 1.1 }, renderSize: [1400, 640], exposure, lights: [], snapshot: { ut: 0 } }) as unknown as FrameContext;
   const say = (exposure: number, used: number): void => {
     rooms.begin();
@@ -58,6 +65,7 @@ function seen(modules: readonly Module[], eye: Vec3, ahead: Vec3, out: Outdoors 
   const used = ev ?? rooms.eyeEv ?? open;
   const exposure = exposureFromEv100(shownAt(used, open));
   say(exposure, used);
+  const table = tables.get(rooms)!;
   const row = (module: number, part: string, zone: string): number => rooms.of(`${module}/${part}`, zone);
   return {
     row,
@@ -170,5 +178,50 @@ describe('the rooms of a town', () => {
     const day = light(0, NOON);
     expect(day).toBeGreaterThan(0.01);
     expect(light(1.6, NOON)).toBeLessThan(day / 20);
+  });
+
+  it('the lamps of a ship\'s hangar light its floor, and its stairs go on into the island on her deck', () => {
+    const ship = (lamps: number): Module[] => [{ vehicle: 'fleet-carrier', at: v3.zero(), more: { 'lamps.on': lamps, 'stair-door.leaf': 95 } }];
+    const inHangar: Vec3 = { x: 0, y: 60, z: 10.2 };
+    const floor: Vec3 = { x: -8, y: 78, z: 8.55 };
+    const light = (lamps: number): number => {
+      const s = seen(ship(lamps), inHangar, along, NIGHT, { ev: 6 });
+      expect(s.row(0, 'hull', 'hangar')).toBeGreaterThan(0);
+      return s.shown(floor, up, s.row(0, 'hull', 'hangar'));
+    };
+    expect(light(1)).toBeGreaterThan(0.1);
+    expect(light(0)).toBeLessThan(light(1) / 20);
+
+    const onStairs = seen(ship(1), { x: 34.2, y: -31, z: 12 }, v3.normalize({ x: 0, y: 0.2, z: 1 }));
+    expect(onStairs.row(0, 'hull', 'stairs')).toBeGreaterThan(0);
+    expect(onStairs.row(0, 'island', 'tower')).toBeGreaterThan(0);
+  });
+
+  it('the hollow before a port where nothing is joined is as light as the wall beside it, and is a room once a tunnel ends there', () => {
+    const before: Vec3 = { x: 0, y: 9, z: 0 };
+    const alone = seen([{ vehicle: 'module-hab', at: v3.zero() }], before, v3.neg(along), NOON);
+    expect(alone.row(0, 'a', 'lip')).toBe(0);
+    const within: Vec3 = { ...before, y: 4.5 };
+    const ring = (y: number): Vec3[] => [[-0.6, -1.05], [0.6, -1.05], [0.6, 1.05], [-0.6, 1.05]].map(([x, z]) => v3.sub({ x: x!, y, z: z! }, within));
+    const joined = seen([{ vehicle: 'module-hab', at: v3.zero() }], within, v3.neg(along), NOON, { passages: [{ key: 'tunnel', rings: [ring(3.3), ring(5.3)] }] });
+    expect(joined.row(0, 'a', 'lip')).toBeGreaterThan(0);
+  });
+
+  it('the light and the sight of rooms follow whoever walks, a door that opens and a lamp that goes out, as if all had been found anew', () => {
+    const rooms = theRooms();
+    const walk: [Module[], Vec3, Vec3][] = [
+      [row(0), inHab, along],
+      [row(0), { ...inHab, x: 0.8 }, v3.normalize({ x: -0.4, y: 1, z: 0 })],
+      [row(0.3), { ...inHab, x: 0.8 }, along],
+      [row(OPEN), { ...inHab, y: 1 }, along],
+      [row(OPEN, { power: 0 }), { ...inHab, y: 1 }, along],
+      [row(OPEN, { at: { x: 0.5, y: APART, z: 0 } }), { ...inHab, y: 1 }, along],
+    ];
+    for (const [i, [modules, eye, ahead]] of walk.entries()) {
+      const [kept, fresh] = [seen(modules, eye, ahead, NOON, { rooms }), seen(modules, eye, ahead, NOON)];
+      for (const [module, part, zone] of [[HAB, 'hull', ROOM], [HAB, 'a', 'lip'], [NODE, 'b', 'lip'], [NODE, 'hull', ROOM], [COMMONS, 'hull', ROOM]] as const) expect(kept.row(module, part, zone), `step ${i}, ${zone} of ${module}`).toBe(fresh.row(module, part, zone));
+      const light = (s: ReturnType<typeof seen>): number => s.shown(floorByDoor, up, s.row(HAB, 'hull', ROOM));
+      expect(Math.abs(light(kept) / light(fresh) - 1), `step ${i}`).toBeLessThan(0.03);
+    }
   });
 });

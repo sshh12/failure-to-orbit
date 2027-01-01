@@ -1,14 +1,13 @@
-/** Makes the looks of the town of tests/render/liteScenes.ts as a bake makes them; prints where a page finds each. */
+/** Makes the looks of the town and the ships of tests/render/liteScenes.ts as a bake makes them; prints where a page finds each. */
 import fs from 'node:fs';
 import { LookStore } from '../../../tools/pack/lookStore';
 import { writePack } from '../../../tools/pack/writePack';
 import { loadLibrary } from '../../../tools/sim/realWorld';
-import { TOWN } from '../../render/liteScenes';
+import { WITH_ROOMS } from '../../render/liteScenes';
 
 const defs = await loadLibrary();
 const store = new LookStore(defs);
-const vehicles = [...new Set(TOWN.flat())];
-const looks = new Set(vehicles.flatMap((v) => [`vehicle:${v}`, ...defs.vehicles[v]!.parts.map((p) => p.def)]));
+const looks = new Set(WITH_ROOMS.flatMap((v) => [`vehicle:${v}`, ...defs.vehicles[v]!.parts.map((p) => p.def)]));
 const dir = 'out/bake/town';
 fs.mkdirSync(dir, { recursive: true });
 const packs: Record<string, string> = {};

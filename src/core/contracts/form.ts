@@ -128,6 +128,8 @@ export interface ZoneDef {
   sealed: boolean;
   sound: string;
   light: string;
+  /** Under glass all round, which no pane states: as light in it as outside. */
+  canopy?: true;
   when?: When;
 }
 

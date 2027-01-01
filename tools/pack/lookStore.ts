@@ -16,7 +16,7 @@ import { meshContent, type Content } from './writePack';
 const SELF = fileURLToPath(import.meta.url);
 const HERE = path.dirname(SELF);
 export const LOOKS_ROOT = path.join(repoRoot, 'out', 'bake', 'looks');
-const MAKERS = ['look.ts', 'piece.ts', 'shape.ts', 'simplify.ts', 'thing.ts', 'writePack.ts', '../../src/render/shared/paint.ts', '../../src/core/packs/format.ts', '../../src/core/packs/mesh.ts'];
+const MAKERS = ['look.ts', 'piece.ts', 'rooms.ts', 'shape.ts', 'simplify.ts', 'thing.ts', 'writePack.ts', '../../src/render/shared/paint.ts', '../../src/core/packs/format.ts', '../../src/core/packs/mesh.ts'];
 
 /** What programs do, in a word: their text without the lines that are only comment. Paths from this directory. */
 export const codePrint = (files: readonly string[]): string =>

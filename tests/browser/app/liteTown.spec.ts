@@ -1,13 +1,13 @@
 /**
- * A TOWN ON A PHONE, ON A REAL GPU: from outside, out of a window by day and along its doors, inside what a frame may cost; and that
- * no lamp is seen through a shut door. The looks are made here as a bake makes them. The pictures go to out/screens/lite.
+ * A TOWN ON A PHONE, ON A REAL GPU: from outside, out of a window by day and along its doors, and ships with rooms, inside what a
+ * frame may cost; and that no lamp is seen through a shut door. The looks are made here as a bake makes them. The pictures go to out/screens/lite.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/liteTown.spec.ts --project=functional
  */
 import { execFileSync } from 'node:child_process';
 import { devices, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
-import type { SceneId, TownState } from '../../render/liteScenes';
+import type { SceneId, SceneState } from '../../render/liteScenes';
 import { appUrl, expect, pngDiff, saveScreenshot, test } from '../harness';
 import type { Drawn, open } from './liteScenesPage';
 
@@ -28,8 +28,8 @@ function brightness(picture: Buffer, [x0, y0]: readonly [number, number], [x1, y
   return sum / n;
 }
 
-test('a town is inside a frame\'s cost inside and outside, its window shows the day, and no lamp shines through a shut door', async ({ browser }) => {
-  test.setTimeout(480_000);
+test('a town and ships with rooms are inside a frame\'s cost inside and outside, a window shows the day, and no lamp shines through a shut door', async ({ browser }) => {
+  test.setTimeout(540_000);
   const packs = townPacks();
   const context = await browser.newContext(devices['iPhone 14 Pro landscape']);
   const page: Page = await context.newPage();
@@ -38,8 +38,8 @@ test('a town is inside a frame\'s cost inside and outside, its window shows the 
     const module = (await import(/* @vite-ignore */ `${location.origin}/tests/browser/app/liteScenesPage.ts`)) as { open: typeof open };
     Object.assign(window, { stage: await module.open(from) });
   }, packs);
-  const picture = async (id: SceneId, name: string, town: TownState = {}): Promise<Buffer> => {
-    const drawn = await page.evaluate(([scene, state]) => (window as unknown as { stage: { draw(id: string, town: TownState): Promise<Drawn> } }).stage.draw(scene, state), [id, town] as const);
+  const picture = async (id: SceneId, name: string, state: SceneState = {}): Promise<Buffer> => {
+    const drawn = await page.evaluate(([scene, how]) => (window as unknown as { stage: { draw(id: string, state: SceneState): Promise<Drawn> } }).stage.draw(scene, how), [id, state] as const);
     console.log(`${name}: ${JSON.stringify(drawn)}`);
     expect.soft(Math.max(drawn.draws, drawn.most.draws), name).toBeLessThan(150);
     expect.soft(Math.max(drawn.triangles, drawn.most.triangles), name).toBeLessThan(400_000);
@@ -62,6 +62,20 @@ test('a town is inside a frame\'s cost inside and outside, its window shows the 
     expect.soft(x, what).toBeGreaterThan(25);
     expect.soft(x, what).toBeLessThan(245);
   }
+
+  // By night the room is as it was, and the ground outside is not seen but where light falls out.
+  const night = await picture('window', 'window-night', { night: true });
+  expect.soft(brightness(night, [0.46, 0.5], [0.54, 0.6]), 'outdoors by night').toBeLessThan(outdoors / 3);
+  expect.soft(brightness(night, [0.02, 0.1], [0.2, 0.9]), 'the room by night').toBeGreaterThan(25);
+  await picture('window', 'window-shutter', { shutters: true });
+  await picture('town', 'town-night', { night: true });
+
+  await picture('deck', 'deck');
+  await picture('deck', 'deck-far', { far: 62 });
+  await picture('deck', 'deck-night', { night: true });
+  await picture('bridge', 'bridge');
+  await picture('bridge', 'bridge-far', { far: 120 });
+  await picture('hangar', 'hangar');
   expect(await page.evaluate(() => (window as unknown as { stage: { said: string[] } }).stage.said)).toEqual([]);
   await context.close();
 });
