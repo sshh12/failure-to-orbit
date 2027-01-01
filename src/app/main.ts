@@ -93,7 +93,7 @@ let away = kept;
 const serverHere: Promise<void> = kept ? serverAnswers().then(() => void (away = false)) : Promise.resolve();
 const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints: askEndpoints && !kept, bootPack: settings.bootPack, inPage: endpointsOfPage() });
 const gate = window.__ftoGate?.report ?? null;
-const withoutPicture = (why: string): string => `${why} Your ships and your friends are here all the same.`;
+const withoutPicture = (why: string): string => `${why} Your ships are here all the same.`;
 /** Why this device draws no picture; null: it can try. */
 const trouble = gate?.result === 'none' && gate.reasonText !== null ? withoutPicture(gate.reasonText) : null;
 
