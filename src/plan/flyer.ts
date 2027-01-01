@@ -13,6 +13,7 @@ import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { stepsOf } from '@/core/controls/bind';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
+import { gearMoves } from '@/sim/control/machine';
 import type { Profile } from '@/sim/control/stations';
 import type { Vessel } from '@/sim/vessel';
 import { findPart, nameOfPart } from '@/sim/vessel/ids';
@@ -575,8 +576,8 @@ const SWITCH = 'switch:';
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
  * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
  * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
- * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown), 'bar' (of a launch bar: 0 up, 1 on a catapult, 2 shot off
- * by it); any other is NaN.
+ * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a
+ * catapult, 2 shot off by it); any other is NaN.
  */
 export function seen({ vessel, state, caps, body, station, profile, ahead, others, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
@@ -585,6 +586,7 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
       return g < 0 ? NaN : Number(station.drivers[g] !== 'plan');
     }
     if (name.startsWith(SWITCH)) {
+      if (name === `${SWITCH}gear` && !gearMoves(vessel, craft)) return NaN;
       const at = station.controls?.values[profile.def.channels.findIndex((c) => c.id === name.slice(SWITCH.length))];
       return at === undefined ? NaN : Number(at !== 0);
     }

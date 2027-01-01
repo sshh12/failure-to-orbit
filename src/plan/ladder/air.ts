@@ -245,12 +245,15 @@ function down(at: At, ref: PlaceRef, way: Way): LegDraft | No | 'done' {
 
 /** Down on the nearest runway: what is left when it cannot stay up. */
 function home(at: At): LegDraft | No | 'done' {
-  // (Once it stands it is where it can be left.)
-  if (at.s.landed && at.s.tick !== at.began) return 'done';
   const { s, own, air } = at;
   const all = fields(at, own.p);
+  // (What stands somewhere can be left there; what still rolls along a runway is stopped first.)
+  if (s.landed) {
+    const on = all.find(({ way, lie }) => isOn(lie, way) && linedUp(s, way, lie));
+    return on ? down(at, on.at, on.way) : 'done';
+  }
   // (On its way down to one it goes on, whatever lies nearer.)
-  const to = all.find(({ way, lie }) => (s.landed ? isOn(lie, way) && linedUp(s, way, lie) : inFunnel(lie, own.speed, air) || atGate(lie, way))) ?? all[0];
+  const to = all.find(({ way, lie }) => inFunnel(lie, own.speed, air) || atGate(lie, way)) ?? all[0];
   return to === undefined ? { no: 'There is no runway it could land on.' } : down(at, to.at, to.way);
 }
 

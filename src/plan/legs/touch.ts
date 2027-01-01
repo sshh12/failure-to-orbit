@@ -4,7 +4,8 @@ import type { Over } from '../laws/air';
 import { astray, isLast, type Lie } from '../laws/funnel';
 import { Descent, type Down, expected } from './final';
 
-/** A craft that has been down and is so high over the deck again, m, has not been held. */
+/** Whoever is so far past the wires, m, and so high over the deck, has not been held. (Wheels that only brush a deck at speed tell nobody.) */
+const PAST = 80;
 const OFF = 6;
 /** It stands when it has gone no faster than this over the strip, m/s, for so long, s. */
 const STILL = 0.6;
@@ -17,13 +18,11 @@ const told = (leg: Leg): Down => leg.params as unknown as Down;
 
 class Touch extends Descent {
   private looked = false;
-  private met = false;
   private still: number | null = null;
 
   protected down(view: PlanView, out: LegOutput, own: Over, lie: Lie): LegEnd {
     const { air, hook } = this.d;
     if (view.state.landed) {
-      this.met = true;
       if (lie.speed > STILL) this.still = null;
       else this.still ??= view.tick;
       if (this.still === null || view.tick - this.still < STANDS * TICKS_PER_SECOND) return 'going';
@@ -33,9 +32,8 @@ class Touch extends Descent {
       return 'done';
     }
     this.still = null;
-    if (this.met) {
-      if (hook && lie.height > OFF) this.goRound('No wire held it: it goes round again.', lie, own);
-    } else if (!this.looked && isLast(lie)) {
+    if (hook && lie.left < -PAST && lie.height > OFF) this.goRound('No wire held it: it goes round again.', lie, own);
+    else if (!this.looked && isLast(lie)) {
       this.looked = true;
       const why = astray(lie, own.speed, air, hook);
       if (why !== null) this.goRound(why, lie, own);
