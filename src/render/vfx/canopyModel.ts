@@ -237,7 +237,7 @@ export interface Wave {
 }
 
 /** Heights of the ground over a level, m, on a square lattice that stands still on it: asked for where they are wanted, and kept. */
-export class Lattice {
+export class Lattice implements Heights {
   private readonly kept = new Map<number, number>();
   private last: { i0: number; j0: number; heights: number[] } | null = null;
   /** `ask`: null = not known now. */
@@ -267,6 +267,13 @@ export class Lattice {
   }
 }
 
+/** Heights over a level by the nodes of a square lattice, m. */
+export interface Heights {
+  node(i: number, j: number): number;
+  /** `PIECE` x `PIECE` of them from a corner on, row by row. */
+  piece(i0: number, j0: number): number[];
+}
+
 /** What a canopy comes to rest on: the level through `foot`, square to `up`, and what rises over it: the waves of the sea or the relief of the ground. */
 export interface Surface {
   up: Vec3;
@@ -274,7 +281,7 @@ export interface Surface {
   water: boolean;
   waves: Wave[];
   /** Steps of the lattice in a metre, along its two sides from the foot. */
-  relief: { i: Vec3; j: Vec3; ground: Lattice } | null;
+  relief: { i: Vec3; j: Vec3; ground: Heights } | null;
 }
 
 /** Most waves a canopy lies on: what the shader has room for, and what the ocean draws. */
@@ -320,6 +327,45 @@ export function surfaceHeight(s: Surface, d: Vec3): number {
   let h = 0;
   for (const w of s.waves) h += w.amplitude * Math.cos(w.phase + v3.dot(w.k, d));
   return h;
+}
+
+/**
+ * What cloth at `p` comes to rest on where the sea meets the ground: the higher of the two at every node of the ground's
+ * lattice. Out of reach of one it is the other alone. `wet`: whether that place is the sea's.
+ */
+export function shore(ground: Surface, sea: Surface, p: Vec3, wet: boolean): Surface {
+  const { i, j, ground: bed } = ground.relief!;
+  const e1 = v3.scale(i, 1 / v3.lenSq(i));
+  const e2 = v3.scale(j, 1 / v3.lenSq(j));
+  /** Of the sea without its waves over the ground's level, and of its waves. */
+  const at = (a: number, b: number): Vec3 => v3.sub(v3.addScaled(v3.addScaled(ground.foot, e1, a), e2, b), sea.foot);
+  const calm = (d: Vec3): number => -v3.dot(d, sea.up);
+  const d = v3.sub(p, ground.foot);
+  const [a0, b0] = [Math.round(v3.dot(d, i)), Math.round(v3.dot(d, j))];
+  let low = Infinity;
+  let high = -Infinity;
+  for (let a = -6; a <= 6; a += 3)
+    for (let b = -6; b <= 6; b += 3) {
+      const over = bed.node(a0 + a, b0 + b) - calm(at(a0 + a, b0 + b));
+      low = Math.min(low, over);
+      high = Math.max(high, over);
+    }
+  // (Between the nodes looked at the ground may rise and fall by half as much again.)
+  const room = sea.waves.reduce((sum, w) => sum + w.amplitude, 0) + 0.5 * (high - low);
+  if (low > room) return { ...ground, water: wet };
+  if (high < -room) return sea;
+  // (Every point of the cloth and of its lines asks for four of them.)
+  const known = new Map<number, number>();
+  const node = (a: number, b: number): number => {
+    const key = a * 2 ** 20 + b;
+    let h = known.get(key);
+    if (h === undefined) {
+      const x = at(a, b);
+      known.set(key, (h = Math.max(bed.node(a, b), calm(x) + surfaceHeight(sea, x))));
+    }
+    return h;
+  };
+  return { ...ground, water: wet, relief: { i, j, ground: { node, piece: (i0, j0) => Array.from({ length: PIECE * PIECE }, (_, k) => node(i0 + (k % PIECE), j0 + Math.floor(k / PIECE))) } } };
 }
 
 /** Height of a point over the surface, m. */
@@ -389,11 +435,14 @@ fn drape(ii: u32, w: vec3f, foot: vec3f, layer: f32, prev: bool) -> vec3f {
   let seed = canopies[ii].prevOrigin.w * TWO_PI;
   let out = w - select(canopies[ii].origin.xyz, canopies[ii].prevOrigin.xyz, prev);
   let flat = out - up * dot(out, up);
-  var q = vec2f(dot(flat, canopies[ii].axisX.xyz), dot(flat, canopies[ii].axisZ.xyz)) / R;
-  let drag = 0.085 * smoothstep(0.0, 0.3, -(canopies[ii].prevZ.w + dot(out, up)) / R) * vec2f(
+  let X = select(canopies[ii].axisX.xyz, canopies[ii].prevX.xyz, prev);
+  let Z = select(canopies[ii].axisZ.xyz, canopies[ii].prevZ.xyz, prev);
+  let high = select(canopies[ii].prevZ.w, canopies[ii].before.w, prev);
+  var q = vec2f(dot(flat, X), dot(flat, Z)) / R;
+  let drag = 0.085 * smoothstep(0.0, 0.3, -(high + dot(out, up)) / R) * vec2f(
     sin(dot(q, vec2f(1.9, 4.7)) + 3.0 * seed) + 0.5 * sin(dot(q, vec2f(-6.1, 7.3)) + 5.0 * seed),
     sin(dot(q, vec2f(5.3, -2.3)) + 7.0 * seed) + 0.5 * sin(dot(q, vec2f(4.1, 8.9)) + 2.0 * seed));
-  let along = canopies[ii].axisX.xyz * drag.x + canopies[ii].axisZ.xyz * drag.y;
+  let along = X * drag.x + Z * drag.y;
   let d = w - foot + R * (along - up * dot(along, up));
   q += drag;
   var level = 0.0;

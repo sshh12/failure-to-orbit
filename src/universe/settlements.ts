@@ -27,6 +27,7 @@ import { mayUse } from '@/core/rights';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { type AdvanceReport, IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
+import { hipsOver } from '@/sim/person/afloat';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { bodyOf, overlap, standing, type Makers, type Standing } from '@/sim/settlement/build';
 import { applyChange } from '@/sim/settlement/change';
@@ -649,7 +650,9 @@ export class Settlements implements Settled {
     const doc: PersonDoc = { ...rec.doc, frame, mode: 'stand', p, v: v3.zero(), q: null, up: v3.normalize(p), hold: null };
     u.persons.set(id, { ...rec, doc });
     const island = rec.island === null ? undefined : u.islands.get(rec.island);
-    if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p, v: v3.zero() } });
+    // (An island has whoever floats by their hips, and lets them find their feet.)
+    const at = v3.addScaled(p, doc.up, hipsOver(rec.doc));
+    if (island) islandInput(u, island, { ...stamp(island, this.host!.islands.get(island.id)?.island.tick), kind: 'person', account: rec.doc.account, op: { op: 'frame', frame, p: at, v: v3.zero() } });
   }
 
   /** On the ground there; as high as `height` where the ground is not in. */

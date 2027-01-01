@@ -11,8 +11,8 @@
  *  - and its scenario is the same.
  *
  * Otherwise the page now draws another scene through the same renderer (a calibration's shot after another, the
- * menu's universe after a shot, a new flight on the same pad), and what the old one emitted is gone: a
- * lift-off's cloud used to stand on the pad of the next scene for the four minutes it lingers.
+ * menu's universe after a shot, a new flight on the same pad), and what the old one emitted is gone (a lift-off's cloud
+ * would linger on the pad of the next scene for four minutes).
  *
  * The clock, not the vessels: vessel ids repeat from session to session, and a craft that is destroyed leaves
  * the snapshot in the very frame its fireball starts. Pure; unit-tested.

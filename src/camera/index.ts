@@ -1,5 +1,5 @@
 /**
- * Public API of src/camera (flight-ui package): cockpit / chase / map rigs, the view manager with blended
+ * Public API of src/camera: the rigs of flight (cockpit, chase, port, map), of people (walk, follow, station), the view manager with blended
  * switching, LOD observers, the audio listener and the InputFrame -> CameraInput mapper.
  *  */
 export { followedVessel, lookRotation, smoothBlend, vesselComRoot, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
@@ -62,8 +62,11 @@ export {
 } from './chaseSubject';
 export { createMapRig, MAP_FILL_LIGHT, MAP_FOCUS_SECONDS, MAP_MAX_DISTANCE, MAP_MIN_DISTANCE, MAP_MIN_EV100, sphereKey, type MapCinema, type MapFocus, type MapOwnChoice, type MapRigOptions } from './mapRig';
 export { FRAME_FACTOR, mapFraming, MIN_REACH_RADII, ORBIT_VIEW_ELEVATION, type MapFraming } from './mapFraming';
+export { createFollowRig, createWalkRig, HEAD_SHARE, type FollowRigOptions, type FootRigOptions, type WalkRigOptions } from './walkRig';
+export { DECK_SHARE } from './onFoot';
+export { createStationRig, type StationRigOptions } from './stationRig';
 export { createPortRig, portPose, type PortPose } from './portRig';
 export { createViewManager, VIEW_BLEND_SECONDS, type ViewFrame, type ViewManager, type ViewManagerOptions } from './viewManager';
-export { buildAudioListener, buildLodObservers, OBSERVER_CAMERA_RANGE, OBSERVER_FOOTPRINT_MARGIN, OBSERVER_SURFACE_DISTANCE, pressureAtCamera, vesselGroundObserver } from './listener';
+export { buildAudioListener, buildLodObservers, OBSERVER_CAMERA_RANGE, OBSERVER_FOOTPRINT_MARGIN, OBSERVER_SURFACE_DISTANCE, pressureAtCamera, vesselGroundObserver, type AirOfBody } from './listener';
 export { createCameraInputMapper, type CameraInputContext, type CameraInputMapper, type CameraInputMapperOptions } from './cameraInput';
 export { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, padSunlitEv, rootToFixed, TRANSIT_DARK_PACE, TRANSIT_S, TRANSIT_TURN_IN_S, transitExposure, transitMayWait, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, type ExposureAsk, type EyePose, type MenuExposure, type MenuEyeOptions, type MenuOrbit, type TransitPlan, type TransitSample } from './menuRigs';

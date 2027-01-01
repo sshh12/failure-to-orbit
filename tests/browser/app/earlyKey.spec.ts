@@ -1,7 +1,7 @@
 /**
- * THE MENU BEFORE THE SCENE: the title's key and every screen behind it work before the page has a graphics device; a launch
- * chosen then can be called off, and one that stands is flown when the scene is there. The device is handed to the page
- * when the test says so, so that "before" does not hang on how fast the machine is.
+ * THE MENU BEFORE THE SCENE: the title's key and every screen behind it work before the page has a renderer; a launch
+ * chosen then can be called off, and one that stands is flown when the scene is there. The renderer's program reaches the page
+ * when the test says so, as over a slow line, so that "before" does not hang on how fast the machine is.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/earlyKey.spec.ts --project=functional
  */
@@ -31,15 +31,12 @@ async function launch(page: Page): Promise<void> {
   await waitMain(page, 'transit');
 }
 
-test('a launch chosen before the page has a graphics device is called off, chosen again, and flown when the scene is there', async ({ page, pageLog }) => {
-  await page.addInitScript(() => {
-    const adapter = (globalThis as unknown as { GPUAdapter: { prototype: { requestDevice(d?: { label?: string }): Promise<unknown> } } }).GPUAdapter.prototype;
-    const request = adapter.requestDevice;
-    const given = new Promise<void>((resolve) => ((window as unknown as { __giveDevice: () => void }).__giveDevice = resolve));
-    adapter.requestDevice = async function (d) {
-      if (d?.label === 'fto-main') await given;
-      return request.call(this, d);
-    };
+test('a launch chosen before the page has a renderer is called off, chosen again, and flown when the scene is there', async ({ page, pageLog }) => {
+  let give: () => void = () => undefined;
+  const given = new Promise<void>((resolve) => (give = resolve));
+  await page.route(/\/src\/app\/litePicture\.ts/, async (route) => {
+    await given;
+    await route.continue();
   });
   await page.goto(appUrl('/?mute=1'));
   await page.locator('[data-testid="begin"]').waitFor({ state: 'visible', timeout: 120_000 });
@@ -57,7 +54,7 @@ test('a launch chosen before the page has a graphics device is called off, chose
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/briefing');
   await launch(page);
-  await page.evaluate(() => (window as unknown as { __giveDevice: () => void }).__giveDevice());
+  give();
   await waitMain(page, 'flight', 300_000);
   await assertDiscreteGpu(page);
   const times = await page.evaluate(() => window.__app!.bootTimeline());
