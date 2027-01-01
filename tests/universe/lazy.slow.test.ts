@@ -270,7 +270,7 @@ describe('a parked craft nobody has looked at for a while', () => {
     rg.ship('elsewhere', 'bob');
     const as = (): string => {
       const v = rg.host.vesselOf('jeep')!.vessel;
-      return JSON.stringify([v.hold, v.anchor, v.parts.map((p) => [p.instanceId, p.resources, p.pos]), v.crafts.map((c) => [c.craftId, c.ownerId, c.nextStage])]);
+      return JSON.stringify([v.hold, v.parts.map((p) => [p.instanceId, p.resources, p.pos]), v.crafts.map((c) => [c.craftId, c.ownerId, c.nextStage])]);
     };
     const left = as();
     await rg.fly(30);

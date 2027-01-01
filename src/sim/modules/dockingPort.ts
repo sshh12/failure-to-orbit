@@ -4,8 +4,8 @@ import { refreshPortStates } from './dockingPortState';
 
 export const dockingPort: KindOf<'dockingPort'> = {
   type: 'dockingPort',
-  // Disarmed and free: what the vessel says of the port is filled in by `settle`.
-  create: () => ({ type: 'dockingPort', state: 'disabled', armed: false, peer: null, progress: 0 }),
+  // What the vessel says of the port is filled in by `settle`.
+  create: (def) => ({ type: 'dockingPort', state: 'disabled', armed: def.armed ?? false, peer: null, progress: 0 }),
   fields: () => [
     fast('state', 'text', { words: ['disabled', 'ready', 'occupied', 'soft', 'hard', 'cooldown'] }),
     fast('armed', 'bool', SAVED),

@@ -16,6 +16,7 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { stateOfPoses } from '../frames/ref';
+import { holdHere } from '../support/hold';
 import { boxTree, treeOverlap } from '../support/set';
 import { NO_ZONE, type BoxTree, type SupportGroup } from '../support/types';
 import type { Placed, Stand } from '../support/world';
@@ -424,5 +425,5 @@ const IMMOVABLE = 1e30;
 
 /** A module as the law of collisions asks for the other party: held on its body, whatever strikes it. */
 export function heldOf(block: Block): Vessel {
-  return { id: block.module.craft, parts: block.targets.map((t) => t.of), hold: 'ground', mp: { mass: IMMOVABLE } } as unknown as Vessel;
+  return { id: block.module.craft, parts: block.targets.map((t) => t.of), hold: holdHere('fixed'), mp: { mass: IMMOVABLE } } as unknown as Vessel;
 }

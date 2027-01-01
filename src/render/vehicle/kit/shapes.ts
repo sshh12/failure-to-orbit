@@ -218,14 +218,40 @@ function inset(ring: readonly P2[], by: number): P2[] {
 export interface Slab {
   outline: readonly P2[];
   holes?: readonly (readonly P2[])[];
-  /** Outlines laid into the top in a face of their own. */
+  /** Outlines let into the top in a face of their own, or laid `over` it: then with their measures (PbrMaterialDef.laid). */
   marks?: readonly (readonly P2[])[];
+  over?: boolean;
   z: readonly [from: number, to: number];
   /** Width of the broken edge at top and bottom. */
   chamfer?: number;
   /** Top and underside in squares of this side at most, m; not together with a chamfer. */
   tile?: number;
   face: { side(): void; top(): void; under(): void; mark?(): void };
+}
+
+/** What is painted over a face stands off it by this, m: less than anybody sees, more than depth is rounded by near the eye. */
+const PAINT = 0.002;
+
+/** The measures of a mark: its longest side, half its length and width, and where a point is from its middle, along and across. */
+function measured(ring: readonly P2[]): { along: P2; half: P2; at(p: P2): P2 } {
+  let [longest, along]: [number, P2] = [0, [1, 0]];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l > longest) [longest, along] = [l, [(b[0] - a[0]) / l, (b[1] - a[1]) / l]];
+  });
+  const on = (p: P2): P2 => [p[0] * along[0] + p[1] * along[1], p[1] * along[0] - p[0] * along[1]];
+  const all = ring.map(on);
+  const end = (most: (...x: number[]) => number): P2 => [most(...all.map((q) => q[0])), most(...all.map((q) => q[1]))];
+  const [lo, hi] = [end(Math.min), end(Math.max)];
+  return {
+    along,
+    half: [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2],
+    at: (p) => {
+      const q = on(p);
+      return [q[0] - (lo[0] + hi[0]) / 2, q[1] - (lo[1] + hi[1]) / 2];
+    },
+  };
 }
 
 /** The solid over a flat outline of the xy plane, facing +z. */
@@ -264,12 +290,17 @@ export function slab(b: MeshBuilder, s: Slab, tag = 'slab'): void {
     });
   }
 
-  const sheet = (tris: readonly [P2, P2, P2][], z: number, up: boolean): void => {
+  const sheet = (tris: readonly [P2, P2, P2][], z: number, up: boolean, mark?: ReturnType<typeof measured>): void => {
     const known = new Map<string, number>();
     const corner = (p: P2): number => {
       const key = `${p[0]},${p[1]}`;
       let i = known.get(key);
-      if (i === undefined) known.set(key, (i = b.v(p[0], p[1], z, 0, 0, up ? 1 : -1, 1, 0, 0, p[0], up ? p[1] : -p[1])));
+      if (i !== undefined) return i;
+      if (mark) {
+        const [[tx, ty], [length, width], [u, v]] = [mark.along, mark.half, mark.at(p)];
+        i = b.v(p[0], p[1], z, 0, 0, 1, tx * width, ty * width, 0, u, v, length);
+      } else i = b.v(p[0], p[1], z, 0, 0, up ? 1 : -1, 1, 0, 0, p[0], up ? p[1] : -p[1]);
+      known.set(key, i);
       return i;
     };
     for (const tri of tris) {
@@ -292,11 +323,16 @@ export function slab(b: MeshBuilder, s: Slab, tag = 'slab'): void {
   };
   const capped = c > 0 ? rings.map((r) => inset(r, c)) : rings;
   s.face.top();
-  sheet(trianglesOf(capped[0]!, [...capped.slice(1), ...marks.map((m) => [...m].reverse())]), z1, true);
-  if (marks.length > 0) {
+  sheet(trianglesOf(capped[0]!, [...capped.slice(1), ...(s.over ? [] : marks.map((m) => [...m].reverse()))]), z1, true);
+  if (marks.length > 0 && !s.over) {
     s.face.mark?.();
     for (const m of marks) sheet(trianglesOf(m), z1, true);
   }
   s.face.under();
   sheet(trianglesOf(capped[0]!, capped.slice(1)), z0, false);
+  if (marks.length > 0 && s.over) {
+    b.begin(false, 'marks');
+    s.face.mark?.();
+    for (const m of marks) sheet(trianglesOf(m), z1 + PAINT, true, measured(m));
+  }
 }

@@ -233,7 +233,7 @@ describe('a piece of debris that grinds in a lasting contact is told by the debr
     server.recordOps = true;
     server.compactOutcomes = true;
     const held = server.members.find((m) => m.vessel.hold !== null)!;
-    expect(held.vessel.hold).toBe('clamps');
+    expect(held.vessel.hold?.kind).toBe('clamps');
     const id = held.vessel.id;
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const pending: AppliedOp[] = [];
@@ -250,7 +250,7 @@ describe('a piece of debris that grinds in a lasting contact is told by the debr
     expect(written.map((o) => `${o.body.op}:${o.vesselId}`)).toEqual([`outcome:${id}`]);
     const body = written[0]!.body;
     expect(body.op === 'outcome' && !isStateOutcome(body.member)).toBe(true);
-    expect(server.member(id)!.vessel.hold).toBe('clamps');
+    expect(server.member(id)!.vessel.hold?.kind).toBe('clamps');
     expect(server.outcomePending(id)).toBe(false);
     expect(replica.hash()).toBe(server.hash());
   });

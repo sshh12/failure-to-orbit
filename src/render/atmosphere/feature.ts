@@ -61,7 +61,7 @@ export type AtmosphereTableName = 'transmittance' | 'multiScatter' | 'irradiance
 export interface AtmosphereDebug {
   /** Read a table back: rgba float32, layer by layer (aerial: slice by slice), row 0 first. */
   readTable(name: AtmosphereTableName): Promise<{ width: number; height: number; layers: number; data: Float32Array }>;
-  /** What the last frame marched; `fine` = at full resolution in the tile (a small shell) instead of at half resolution. */
+  /** What the last frame selected; `fine` = at full resolution in the tile (a small shell) instead of at half resolution. */
   selection(): { bodies: { bodyId: string; bodyIndex: number; layer: number; steps: number }[]; cloudBodyId: string | null; scissor: [number, number, number, number] | null; fine: boolean };
   /** The cloud system (null when clouds are off or no frame body has clouds). */
   clouds(): CloudSystem | null;
@@ -201,7 +201,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
     r.publish('atmosphere.skyViewLut', active ? tables.skyViewView : tables.neutralSkyView);
     r.publish('atmosphere.aerialPerspective', active ? tables.aerialView : tables.neutralAerial);
     r.publish('atmosphere.aerialTransmittance', active ? tables.aerialTransView : tables.neutralAerialTrans);
-    const cloudsOn = active && clouds !== null && cloudBodyIndex >= 0;
+    const cloudsOn = active && selection.bounds !== null && clouds !== null && cloudBodyIndex >= 0;
     r.publish('atmosphere.shellScatter', scatterOn && scatterTarget ? scatterTarget.view : neutralScatter);
     r.publish('clouds.screen', cloudsOn ? clouds!.screenView : neutralCloudScreen);
     r.publish('clouds.depth', cloudsOn ? clouds!.depthView : neutralCloudDepth);
@@ -429,6 +429,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
       // (The shell's in-scatter is for a camera outside every shell drawn: over each one's top, in its sphere space.)
       scatterOn =
         active &&
+        selection.bounds !== null &&
         selection.bodies.every((b) => {
           const def = bodyDef(frame, b.bodyIndex);
           const cam = cameraInSphereSpace(frame.bodies[b.bodyIndex]!, def);
@@ -480,8 +481,9 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
       // The shells of the selected bodies bound everything the composite hook draws. A rectangle that fits
       // into the tile is marched at full resolution there.
       fullScissor = selection.bounds ? scissorOf(selection.bounds, rw, rh, 2) : [0, 0, 0, 0];
-      const texelOnBody = b0 ? (Math.max(b0.distance - bodyDef(frame, b0.bodyIndex).radius, 0) * 2 * tanY) / halfH : 0;
-      fine = active && opts.fineTile !== false && fitsFineTile(fullScissor, texelOnBody, b0 ? bodyDef(frame, b0.bodyIndex).render.atmosphere!.topAltitude : 0);
+      const seen = selection.bodies.find((b) => b.bounds !== null);
+      const texelOnBody = seen ? (Math.max(seen.distance - bodyDef(frame, seen.bodyIndex).radius, 0) * 2 * tanY) / halfH : 0;
+      fine = active && opts.fineTile !== false && fitsFineTile(fullScissor, texelOnBody, seen ? bodyDef(frame, seen.bodyIndex).render.atmosphere!.topAltitude : 0);
       u.set('tile', fullScissor[0], fullScissor[1], fullScissor[2], fullScissor[3]);
       if (cloudBodyIndex < 0) u.set('misc', 1, 0, frame.animate ? 1 : 0, 1);
       device.queue.writeBuffer(uniformBuffer, 0, u.buffer);
@@ -518,11 +520,11 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
         }
         pass.end();
       };
-      if (!active || !tables.transmittanceView) return scatter(null, null);
+      if (!active || !selection.bounds || !tables.transmittanceView) return scatter(null, null);
       const [rw, rh] = frame.renderSize;
       const halfW = Math.ceil(rw / 2);
       const halfH = Math.ceil(rh / 2);
-      const bounds = selection.bounds!;
+      const bounds = selection.bounds;
       // Outside the rectangle of the shells the buffers keep their neutral clear values and the HDR target
       // is left untouched.
       const halfScissor = scissorOf(bounds, halfW, halfH, 2);

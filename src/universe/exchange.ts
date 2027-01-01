@@ -18,6 +18,7 @@ import { mayUse } from '@/core/rights';
 import { behindPort, burnsOf, type FlowAsk, pipeBetween, startFlow } from '@/sim/assembly/flow';
 import { facing, portAt, type PortFace, portsOf, standing, type Makers } from '@/sim/settlement/build';
 import { endHeld, setAside, tankOf, townReach, type Town } from '@/sim/settlement/state';
+import { standsAt } from '@/sim/support/hold';
 import { pipesOf } from '@/sim/vessel/pump';
 import type { Vessel } from '@/sim/vessel';
 import type { UniverseHost } from './host';
@@ -145,7 +146,7 @@ export class Exchange {
     if (ship === null) return no('That ship is not there any more');
     if (ship === 'on its way' || ship.island === null || u.vessels.get(ship.id)?.islandId !== ship.island.id) return no('Somebody has to be with the ship');
     const { vessel, island: h } = ship;
-    if (vessel.hold === null) return no('It is still moving');
+    if (standsAt(vessel) === null) return no('It is still moving');
     const apart = this.apart(ship, h, ask, at.doc);
     if (apart === null) return no('There is no port there');
     if (apart > LINE_RULES.reach) return no(`${Math.round(apart)} m apart: a line reaches ${LINE_RULES.reach} m`);
@@ -299,7 +300,8 @@ export class Exchange {
     const mine = portsOf(v.parts.filter((x) => x.craft === craft), own.craft).find((f) => f.key.part === own.part);
     if (!theirs || !mine || island.bodyId !== doc.body) return null;
     const back = quat.conj(this.host!.frames.orientAt(island.bodyId, island.ut));
-    const there: PortFace = v.anchor ? portAt(mine, v.anchor.rFixed, v.anchor.qFixed) : portAt(mine, quat.rotate(back, island.stateOf(id)?.r ?? v.r), quat.mul(back, v.q));
+    const on = standsAt(v);
+    const there: PortFace = on ? portAt(mine, on.p, on.q) : portAt(mine, quat.rotate(back, island.stateOf(id)?.r ?? v.r), quat.mul(back, v.q));
     return facing(portAt(theirs, v3.fromTuple(module.p), quat.fromTuple(module.q)), there).distance;
   }
 

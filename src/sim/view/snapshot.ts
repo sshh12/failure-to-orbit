@@ -22,6 +22,7 @@ import { launchWindowReadout } from '../nav/launchWindow';
 import { computeNavball } from '../nav/navball';
 import { computeOrbitalReadouts } from '../nav/readouts';
 import { makeOrbit, propagate, type Orbit } from '../orbit/kepler';
+import { standsAt } from '../support/hold';
 import { G_DOSE_LIMIT, helmCraft, nextLiveStage, shownRadarAltitude, stagingInfo, surfaceSituation, toVesselSnapshot, vesselReadouts, type Vessel } from '../vessel';
 import type { RenderRoot } from './frame';
 import { dockingReadout } from './docking';
@@ -145,13 +146,14 @@ export function present(frames: BodyFrames, e: ViewVessel, snap: VesselSnapshot,
     snap.vRoot = atOrigin ? v3.clone(vel) : v3.add(bodyVel, snap.v);
     return;
   }
-  if (v.hold !== null && v.anchor) {
+  const stands = standsAt(v);
+  if (stands !== null) {
     // Landed vessels ride the body: evaluate exactly at the presentation time.
     const qf = frames.orientPresented(e.bodyId, tick, lag);
     const sp = frames.info(e.bodyId).spin;
-    snap.r = quat.rotate(qf, v.anchor.rFixed);
+    snap.r = quat.rotate(qf, stands.p);
     snap.v = v3.cross(sp, snap.r);
-    snap.q = quat.normalize(quat.mul(qf, v.anchor.qFixed));
+    snap.q = quat.normalize(quat.mul(qf, stands.q));
   } else if (e.orbit !== null) {
     // On rails: the conic at the presentation time. For a vessel that is kept current every step this is
     // taken back from the state at simUt over the (exactly known) lag along the conic's own acceleration

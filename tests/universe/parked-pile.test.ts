@@ -63,7 +63,7 @@ async function yard(bodyId: string, ids: readonly [string, string, string], ahea
     for (let i = 0; i < SETTLE; i++) at.step();
     return at.remove('a-beside')!;
   };
-  return { rg, put, hop, beside, holds: () => ids.map((id) => find(id).hold), state: () => [ids.map((id) => rg.u.vessels.get(id)?.status), rg.fates] };
+  return { rg, put, hop, beside, holds: () => ids.map((id) => find(id).hold?.kind ?? null), state: () => [ids.map((id) => rg.u.vessels.get(id)?.status), rg.fates] };
 }
 
 describe('a truck parked with two containers asleep on it', () => {
@@ -95,7 +95,7 @@ describe('a truck parked with two containers asleep on it', () => {
     w.rg.seat('ann', 'a-truck');
     await w.rg.fly(1);
     const ids = ['a-truck', 'm-low', 'z-top'];
-    const places = (): Vec3[] => ids.map((id) => host.vesselOf(id)!.vessel.anchor!.rFixed);
+    const places = (): Vec3[] => ids.map((id) => host.vesselOf(id)!.vessel.hold!.p);
     const was = places();
     expect(u.timeRequest('ann', u.tickOf(u.clocks.get(u.pilots.get('ann')!.clockId!)!), { kind: 'home' })).toMatchObject({ ok: true, clockId: 'live' });
     await w.rg.fly(3);
@@ -111,7 +111,7 @@ describe('a truck parked with two containers asleep on it', () => {
     it(`what stood on ${gone} comes down when somebody is near again: nothing hangs in the air`, async () => {
       const w = await yard('moon', ['b-truck', 'm-low', 'z-top']);
       const { u, host } = w.rg;
-      const height = (id: string): number => v3.len(host.vesselOf(id)!.vessel.anchor!.rFixed);
+      const height = (id: string): number => v3.len(host.vesselOf(id)!.vessel.hold!.p);
       const was = left.map(height);
       u.remove(gone, 'recovered', true);
       host.settle();
@@ -119,7 +119,7 @@ describe('a truck parked with two containers asleep on it', () => {
       w.put(w.beside(), 'bob');
       w.rg.seat('bob', 'a-beside');
       await w.rg.fly(12);
-      expect(left.map((id) => host.vesselOf(id)!.vessel.hold)).toEqual(['asleep', 'asleep']);
+      expect(left.map((id) => host.vesselOf(id)!.vessel.hold?.kind)).toEqual(['asleep', 'asleep']);
       const fell = left.map((id, i) => was[i]! - height(id));
       if (gone === 'b-truck') for (const f of fell) expect(f).toBeGreaterThan(1);
       else {
@@ -146,16 +146,16 @@ describe('a truck parked with two containers asleep on it', () => {
     for (const id of ids) {
       const v = host.vesselOf(id)!.vessel;
       v.hold = null;
-      v.anchor = null;
       v.restTimer = 0;
     }
-    await w.rg.fly(1);
+    // (The island rested: the second before is flown now as well.)
+    await w.rg.fly(0.25);
     expect(w.holds()).toEqual([null, null, null]);
     u.leave('ann');
     expect(new Restless().look(host, { restS: 0, allS: 7200 }).map((v) => `${v.vesselId} ${v.now}`).sort()).toEqual(ids.map((id) => `${id} held`));
     expect(w.rg.island('b-truck')).toBeNull();
     expect(w.holds()).toEqual(HOLDS);
-    const height = (id: string): number => v3.len(host.vesselOf(id)!.vessel.anchor!.rFixed);
+    const height = (id: string): number => v3.len(host.vesselOf(id)!.vessel.hold!.p);
     const was = height('z-top');
     u.remove('m-low', 'recovered', true);
     host.settle();
@@ -187,7 +187,7 @@ describe('a truck parked with two containers asleep on it', () => {
       const { u, host } = w.rg;
       const at = pad(w.rg);
       const ids = ['b-truck', 'm-low', 'z-top'];
-      const spots = (): Vec3[] => ids.map((id) => host.vesselOf(id)!.vessel.anchor!.rFixed);
+      const spots = (): Vec3[] => ids.map((id) => host.vesselOf(id)!.vessel.hold!.p);
       const was = spots();
       if (boarded) {
         w.rg.seat('ann', 'b-truck');

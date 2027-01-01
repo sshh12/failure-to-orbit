@@ -517,10 +517,11 @@ struct CloudStack {
 
 /// Irradiance (rgb, lux) on a level surface of the cloud body 'bi' (local vertical 'up') from what lights
 /// its night: the airglow layers overhead, and the light of the other bodies (a moon), which the render core
-/// hands to every receiver body as its planetshine lights. A thin emitting shell of zenith luminance L0 has
+/// hands to every receiver body as its planetshine lights, by its beams and by the sky ('star' = the star's own sky at the
+/// radius r). A thin emitting shell of zenith luminance L0 has
 /// the radiance L0 / cos(zenith angle) towards its horizon: 2 pi L0 over the hemisphere. (L0 of a layer = its
 /// peak emission per metre x sigma sqrt(2 pi).)
-fn cloudNightIrradiance(bi: u32, up: vec3f) -> vec3f {
+fn cloudNightIrradiance(trans: texture_2d_array<f32>, sky: texture_2d_array<f32>, bi: u32, up: vec3f, r: f32, star: vec3f) -> vec3f {
   var geo = atmo.airglow0;
   var c0 = atmo.airglow0C0.rgb;
   var c1 = atmo.airglow0C1.rgb;
@@ -529,12 +530,8 @@ fn cloudNightIrradiance(bi: u32, up: vec3f) -> vec3f {
     c0 = atmo.airglow1C0.rgb;
     c1 = atmo.airglow1C1.rgb;
   }
-  var e = (c0 * max(geo.y, 0.0) + c1 * max(geo.w, 0.0)) * (TWO_PI * 2.5066283);
-  for (var k = 0u; k < 2u; k++) {
-    let shine = frame.shine[2u * bi + k];
-    e += shine.illuminance.rgb * max(dot(up, shine.dir.xyz), 0.0);
-  }
-  return e;
+  let glow = (c0 * max(geo.y, 0.0) + c1 * max(geo.w, 0.0)) * (TWO_PI * 2.5066283);
+  return glow + shineOnLevel(trans, bi, r, up, star) + skyShineIrradiance(sky, bi, r, up, star).e;
 }
 
 /// One march step through a layer of fraction 'frac' whose cloudy part has step transmittance 'seg'.
@@ -819,8 +816,9 @@ fn cloudLight(bi: u32, ray: AtmoRay, d: vec3f, s: f32, x: f32, look: vec4f, phas
     // (Deep in the night the table holds nothing, and what lights the clouds is the airglow overhead and
     // the moon.)
     let skyUv = skyIrradianceUvFromRMuS(r, muS, rb, rt);
-    let glowE = cloudNightIrradiance(bi, up);
-    let skyAll = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex, 0.0).rgb + glowE;
+    let starE = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex, 0.0).rgb;
+    let glowE = cloudNightIrradiance(transLut, irradianceLut, bi, up, r, starE);
+    let skyAll = starE + glowE;
     let sky = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex + atmo.layers.z, 0.0).rgb + glowE;
     let groundE = (skyAll + frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rb, muS) * (max(muS, 0.0) * vis * (1.0 - 0.7 * saturate(col.cLow)))) * atmo.cloudDeep.y;
     let both = 1.0 + kd * (above + below);

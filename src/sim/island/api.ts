@@ -1004,6 +1004,11 @@ export interface Island {
    * host that refuses a coast says with it WHICH vessel holds the island and why (a read: off the step path).
    */
   integrationCause(vesselId: string): IntegrationCause | null;
+  /**
+   * The member under way that this one goes with: tied down on it, or come to stand or lie on it, through all that is between the two.
+   * Null: it goes its own way, or what bears it stands still. Of one that is free it is known from its last step on.
+   */
+  ridesOn(vesselId: string): string | null;
   /** The earliest instant at which a rails member starts to integrate or the island changes frame; null = none known. */
   nextEvent(): IslandEvent | null;
 

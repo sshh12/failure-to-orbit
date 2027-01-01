@@ -48,7 +48,6 @@ describe('the terrain cache decides nothing', () => {
     vessel.v = velocity(up, east, ground);
     vessel.hold = null;
     vessel.surface = 'none';
-    vessel.anchor = null;
     island.add(vessel, { pilot: 'p', attended: true });
     const hashes: string[] = [];
     const events: SimEvent[] = [];

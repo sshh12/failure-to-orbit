@@ -609,7 +609,6 @@ describe.skipIf(!hasTiles('iapetus'))('a host restored about an away body (islan
               vessel.v = v3.clone(start.v);
               vessel.hold = null;
               vessel.surface = 'none';
-              vessel.anchor = null;
               for (const c of vessel.crafts) c.ownerId = 'ann';
               f.rg.u.account('ann');
               f.rg.host.enter(vessel, start.bodyId, f.rg.u.liveTick());

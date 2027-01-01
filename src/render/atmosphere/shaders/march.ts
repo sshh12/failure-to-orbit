@@ -15,6 +15,7 @@
  * add + mul x destination.
  */
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
+import { OVERHEAD_WGSL } from './overhead';
 
 /**
  * Chunk "atmosphere_cloud_shadow": needs `atmo`, `atmoShadowTex` (the MOMENT map of the cloud shadow pass:
@@ -134,7 +135,7 @@ ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(7) var cloudGeomTex: texture_2d<f32>;
 @group(1) @binding(8) var sceneDepthTex: texture_depth_2d;
 #include "atmosphere_cloud_shadow"
-
+${OVERHEAD_WGSL}
 /// Distance along the centre ray d of a 2 x 2 block that stands for the surface point of one of its pixels
 /// (that pixel's own ray dp, distance tp). Near the camera the two rays are the same path and the distance
 /// is kept. Far away half a block of lateral offset moves the end point by kilometres of altitude (a planet
@@ -338,6 +339,7 @@ ${
     var cdf = atmoBuildCdf(bi, ray, 0.0, sEnd);
     let othersA = atmoOtherVisibility(d * ray.t0, frame.bodies[bi].sunDir.xyz, bi);
     let othersB = atmoOtherVisibility(d * (ray.t0 + sEnd), frame.bodies[bi].sunDir.xyz, bi);
+    let overhead = atmoOverhead(bi, d, ray, sEnd);
     var sPrev = 0.0;
     var kLo = 0;   // knot interval in which the current stratum begins
     for (var i = 0; i < n; i++) {
@@ -355,7 +357,7 @@ ${
       var src = o.direct + o.multi;
       if (bix == atmo.bodies.z) {
         let sj = atmoInvCdf(&cdf, (f32(i) + fract(0.5 + (xi - 0.5) * frame.time.w + f32(i) * 0.61803398875)) / f32(n), kHere);
-        src = atmoCloudedSource(o.direct, o.multi, atmoCloudPassOnRay(bi, d, ray, sj));
+        src = atmoOverheadSource(overhead, bi, d, ray, sj, sm, sEnd, o);
       }
       var segA = sPrev;
       for (var e = 0; e < 2; e++) {

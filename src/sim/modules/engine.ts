@@ -11,7 +11,7 @@ import { partDir, partPoint } from '../vessel/geometry';
 import { eventPartId } from '../vessel/ids';
 import type { Structure, TankRef } from '../vessel/structure';
 import { GIMBAL_MIN_THRUST_FRACTION, type EngineDef, type EngineState, type ModuleRuntimes, type StepContext, type Vessel } from '../vessel/types';
-import { type Authority, fast, type FittedOf, inner, type KindOf, type ModuleStep, SAVED, slow, type Wrench } from './kind';
+import { type Authority, type Effect, fast, type FittedOf, inner, type KindOf, type ModuleStep, SAVED, slow, type Wrench } from './kind';
 
 declare module '../vessel/types' {
   interface ModuleRuntimes {
@@ -76,6 +76,26 @@ export function throttleTarget(def: EngineDef, lever: number): number {
   if (def.fixedBurn) return 1;
   if (!def.throttleable) return lever > 0 ? 1 : 0;
   return lever <= 0 ? 0 : def.minThrottle + (1 - def.minThrottle) * Math.min(1, lever);
+}
+
+/** What the lever has to give: the push of all engines that answer it, the share of it they cannot go under, and how long it takes to come. */
+export function engineEffect(st: Structure, out: Effect): boolean {
+  let most = 0;
+  let least = 0;
+  for (const { state: s, def, rt, nozzleDir } of st.fitted.engine) {
+    if (!s.active || s.flameout || def.fixedBurn || (!rt.lit && s.ignitionsLeft !== null && s.ignitionsLeft <= 0)) continue;
+    const full = thrustAt(def, s.ambientPressure);
+    for (let n = 0; n < def.nozzles.length; n++) {
+      out.force.x -= (full / def.nozzles.length) * nozzleDir[3 * n]!;
+      out.force.y -= (full / def.nozzles.length) * nozzleDir[3 * n + 1]!;
+      out.force.z -= (full / def.nozzles.length) * nozzleDir[3 * n + 2]!;
+    }
+    most += full;
+    least += full * (def.throttleable ? def.minThrottle : 1);
+    out.lag = Math.max(out.lag, def.spoolUp, def.spoolDown);
+  }
+  out.min = most > 0 ? least / most : 0;
+  return most > 0;
 }
 
 /** Seconds of full-throttle burn the tanks of this engine allow (the scarcest propellant decides). */

@@ -8,6 +8,7 @@ import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonBody, PersonHold } from '@/core/contracts/person';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { CONTROL_TICKS, TICKS_PER_SECOND } from '../clock';
 import { handsOf, heldTo, newHands } from '../person/hands';
 import { sameFrame } from '../person/frames';
 import { hurtBy } from '../person/modes/down';
@@ -270,7 +271,7 @@ export function everybodyRests(island: IslandImpl): boolean {
   return island.persons.every(({ person: p }) => {
     if (p.mode === 'station') return true;
     const last = island.walks.of.get(p.account)?.steps.at(-1);
-    if (p.mode !== 'stand' || profile === null || last === undefined || gridTicksIn(last.tick, island.tick, island.rate) > 0) return false;
+    if ((p.mode !== 'stand' && p.mode !== 'float') || profile === null || last === undefined || gridTicksIn(last.tick, island.tick, island.rate) > 0) return false;
     if (!profile.def.channels.every((c, i) => c.rest === 'latched' || (p.values[i] ?? 0) === 0)) return false;
     return still(last.after, last.before) && still(p, last.after);
   });
@@ -334,4 +335,18 @@ export function walkPerson(at: Island, tick: number, person: Person): { tick: nu
   if (again(island, s, tick, person, (x) => ({ values: x.before.values, since: x.since })) === null) return null;
   s.person.values = values;
   return island.walks.walk(person.account).steps.filter((x) => x.tick > tick).map((x) => ({ tick: x.tick, person: clonePerson(x.after) }));
+}
+
+/**
+ * The last step of somebody: the tick it ended at, and how they went in it, m/s in the frame they are in. From it whoever hears of them
+ * now and then knows where they were a step before as well. Null: they took none here, or were put where they are by something else.
+ */
+export function lastStep(island: Island, account: string): { tick: number; v: Vec3 } | null {
+  if (!(island instanceof IslandImpl)) throw new Error('not an island of this module');
+  const { steps } = island.walks.of.get(account) ?? { steps: [] };
+  const last = steps.filter((x) => x.tick <= island.tick).at(-1);
+  const now = somebody(island, account)?.person;
+  if (last === undefined || now === undefined || !sameFrame(now.frame, last.after.frame) || v3.dist(now.p, last.after.p) > 0) return null;
+  // (Who went over into another frame in it goes as they do now.)
+  return { tick: last.tick, v: sameFrame(last.before.frame, last.after.frame) ? v3.scale(v3.sub(last.after.p, last.before.p), TICKS_PER_SECOND / CONTROL_TICKS) : v3.clone(last.after.v) };
 }

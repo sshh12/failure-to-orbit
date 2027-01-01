@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { LookStore, type LookSource } from '@/render/shared/looks';
 import { placePackLooks } from '@/render/shared/placePacks';
-import { partLook } from '../../../tools/pack/look';
+import { partLook, vehicleLook, type Look } from '../../../tools/pack/look';
 import { meshContent, writePack, type BakedPack } from '../../../tools/pack/writePack';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 
@@ -15,10 +15,9 @@ let rocket: string;
 beforeAll(async () => {
   defs = await loadLibrary();
   rocket = Object.values(defs.parts).find((p) => p.visual)!.id;
-  const look = partLook(defs, 'rescue-boat');
-  const pack = (id: string): BakedPack => writePack(`look:${id}`, [meshContent({ look: { ...look, id }, level: 1 })], {} as never);
-  boat = pack('rescue-boat');
-  wholes = Object.fromEntries(['vehicle:rescue-boat', 'vehicle:module-hab'].map((id) => [id, pack(id)]));
+  const pack = (look: Look): BakedPack => writePack(`look:${look.id}`, [meshContent({ look, level: 1 })], {} as never);
+  boat = pack(partLook(defs, 'rescue-boat'));
+  wholes = Object.fromEntries(['rescue-boat', 'module-hab'].map((id) => [`vehicle:${id}`, pack(vehicleLook(defs, id, (part) => partLook(defs, part)))]));
 });
 
 /** A server that has these packs and answers after `ms`, and what it was asked for. */
@@ -114,13 +113,13 @@ describe('the looks of things on a phone, from the packs of its build', () => {
     }
   });
 
-  it('a module whose ports are painted otherwise than it is is not drawn in the colours of its ports', async () => {
+  it('a module whose ports are painted otherwise than it is comes in one piece with the colours of both', async () => {
     const { looks } = server((address) => new Response(new Uint8Array(Object.values(wholes).find(({ hash }) => address.includes(hash))!.file)));
-    const colours = new Set(defs.vehicles['module-hab']!.parts.flatMap((p) => defs.parts[p.def]!.look?.paint?.trim?.default ?? []));
-    expect(colours.size).toBeGreaterThan(1);
-    // (It is put together from its parts, each in its own.)
-    expect(await looks.ask('vehicle:module-hab', 3)).toBeNull();
-    expect(await looks.ask('vehicle:rescue-boat', 3)).not.toBeNull();
+    const trims = [...new Set(defs.vehicles['module-hab']!.parts.flatMap((p) => defs.parts[p.def]!.look?.paint?.trim?.default ?? []))];
+    expect(trims.length).toBeGreaterThan(1);
+    const names = (await looks.ask('vehicle:module-hab', 3))!.materials.map((m) => m.id);
+    expect(names).toEqual(expect.arrayContaining(trims.map((colour) => `paint/${colour}`)));
+    expect(names.filter((n) => n.startsWith('@'))).toEqual([]);
   });
 
   it('a server that has no packs and answers with its page is asked once', async () => {
