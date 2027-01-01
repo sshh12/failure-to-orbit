@@ -15,11 +15,13 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, utOfTick } from '@/sim/clock';
 import type { IslandImpl } from '@/sim/island/island';
 import { level } from '@/sim/island/jacks';
-import { driveAt, driveFor, drivesOf, driveState } from '@/sim/modules/drive';
+import { jointAt, partMotion } from '@/sim/island/joints';
+import { channelsOf } from '@/sim/modules';
+import { driveAt, driveFor, drivesOf, driveState, sendDrive } from '@/sim/modules/drive';
 import { type AppliedOp, createIsland, decodeIsland, decodeIslandInput, encodeIslandInput, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
 import { encodePerson } from '@/sim/person/codec';
 import { holdHere } from '@/sim/support/hold';
-import { encodeVessel, type Vessel } from '@/sim/vessel';
+import { assembleVessel, encodeVessel, type Vessel } from '@/sim/vessel';
 import { buildLaunch } from '@/sim/vessel/assemble';
 import { nameOfPart, seededCraftIds } from '@/sim/vessel/ids';
 import { parkedOf, vesselOf } from '@/universe/documents';
@@ -30,6 +32,7 @@ import { flatTerrain } from '../session/fixtures';
 import { input, islandAt, loadLibrary, PILOT, replicaAgrees, stepBoth, TICK0, type Setup } from '../sim-island/helpers';
 import { type At, corners, onDeck, onLegs } from './decks';
 import { countrySetup, parked } from './roads';
+import { openSea, spotsOf, standing, underWay } from './twoShips';
 
 // ------------------------------------------------------------------------------------------------- things of plain boxes
 
@@ -233,6 +236,47 @@ const press = (pair: Pair, account: string): InputReceipt => {
 
 /** So far down the floor of the lift, half a metre thick, meets the roof of a jeep that stands under it, m. */
 const MET = 11 - 1.2 - 0.5;
+
+describe('whoever stands on a part that moves', () => {
+  it.each(['fleet-carrier', 'carrier-jet'])('of the %s is where that is drawn, and nobody works out the rest of it for them', async (id) => {
+    const p = assembleVessel(await loadLibrary(), id).parts[0]!;
+    // All that can move is half way to its other end, each at a time of its own.
+    for (const [i, d] of drivesOf(p.def).entries()) {
+      const [low, high] = d.hung.range ?? [0, 1];
+      const from = driveAt(d, driveState(p, d), TICK0).q;
+      sendDrive(d, driveState(p, d), high - from > from - low ? high : low, TICK0 - 30 * i);
+    }
+    const own = { p: p.pos, q: p.rot };
+    const states = p.modules;
+    for (const j of p.def.form!.joints) {
+      const drawn = jointAt(p, own, j.id, channelsOf(p, TICK0 + 60));
+      const asked = new Set<string>();
+      p.modules = new Proxy(states, { get: (t, k, r) => (typeof k === 'string' && /^\d+$/.test(k) && asked.add(k), Reflect.get(t, k, r) as unknown) });
+      const stands = partMotion(p, j.id, TICK0 + 60, 1);
+      p.modules = states;
+      expect([stands.p, stands.q], j.id).toEqual([drawn.p, drawn.q]);
+      expect(asked.size, j.id).toBeLessThan(states.length / 2);
+    }
+  });
+
+  it('of a ship is worked out for all who are on her together: a deck with six jets does not ask six times what a deck with one does', async () => {
+    const defs = await loadLibrary();
+    const sea = openSea(defs);
+    const asked = [1, 6].map((jets) => {
+      const island = underWay(sea, { ship: { x: 0, y: 0, heading: 1, speed: 7 } }, 'authoritative', 2);
+      for (const { id, x, y, heading } of spotsOf(defs).slice(0, jets)) island.add(standing(sea, island, id, 'ship', x, y, heading));
+      for (let i = 0; i < 120; i++) island.step();
+      const hull = island.member('ship')!.vessel.parts[0]!;
+      const states = hull.modules;
+      let n = 0;
+      hull.modules = new Proxy(states, { get: (t, k, r) => (typeof k === 'string' && t[Number(k)]?.type === 'drive' && n++, Reflect.get(t, k, r) as unknown) });
+      for (let i = 0; i < 4; i++) island.step();
+      hull.modules = states;
+      return n;
+    });
+    expect(asked[1]).toBeLessThan(3 * asked[0]!);
+  });
+});
 
 describe('a lift', () => {
   it('takes two sleeping jets down eleven metres and up again, asleep all the way, on the page as on the server', () => {

@@ -24,8 +24,8 @@ export interface ActionContext {
   devices(type: string, at: Vec3, reach: number): DeviceHit[];
   /** The shield behind a catapult stands up, or lies down. */
   shield(on: DeviceHit, up: boolean): void;
-  /** Somebody on foot is within `reach` of the line from `a` to `b`. */
-  someoneNear(a: Vec3, b: Vec3, reach: number): boolean;
+  /** What the vessel would run into on its way from `a` to `b` along the deck of a part, `half` of its breadth to either side. */
+  inTheWay(on: PartKey, a: Vec3, b: Vec3, up: Vec3, half: number): 'somebody' | 'something' | null;
   /** Where the vessel is: its weight, m/s^2, and how the air goes there, m/s, in the axes the vessel is stepped in. */
   gravity(): number;
   air(): Vec3;

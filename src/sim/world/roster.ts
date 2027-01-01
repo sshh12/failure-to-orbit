@@ -347,7 +347,7 @@ function buildOf(defs: DefLibrary, vehicle: string): Build {
         // Its weight is on the struts and through them on the tyres.
         const travel = def.form?.rest[`${w.id}.travel`] ?? 0;
         const hub = seen(pose, v3.addScaled(v3.fromTuple(w.at), v3.fromTuple(w.up), travel));
-        wheels.push({ ...hub, z: hub.z - tyre.radius + (w.spring * travel) / tyre.stiffness });
+        wheels.push({ ...hub, z: hub.z - tyre.radius + ((w.preload ?? 0) + w.spring * travel) / tyre.stiffness });
       }
     }
     for (const c of [...(def.contactPoints ?? []), ...(def.form?.contactPoints ?? [])]) {

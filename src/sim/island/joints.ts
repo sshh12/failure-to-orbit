@@ -10,7 +10,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { turnRate } from '../frames/ref';
-import { channelsOf } from '../modules';
+import { channelsOf, channelsOfJoint } from '../modules';
 import { aimOf, driveAt, drivenChannels, driveFor, type DriveOf, drivesOf, driveState, goes, hinderDrive, runDrives, sendDrive, sendOn, underWay } from '../modules/drive';
 import type { Driven } from '../person/uses';
 import { moveBranches } from '../vessel/branch';
@@ -64,6 +64,43 @@ export function jointGoes(p: PartRuntime, joint: string | undefined, tick: numbe
   return false;
 }
 
+/** The drives that move a joint and those it hangs from; null: something else moves one of them too. */
+const movers = new WeakMap<PartRuntime['def'], Map<string, readonly DriveOf[] | null>>();
+function moversOf(p: PartRuntime, joint: string): readonly DriveOf[] | null {
+  let of = movers.get(p.def);
+  if (of === undefined) movers.set(p.def, (of = new Map()));
+  let its = of.get(joint);
+  if (its === undefined) {
+    const found = [...chainOf(p, joint)].map((j) => drivesOf(p.def).filter((d) => d.hung.channel === j.channel));
+    of.set(joint, (its = found.some((d) => d.length === 0) ? null : found.flat()));
+  }
+  return its;
+}
+
+/** Whether a joint goes by its drives alone. */
+export const goesByDrives = (p: PartRuntime, joint: string): boolean => moversOf(p, joint) !== null;
+
+/** All that says, with the time, where a joint is, into `out`; false: it is not its drives alone. */
+export function placedBy(p: PartRuntime, joint: string, out: unknown[]): boolean {
+  const by = moversOf(p, joint);
+  if (by === null) return false;
+  let n = 0;
+  out[n++] = p.pos;
+  out[n++] = p.rot;
+  for (let i = 0; i < by.length; i++) {
+    const s = driveState(p, by[i]!);
+    out[n++] = s.from;
+    out[n++] = s.to;
+    out[n++] = s.rate;
+    out[n++] = s.since;
+    out[n++] = s.next;
+    out[n++] = s.blocked;
+    out[n++] = s.waiting;
+  }
+  out.length = n;
+  return true;
+}
+
 /** Whether a joint is on its way, or will be by itself: it is turning. */
 export function jointStirs(p: PartRuntime, joint: string | undefined, tick: number): boolean {
   if (joint === undefined) return false;
@@ -82,9 +119,9 @@ export function jointStirs(p: PartRuntime, joint: string | undefined, tick: numb
 export function partMotion(p: PartRuntime, joint: string | undefined, tick: number, ahead: number): Pose & Partial<Pick<Motion, 'v' | 'w'>> {
   const own = { p: p.pos, q: p.rot };
   if (joint === undefined || !p.def.form) return own;
-  const now = jointAt(p, own, joint, channelsOf(p, tick));
+  const now = jointAt(p, own, joint, channelsOfJoint(p, joint, tick));
   if (!jointGoes(p, joint, tick)) return now;
-  const then = jointAt(p, own, joint, channelsOf(p, tick + ahead));
+  const then = jointAt(p, own, joint, channelsOfJoint(p, joint, tick + ahead));
   const dt = ahead / TICKS_PER_SECOND;
   const w = turnRate(now.q, then.q, dt);
   const d = v3.scale(v3.sub(then.p, now.p), 1 / dt);

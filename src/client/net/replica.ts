@@ -1092,6 +1092,7 @@ export class PredictingReplica {
         // Another shape (or no twin yet): the island's bytes of this very instant, read in the authoritative mode.
         this.twin?.dispose();
         twin = decodeIsland(this.deps, island.encode(), { mode: 'authoritative' });
+        twin.onward = true;
         this.twin = twin;
       }
       this.twinShape = state.shape;
@@ -2558,7 +2559,7 @@ export class PredictingReplica {
         // against the vessel the operation left here: the one member that was not there before it. What the merge
         // took (the two that docked) has no checksum of this stamp left to compare.
         const had = body.op === 'merge' ? island.members.map((x) => x.vessel.id) : null;
-        island.applyReported({ tick: m.tick, vesselId: m.vesselId, body, checksum: m.checksum });
+        island.applyReported({ tick: m.tick, vesselId: m.vesselId, body, checksum: m.checksum }, this.departures);
         let named = m.vesselId;
         if (had !== null) {
           const born = island.members.filter((x) => !had.includes(x.vessel.id));

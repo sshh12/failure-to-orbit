@@ -2502,8 +2502,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
+    const behind = this.leftBehind(m);
     const was = this.weighed();
     const correction = this.replica.enter(m, bytes, this.aimOf(m));
+    for (const b of behind) this.near.know(Object.assign(b.vessel, b.at), b.bodyId, stoodAt, this.scheduler.now());
     if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
@@ -2546,6 +2548,21 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.plan.stageInfoDirty = true;
     this.touch();
     this.seatedYet();
+  }
+
+  /**
+   * Who stays where they are when the pilot's craft goes on in an island of its own (a jet and the ship it was shot from): they are
+   * in view as before, though no sample has named them yet. Where the same island is sent again, what it no longer holds is no more.
+   */
+  private leftBehind(m: IslandEnterMessage): { vessel: Vessel; bodyId: string; at: { r: Vec3; v: Vec3 } }[] {
+    const old = this.replica.island;
+    if (old === null || old.id === m.islandId || !old.members.some((x) => m.members.includes(x.vessel.id))) return [];
+    return old.members
+      .filter((x) => !m.members.includes(x.vessel.id))
+      .map(({ vessel }) => {
+        const { r, v } = old.stateOf(vessel.id)!;
+        return { vessel, bodyId: old.bodyId, at: { r: v3.clone(r), v: v3.clone(v) } };
+      });
   }
 
   /**

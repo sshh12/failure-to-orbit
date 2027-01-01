@@ -375,13 +375,22 @@ export function awaitsLaw(vessel: Vessel, profiles: Profiles): boolean {
 function answer(s: StationRuntime, profile: Profile): void {
   const { channels } = profile.def;
   const stepped = answersLater(s, profile);
-  for (let i = 0; i < channels.length; i++) if (!stepped || channels[i]!.by === 'act') s.applied[i] = s.controls.values[i]!;
+  for (let i = 0; i < channels.length; i++) if (!stepped || machineOf(channels[i]!.id) !== null) s.applied[i] = s.controls.values[i]!;
 }
 
 /** Once a control tick: a hand that has moved long enough takes over, one that has let go long enough gives back. */
 export function handOverAll(s: StationRuntime, profile: Profile, dt: number): void {
   if (s.warned > 0) s.warned = Math.max(0, s.warned - dt);
   if (s.manned) for (let g = 0; g < profile.groups.length; g++) handOver(s, profile, g, dt);
+}
+
+/** A lever that the assist has put elsewhere is where the next hand finds it. One that a hand is taking just now is that hand's. */
+function follow(s: StationRuntime, profile: Profile, stood: readonly number[]): void {
+  profile.def.channels.forEach((c, i) => {
+    const g = profile.groupOf[i]!;
+    if (c.rest !== 'latched' || c.by !== undefined || s.controls.values[i] === stood[i] || s.drivers[g] !== 'assist' || s.touch[g] !== 0) return;
+    s.hand[i] = s.still[i] = s.controls.values[i]!;
+  });
 }
 
 /** Once a control tick, before the vessel is stepped: who drives, then what the modules get. */
@@ -398,7 +407,11 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
       const { assist } = profile.def;
       const law = assist ? lawOf(assist.law) : null;
       if (law === null) answer(s, profile);
-      else law.step(s, assistView(vessel, part.craft, profile.def, env, frames, dt), s.applied);
+      else {
+        const stood = s.controls.values.slice();
+        law.step(s, assistView(vessel, part.craft, profile.def, env, frames, dt), s.applied);
+        follow(s, profile, stood);
+      }
     }
   }
 }

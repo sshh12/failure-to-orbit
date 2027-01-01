@@ -51,7 +51,11 @@ export const step: ActionHandler = {
     const channel = ctx.profile.def.channels[i]!;
     const now = ctx.station.controls.values[i]!;
     const full = fullSteps(channel);
-    const next = now + Math.round(Number(def.params?.['by'] ?? 0) * full);
-    return set(ctx, i, Math.min(full, Math.max(channel.range === 'signed' ? -full : 0, next)));
+    const by = Number(def.params?.['by'] ?? 0);
+    if (by === 0) return null;
+    // (Counted in notches: half of 255 steps is none, and two halves back would not be all the way.)
+    const at = now / (full * Math.abs(by));
+    const notch = by > 0 ? Math.floor(at + 0.01) + 1 : Math.ceil(at - 0.01) - 1;
+    return set(ctx, i, Math.min(full, Math.max(channel.range === 'signed' ? -full : 0, Math.round(notch * full * Math.abs(by)))));
   },
 };

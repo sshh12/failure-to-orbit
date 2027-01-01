@@ -367,6 +367,9 @@ function residual(c: TickContext, theirs: Decoded, mine: Decoded, detail: boolea
   // THE ISLAND's OWN ITEMS (the members and the queue apart): at an island's entry its seats may differ (what the server took there).
   const items = new Map<string, string>();
   for (const f of ITEM_FIELDS) paths((theirs as unknown as Record<string, unknown>)[f], (mine as unknown as Record<string, unknown>)[f], f, items, { n: 20_000 });
+  // (Who is there: whoever goes with a craft is taken out at the tick of its `remove` by an input behind it.)
+  const who = (island: Decoded): string[] => island.persons.map(({ person }) => person.id);
+  paths(who(theirs), who(mine), 'people', items, { n: 1000 });
   // THE CAPTURE OF A PAIR THE ISLAND FOLLOWS THROUGH A CONTACT (the soft dock's latches: its state and its counts are the pair's
   // as each side stepped it, held by the island's word as its two members are): named by `inContact` when every capture of the
   // server's island joins two members it held to a contact tolerance at the tick.
