@@ -33,7 +33,7 @@ import type { Orbit } from '../orbit/kepler';
 import type { Fixture } from '../settlement/types';
 import { isControllable, type Vessel } from '../vessel';
 import { advanceTo, nextCutTick, nextEvent } from './advance';
-import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
+import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, Departure, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
 import { ArmedTier } from './armed';
 import { type Carrying, goesWith, groundsOf, newCarrying } from './carriers';
 import { encodeIsland, encodeMember, islandHash } from './codec';
@@ -518,8 +518,12 @@ export class IslandImpl implements Island {
     return applyOp(this, op);
   }
 
-  applyReported(op: AppliedOp): IslandOpChecksum | null {
-    return applyReported(this, op);
+  applyReported(op: AppliedOp, gone?: Departure[]): IslandOpChecksum | null {
+    const { departures } = this.report;
+    const before = departures.length;
+    const checksum = applyReported(this, op);
+    gone?.push(...departures.slice(before));
+    return checksum;
   }
 
   checksumOf(vesselId: string): IslandOpChecksum | null {

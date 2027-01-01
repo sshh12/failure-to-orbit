@@ -17,12 +17,14 @@ import { channelsOf } from '@/sim/modules';
 import { aimOf, driveFor, driveState } from '@/sim/modules/drive';
 import { encodePerson } from '@/sim/person/codec';
 import { holdOn } from '@/sim/support/hold';
-import type { Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import { standsAt } from '../../../tools/plan/ground';
 import { box, DECK_TOP, floatingHull, hullOf, yardSetup } from '../docking/stacks';
 import { input, loadLibrary, PILOT, stepBoth, type Setup } from '../sim-island/helpers';
 import { form } from '../support/scene';
+import { DeckPilot } from './deckPilot';
 import { type CastorsDef, registerRig, type TowDef, type WingsDef } from './rig';
+import { deckOf, openSea, seatIn, seenIn, standing as parkedOn, underWay } from './twoShips';
 
 registerRig();
 
@@ -491,6 +493,28 @@ describe('a catapult', () => {
     // (The deck is some 15 m over the sea.)
     expect(lowest).toBeGreaterThan(-5);
     expect(v3.len(vessel(island, 'a').aero.airVelocity)).toBeGreaterThan(150);
+  });
+
+  it('of a ship under way lets the wheels of the jet roll as fast as it goes over the deck, also the one that stands on the shuttle', async () => {
+    const sea = openSea(await loadLibrary());
+    const island = underWay(sea, { a: { x: 0, y: 0, heading: 120 * DEG, speed: 9 }, b: { x: 9850, y: -1740, heading: 45 * DEG, speed: 6 } });
+    island.add(parkedOn(sea, island, 'jet', 'a', 8.3, 40, 3 * DEG, 0.8), { pilot: 'pilot', attended: true });
+    const decks = { a: deckOf(sea.defs), b: deckOf(sea.defs) };
+    const pilot = new DeckPilot(seatIn(sea, island, 'pilot'), { from: 'a', to: 'b', approach: 70 });
+    let rolled = 0;
+    for (let i = 0; i < 60 * 120 && pilot.stage !== 'climb'; i++) {
+      island.step();
+      if (i % 2 === 0) pilot.see(seenIn(sea, island, 'jet', decks));
+      if (pilot.stage !== 'shot') continue;
+      const over = v3.dist(vessel(island, 'jet').v, vessel(island, 'a').v);
+      for (const { state } of structureOf(vessel(island, 'jet')).fitted.wheels) {
+        if (state.surface === 0) continue;
+        rolled++;
+        expect(Math.abs(Math.hypot(state.ahead, state.aside) - over), `at ${over.toFixed(1)} m/s`).toBeLessThan(0.5);
+      }
+    }
+    expect(pilot.stage).toBe('climb');
+    expect(rolled).toBeGreaterThan(300);
   });
 
   it('takes only who stands on the shuttle and in line, one at a time, and nobody is shot off while somebody stands before the wheels', () => {

@@ -51,7 +51,7 @@ import type { IslandEnv } from './environment';
 import { isDebris } from './far';
 import { alone, groundAt, groundOn, type Near, meet, onItsPad, surfacesOf } from './fixtures';
 import type { IslandImpl } from './island';
-import { driveJoint, jointStirs, partMotion } from './joints';
+import { driveJoint, goesByDrives, jointStirs, partMotion, placedBy } from './joints';
 import type { Rec } from './members';
 import { exempt, orderedPair } from './pairs';
 import { movesOver } from './rest';
@@ -137,6 +137,7 @@ export function newCarrying(island: IslandImpl): Carrying {
       return island.recs;
     },
     place: (p: PartRuntime, joint: string | undefined, sub: number) => partMotion(p, joint, host.now.tick + sub / END, 1 / END),
+    placedBy,
     built: (ref: Extract<FrameRef, { kind: 'part' }>, sub: number) => built(island, ref, sub),
   };
   return Object.assign(host, { frames: new Carriers<Rec>(host), most: 0, burdens: new Map<Rec, Burden[]>(), laid: new Map<Rec, Laid>(), pushes: [], both: new Set<string>(), met: new Map<Rec, Set<Rec>>(), taken: NOBODY, pulled: [] });
@@ -487,7 +488,7 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
     return placeSet(solid(p), craft, p.instanceId, p.def.form?.joints ?? [], p.pos, p.rot, (joint) => {
       const ref: FrameRef = { kind: 'part', craft, part: p.instanceId, joint };
       return (sub) => frames.at(ref, sub);
-    });
+    }).map((x) => (x.at !== undefined && x.frame.kind === 'part' && goesByDrives(p, x.frame.joint!) ? { ...x, slow: true } : x));
   });
   const devices = parts.flatMap((p) => placeDevices(p.def, crafts[p.craft]!.craftId, p.instanceId, p.pos, p.rot));
   const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, devices, nominalMass: nominalMass(rec.vessel) };

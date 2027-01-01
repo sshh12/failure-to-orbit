@@ -1048,9 +1048,9 @@ export interface Island {
    * `info.tick` and changes nothing (a client that has predicted past it rolls back to that tick, applies,
    * replays). An operation this island made itself with the same stamp, vessel and content (a timed
    * separation of its own step, a rebase by the same rule) is not executed again: its own checksum is
-   * returned. Otherwise as `applyOp`.
+   * returned. Otherwise as `applyOp`. `gone`: whoever it takes out of the island is put there, as no report of an advance tells it.
    */
-  applyReported(op: AppliedOp): IslandOpChecksum | null;
+  applyReported(op: AppliedOp, gone?: Departure[]): IslandOpChecksum | null;
   /** The checksum of a member as it stands (what an operation's sender states and its receiver compares). */
   checksumOf(vesselId: string): IslandOpChecksum | null;
 

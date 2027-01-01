@@ -2471,7 +2471,7 @@ export class PredictingReplica {
         // against the vessel the operation left here: the one member that was not there before it. What the merge
         // took (the two that docked) has no checksum of this stamp left to compare.
         const had = body.op === 'merge' ? island.members.map((x) => x.vessel.id) : null;
-        island.applyReported({ tick: m.tick, vesselId: m.vesselId, body, checksum: m.checksum });
+        island.applyReported({ tick: m.tick, vesselId: m.vesselId, body, checksum: m.checksum }, this.departures);
         let named = m.vesselId;
         if (had !== null) {
           const born = island.members.filter((x) => !had.includes(x.vessel.id));

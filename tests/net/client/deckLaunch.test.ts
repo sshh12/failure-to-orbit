@@ -4,6 +4,7 @@
  * of sight when the jet goes its own way.
  */
 import { expect, it } from 'vitest';
+import type { SimSnapshot } from '@/core/contracts/sim';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { roundTripProfile } from '@/net/injector/model';
@@ -43,18 +44,23 @@ it('who is shot off a deck sees the ships go on and is where the server has them
   const seat = seatOf(g.sea, session, 'ann');
   const pilot = new DeckPilot(seat, { from: 'a', to: 'b', approach: 70 });
   const from = session.replica.tick;
-  let missing = 0;
-  ann.onFrame = () => {
-    const seen = shownOn(g.sea, session, 'jet', decks, from);
-    if (seen === null) missing++;
-    seat.frame();
-    if (seen !== null) pilot.see(seen);
+  // (The jet and the ship are in every picture of both, before they part and after.)
+  const missing: string[] = [];
+  const shows = (who: string, s: SimSnapshot): void => {
+    for (const id of ['a', 'jet']) if (!s.vessels.some((v) => v.id === id)) missing.push(`${id} on the page of ${who}`);
   };
-  await g.world.run(90, () => pilot.stage === 'transit');
-  await g.world.run(5);
+  ann.onFrame = (s) => {
+    shows('ann', s);
+    seat.frame();
+    pilot.see(shownOn(g.sea, session, 'jet', decks, from)!);
+  };
+  eve.onFrame = (s) => shows('eve', s);
+  await g.world.run(90, () => g.islandOf('jet') !== g.islandOf('a'));
+  expect(g.islandOf('jet')).not.toBe(g.islandOf('a'));
+  await g.world.run(3);
   const told = pilot.log.map(({ t, what }) => `${t.toFixed(0)} ${what}`).join('\n');
   expect(pilot.stage, told).toBe('transit');
-  expect(missing).toBe(0);
+  expect(missing).toEqual([]);
   for (const where of ['server', 'page'] as const) expect(v3.dist(stands()[where], began[where]), where).toBeLessThan(UNSEEN);
 
   // A hold that is taken off by its button is off where it counts.
