@@ -333,7 +333,7 @@ hot('inputAck', 44, 'server', 'reliable', inputAckCodec);
 // (Reliable: it covers only the parts whose turn it is, so a newer one does not replace it.)
 add('islandSlow', 45, 'server', 'reliable', islandSlowCodec);
 plain('event', 46, 'server', 'reliable', { tick, epoch: uint, event: simEvent });
-plain('commandResult', 47, 'server', 'reliable', { cmdId: uint, ok: bool, appliedTick: nullable(tick), reason: nullable(text), alternative: nullable(timeOffer) });
+plain('commandResult', 47, 'server', 'reliable', { cmdId: uint, ok: bool, appliedTick: nullable(tick), reason: nullable(text), alternative: nullable(timeOffer), founded: opt(text) });
 plain('nearOrigin', 48, 'server', 'reliable', { island: uint, bodyId: handle, tick, r: vec3, v: vec3 });
 hot('near', 49, 'server', 'latest', nearCodec);
 add('relevantFull', 50, 'server', 'reliable', relevantFull);

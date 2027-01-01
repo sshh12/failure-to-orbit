@@ -28,7 +28,8 @@ const runs = {
   fast: () => [['fast', ['--project=fast', `--shard=${shard}`], {}]],
   slow: () => [['slow', ['--project=slow', `--shard=${shard}`, PATIENT], {}]],
   files: () => {
-    const isNet = (f) => f.startsWith('tests/net/');
+    // (Those of tests/net/universe need no process beside them: they are among the unit tests.)
+    const isNet = (f) => f.startsWith('tests/net/') && !f.startsWith('tests/net/universe/');
     const parts = [
       ['units', files.filter((f) => !isNet(f)), {}, PATIENT],
       ['net', files.filter(isNet), NET],

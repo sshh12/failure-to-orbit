@@ -9,7 +9,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { mat3, mat4, v3, type Mat4, type Vec3 } from '@/core/math';
 import { frameBodyIds } from '../core/frame/bodies';
 import { RestTracker } from '../core/frame/rest';
-import { buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, lensShiftOf, nearestBody, planetshineAt, sunAt, sunVisibilityAt } from '../core/frame/math';
+import { buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, lensShiftOf, nearestBody, planetshineAt, sunAt, sunVisibilityAt } from '../core/frame/math';
 import { evFor, Eye, luxOn, type EmitterHint } from '../shared/exposure';
 import { Air } from './air';
 import type { LiteView } from './meshes';
@@ -92,7 +92,8 @@ export class LiteFrames {
     const vessels = buildVesselPoses(snapshot, before.snapshot, camera, before.camera);
     const resting = this.rest.update(snapshot);
     for (const v of vessels) v.atRest = resting.has(v.id);
-    const vesselById = new Map<string, VesselPose>(vessels.map((v) => [v.id, v]));
+    const standing = buildStandingPoses(snapshot, before.snapshot, camera, before.camera, this.rest, resting);
+    const vesselById = new Map<string, VesselPose>([...vessels, ...standing].map((v) => [v.id, v]));
     const sun = sunAt(camera.positionRoot, snapshot, this.defs);
     const near = nearestBody(camera.positionRoot, snapshot, this.defs);
     const key = `${camera.mode}|${camera.kind}|${camera.insideVesselId}|${camera.focusBodyId}|${near?.def.id}`;

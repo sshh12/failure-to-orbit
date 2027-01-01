@@ -19,7 +19,7 @@
       { "piece": "box", "at": [0, -15.77, 0.24], "material": "rubber", "args": {"size": [5.1, 0.1, 0.2], "chamfer": 0.03} },
       { "piece": "box", "at": [0, -0.8, 4.55], "materials": {"side": "@hull", "top": "@house"}, "args": {"size": [4.6, 10.6, 0.1], "chamfer": 0.02} },
       { "piece": "box", "zone": "cabin", "at": [0, -0.8, 4.49], "material": "panel-white", "args": {"size": [4.24, 10.24, 0.02]} },
-      { "piece": "box", "zone": "cabin", "at": [0, -4.2, 4.47], "repeat": {"count": 3, "step": [0, 3.2, 0]}, "material": "glass-clear", "args": {"size": [0.16, 0.9, 0.03]} },
+      { "piece": "box", "zone": "cabin", "at": [0, -4.2, 4.47], "repeat": {"count": 3, "step": [0, 3.2, 0]}, "material": "lamp-white", "args": {"size": [0.16, 0.9, 0.03]} },
       { "piece": "pane", "at": [-1.4, 4.36, 3.75], "materials": {"glass": "glass-clear", "frame": "steel-dark"}, "args": {"size": [1.25, 0.04, 0.95]} },
       { "piece": "pane", "at": [0, 4.36, 3.75], "materials": {"glass": "glass-clear", "frame": "steel-dark"}, "args": {"size": [1.25, 0.04, 0.95]} },
       { "piece": "pane", "at": [1.4, 4.36, 3.75], "materials": {"glass": "glass-clear", "frame": "steel-dark"}, "args": {"size": [1.25, 0.04, 0.95]} },

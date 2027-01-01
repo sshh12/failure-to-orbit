@@ -13,18 +13,19 @@ import type { DriveModuleDef } from '@/core/contracts/machines';
 import type { JointDrive, SettlementDoc, SettlementModule, SettlementState } from '@/core/contracts/settlement';
 import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import type { StandingSnapshot } from '@/core/contracts/viewer';
+import type { PartChannels } from '@/core/contracts/form';
 import { driveTime } from '@/core/form/drive';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { BodyFrames, Island } from '@/sim/island';
-import { channelsAt, jointAt } from '@/sim/island/joints';
+import { channelsAt, hasJoint, jointAt } from '@/sim/island/joints';
 import { vesselOf } from '@/sim/settlement/anchor';
 import { bodyOf, standing, tunnelRings, type Makers, type Standing } from '@/sim/settlement/build';
 import { advanceTo, readPower, type Town } from '@/sim/settlement/state';
 import { townFrom } from '@/sim/settlement/town';
 import type { SettlementBody } from '@/sim/settlement/types';
-import { structureOf } from '@/sim/vessel';
+import { type PartRuntime, structureOf } from '@/sim/vessel';
 import { vesselPartSnapshots } from '@/sim/vessel/public';
 import type { Documents } from './documents';
 import type { Drawn, DrawnFrames } from './frames';
@@ -90,6 +91,15 @@ interface Seen {
   said: SettlementState | null;
   state: SettlementState | null;
   powerAtMs: number;
+}
+
+/** A part of something that is no vessel and stands on a body. */
+export interface Stood {
+  body: string;
+  /** In the axes of the body. */
+  at: Pose;
+  part: PartRuntime;
+  channels: PartChannels | null;
 }
 
 const NOTHING: readonly StandingSnapshot[] = [];
@@ -176,8 +186,8 @@ export class Towns {
     return things;
   }
 
-  /** Where a part of a module is drawn, or a piece of it that moves by itself; null: it is of no town here. */
-  placeOf(ref: Extract<FrameRef, { kind: 'part' }>, places: DrawnFrames): Drawn | null {
+  /** A part of a module at a tick, in the axes of its body, and how its joints stand; null: it is of no town here. */
+  partAt(ref: Extract<FrameRef, { kind: 'part' }>, viewTick: number): Stood | null {
     for (const id of this.held) {
       const doc = this.host.documents.newest(id);
       if (doc === null || !this.inUse(id)) continue;
@@ -188,14 +198,21 @@ export class Towns {
       const { module } = seen.shown[k]!;
       const part = seen.shown[k]!.standing.parts.find((p) => p.instanceId === ref.part);
       if (part === undefined) return null;
-      const { drives, tick } = this.drivesOf(id, places.tick);
-      const at = jointAt(part, { p: part.pos, q: part.rot }, part.def.form?.joints.some((j) => j.id === ref.joint) ? ref.joint : undefined, ref.joint === undefined ? null : channelsAt(part, tick, { craft: ref.craft, drives }));
+      const { drives, tick } = this.drivesOf(id, viewTick);
       const turn = quat.fromTuple(module.q);
-      const own = { p: v3.add(v3.fromTuple(module.p), quat.rotate(turn, at.p)), q: quat.normalize(quat.mul(turn, at.q)), v: v3.zero(), w: v3.zero() };
-      const m = placed(places.bodyAt(doc.body, places.tick), own);
-      return { bodyId: doc.body, state: { o: m.p, r: m.q, v: m.v, w: m.w } };
+      const at = { p: v3.add(v3.fromTuple(module.p), quat.rotate(turn, part.pos)), q: quat.normalize(quat.mul(turn, part.rot)) };
+      return { body: doc.body, at, part, channels: channelsAt(part, tick, { craft: ref.craft, drives }) };
     }
     return null;
+  }
+
+  /** Where a part of a module is drawn, or a piece of it that moves by itself; null: it is of no town here. */
+  placeOf(ref: Extract<FrameRef, { kind: 'part' }>, places: DrawnFrames): Drawn | null {
+    const on = this.partAt(ref, places.tick);
+    if (on === null) return null;
+    const { body, at, part, channels } = on;
+    const m = placed(places.bodyAt(body, places.tick), { ...jointAt(part, at, hasJoint(part, ref.joint) ? ref.joint : undefined, channels), v: v3.zero(), w: v3.zero() });
+    return { bodyId: body, state: { o: m.p, r: m.q, v: m.v, w: m.w } };
   }
 
   // ------------------------------------------------------------------------------------------------- made ready
@@ -221,7 +238,7 @@ export class Towns {
       const { key } = body.modules[i]!;
       const was = before?.shown[before.at.get(module.craft) ?? -1];
       if (was?.module === module && was.entry.revision === key) return [was];
-      const kind = this.kindOf(own);
+      const kind = this.kindOf(own, doc.body);
       const turn = quat.fromTuple(module.q);
       const { origin } = kind;
       const tunnels = doc.links.flatMap((l) => {
@@ -242,13 +259,13 @@ export class Towns {
     return seen;
   }
 
-  private kindOf(own: Standing): Kind {
+  private kindOf(own: Standing, body: string): Kind {
     const { module, parts, sets } = own;
     const name = JSON.stringify([module.vehicle, module.design ?? null, module.parts]);
     let kind = this.kinds.get(name);
     if (kind === undefined) {
       if (this.kinds.size >= KINDS) this.kinds.clear();
-      const vessel = vesselOf(module, this.host.makers);
+      const vessel = vesselOf(module, body, this.host.makers);
       const [first] = parts;
       const rest: number[][] = [];
       const snapshots = vesselPartSnapshots(vessel).map((s, i) => {

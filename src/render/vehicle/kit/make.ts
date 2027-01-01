@@ -4,6 +4,7 @@
  */
 import type { LookPiece } from '@/core/contracts/form';
 import { MeshBuilder, xf, type BuiltMesh, type Xf } from '../geom/builder';
+import { laid } from '../../shared/paint';
 import { argsOf, PIECES, type PieceContext } from './index';
 
 export interface LookMesh {
@@ -45,7 +46,7 @@ function add(b: MeshBuilder, m: BuiltMesh, mirrored: boolean): void {
   });
 }
 
-function put(b: MeshBuilder, piece: LookPiece, level: PieceContext['level'], where: string): void {
+function put(b: MeshBuilder, piece: LookPiece, level: PieceContext['level'], where: string, over: boolean): void {
   const def = PIECES.get(piece.piece);
   if (!def) throw new Error(`${where}: there is no piece "${piece.piece}"`);
   const wall = piece.piece === 'wall' ? (piece.args as unknown as NonNullable<PieceContext['wall']>) : undefined;
@@ -53,15 +54,17 @@ function put(b: MeshBuilder, piece: LookPiece, level: PieceContext['level'], whe
   const args = argsOf(def, wall ? {} : piece.args, where, errors);
   for (const face of Object.keys(piece.materials)) if (face !== '*' && !def.faces.includes(face)) errors.push(`${where}: piece "${def.id}" has no face "${face}" (${def.faces.join(', ')})`);
   if (errors.length > 0) throw new Error(errors.join('\n'));
+  const materialOf = (group: string): string => {
+    const id = piece.materials[group] ?? piece.materials['*'];
+    if (id === undefined) throw new Error(`${where}: the look names no material for the face "${group}" of piece "${def.id}"`);
+    return id;
+  };
   const ctx: PieceContext = {
     level,
     mirrored: piece.mirrored,
     ...(wall ? { wall } : {}),
-    face(group) {
-      const id = piece.materials[group] ?? piece.materials['*'];
-      if (id === undefined) throw new Error(`${where}: the look names no material for the face "${group}" of piece "${def.id}"`);
-      b.mat(id).masks(0, 1, 0, 0);
-    },
+    face: (group) => void b.mat(materialOf(group)).masks(0, 1, 0, 0),
+    ...(over ? { lay: (group: string) => void b.mat(laid(materialOf(group))).masks(0, 1, 0, 0) } : {}),
   };
   try {
     def.make(args, ctx, b);
@@ -86,10 +89,10 @@ interface Made {
 }
 
 /** What a level makes of every piece of which it makes anything. */
-function piecesAt(kit: readonly LookPiece[], level: PieceContext['level'], name: string): Made[] {
+function piecesAt(kit: readonly LookPiece[], level: PieceContext['level'], name: string, over: boolean): Made[] {
   const made = kit.map((piece, i): Made => {
     const b = new MeshBuilder(level);
-    put(b, piece, level, `${name}, piece ${i + 1}`);
+    put(b, piece, level, `${name}, piece ${i + 1}`, over);
     const mesh = b.build();
     const { min, max } = mesh.bounds;
     // The box of the turned box is near enough.
@@ -109,9 +112,9 @@ function seenAt(level: PieceContext['level'], drawn: readonly Made[]): Made[] {
 }
 
 /** What makes out a thing that is slender all over: its largest pieces, as the coarsest level that has any makes them. */
-function largestOf(kit: readonly LookPiece[], level: PieceContext['level'], name: string): Made[] {
+function largestOf(kit: readonly LookPiece[], level: PieceContext['level'], name: string, over: boolean): Made[] {
   for (const l of ([3, 2, 1, 0] as const).filter((x) => x <= level)) {
-    const drawn = piecesAt(kit, l, name);
+    const drawn = piecesAt(kit, l, name, over);
     const area = (m: Made): number => m.sides[0] * m.sides[1];
     const most = Math.max(...drawn.map(area));
     if (drawn.length > 0) return drawn.filter((m) => area(m) >= most / 2);
@@ -121,12 +124,13 @@ function largestOf(kit: readonly LookPiece[], level: PieceContext['level'], name
 
 /**
  * The meshes of a level of a look. `name` is what an error says first. A joint all of whose pieces are too fine for the level has
- * none; the look as a whole always has one, or a mast would vanish from afar.
+ * none; the look as a whole always has one, or a mast would vanish from afar. `over`: with its marks laid over the faces they are painted
+ * on (PieceContext.lay).
  */
-export function makeLook(kit: readonly LookPiece[], level: PieceContext['level'], name: string): LookMesh[] {
-  const seen = seenAt(level, piecesAt(kit, level, name));
+export function makeLook(kit: readonly LookPiece[], level: PieceContext['level'], name: string, over = false): LookMesh[] {
+  const seen = seenAt(level, piecesAt(kit, level, name, over));
   const of = new Map<string, { joint: string | null; zone: string | null; b: MeshBuilder }>();
-  for (const { piece, place, mesh } of seen.length > 0 ? seen : largestOf(kit, level, name)) {
+  for (const { piece, place, mesh } of seen.length > 0 ? seen : largestOf(kit, level, name, over)) {
     const [joint, zone] = [piece.on ?? null, piece.zone];
     const key = JSON.stringify([joint, zone]);
     let to = of.get(key);

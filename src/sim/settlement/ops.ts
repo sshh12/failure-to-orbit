@@ -22,6 +22,7 @@ import type { Vessel } from '../vessel/types';
 import { emptyBox, facing, overlap, portAt, portsMate, relative, rollBetween, standing, tunnelPieces, type Makers, type PortFace, type Standing } from './build';
 import { applyChange, joins } from './change';
 import { claimOf, doors, inSlot, offPlace, originOfDoc, PLAN_RULES } from './plan';
+import { standsAt } from '../support/hold';
 
 export const SETTLEMENT_RULES = {
   /** A slot is kept for whoever claimed it, ms of up-time. */
@@ -301,7 +302,7 @@ function anchor(doc: SettlementDoc, op: Order<'anchor'> & { what: Candidate }, f
   if (no !== null) return no;
   if (body !== doc.body) return `It is not where ${doc.name} is`;
   if (ahead > 0) return 'Bring it home first';
-  if (vessel.hold !== 'asleep' || vessel.anchor === null || (on !== null && on !== doc.id)) return 'It is still moving';
+  if (vessel.hold?.kind !== 'asleep' || standsAt(vessel) === null || (on !== null && on !== doc.id)) return 'It is still moving';
   const there = aboard(facts, new Set(vessel.crafts.map((c) => c.craftId)));
   if (there !== null) return there;
   if (pumping) return 'It is still pumping';

@@ -1,4 +1,11 @@
 /** Being fetched when nothing else helps. */
-import { notYet } from './types';
+import type { ActionHandler } from './types';
 
-export const rescue = notYet('rescue');
+const BY_HAND = 'Get up first';
+
+export const rescue: ActionHandler = {
+  does: 'rescue',
+  check: () => BY_HAND,
+  run: () => BY_HAND,
+  byHand: (hands) => hands.rescue(),
+};

@@ -563,7 +563,7 @@ export class ThingDrawer {
     if (s.shown?.made?.model && s.shown.made !== made && !live.some(Boolean)) s.leaving = { made: s.shown.made, from: this.now };
     s.shown = { made, parts, soot, frost, inside: t.inside, rooms, middle: made.model?.boundsCenter ?? [0, 0, 0], atRest: t.whole !== null && t.parts.every((p) => this.atRest(p)) };
     s.builtAt = this.now;
-    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(content), () => this.farPieces(t)) : null;
+    s.far = parts.size === t.parts.length && !t.inside ? this.generated.offer(hash(t.parts.reduce((name, p) => `${name}|${this.farMesh(p)?.key ?? ''}`, content)), () => this.farPieces(t)) : null;
     this.load += made.cost - cost;
     live.forEach((is, i) => (this.load += is ? meshes[i]!.triangles * 2 : 0));
     return true;
@@ -625,10 +625,15 @@ export class ThingDrawer {
     });
   }
 
+  /** What a part is taken of for the look of all of it; what is not in yet leaves another name, so the look is made again with it. */
+  private farMesh(p: DrawnPart): LookMesh | null {
+    return this.looks.at(p.look, p.broken ? 2 : 3);
+  }
+
   /** The thing's pieces for a look of all of it. */
   private farPieces(t: DrawnThing): FarPiece[] {
     return t.parts.flatMap((p) => {
-      const mesh = this.looks.at(p.look, p.broken ? 2 : 3);
+      const mesh = this.farMesh(p);
       if (!mesh) return [];
       return this.itemsOf(p, 0, mesh, t, false)
         .filter((it) => it.pose.fade > 0.5 && !it.pose.standIn)

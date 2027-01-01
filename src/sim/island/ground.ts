@@ -7,6 +7,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS } from '../clock';
 import { dirFromLatLon } from '../frames/bodyFrames';
+import { landed } from '../support/hold';
 import { structureOf } from '../vessel';
 import { GROUND_GATE_MARGIN, groundGate, HAND_OVER_FROM, regimeAltitude, stableHeight, SURFACE_KIND_CEILING } from './environment';
 import { fixturesReady } from './fixtures';
@@ -164,6 +165,8 @@ function terrainReady(island: IslandImpl): boolean {
 
 /** The next step of a member in the terrain regime would read full-detail ground that no disc has: the island stands. A read. */
 function standsWithout(island: IslandImpl, rec: Rec): boolean {
+  // (What is tied down on something under way is put where that goes: it reads no ground.)
+  if (rec.vessel.hold !== null && !landed(rec.vessel)) return false;
   const base = island.frames.base(island.bodyId);
   const r = posOf(island, rec, island.ut);
   const rl = v3.len(r);
@@ -179,7 +182,7 @@ function standsWithout(island: IslandImpl, rec: Rec): boolean {
 
 /** Velocity over the ground, in the inertial axes. */
 function groundVelocity(island: IslandImpl, rec: Rec, r: Vec3): Vec3 {
-  return rec.vessel.hold !== null ? v3.zero() : v3.sub(velOf(island, rec, island.ut), v3.cross(island.frames.base(island.bodyId).info.spin, r));
+  return landed(rec.vessel) ? v3.zero() : v3.sub(velOf(island, rec, island.ut), v3.cross(island.frames.base(island.bodyId).info.spin, r));
 }
 
 /** How far around its place a member's next step reads the ground, m. Nothing in the game is fast enough to come to the bound (over 100 km/s): it is there for a state that is wrong. */

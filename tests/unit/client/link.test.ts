@@ -3,17 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { ClientLink, createNetStores, ClientCensus } from '@/client/link';
 import { NetSession } from '@/client/net';
 import type { SeatResult } from '@/core/contracts/session';
-import { createLoopbackPair } from '@/net';
+import { createLoopbackPair, type Transport } from '@/net';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';
 import { library, seeded, World } from '../../net/client/harness/world';
 
-async function page(): Promise<{ world: World<ShardRig>; link: ClientLink; until(done: () => boolean, seconds?: number, session?: NetSession): Promise<void> }> {
+async function page(): Promise<{ world: World<ShardRig>; link: ClientLink; cut(): void; until(done: () => boolean, seconds?: number, session?: NetSession): Promise<void> }> {
   const world = await World.on({ scenario: 'qa-leo', defs: await library() }, makeShardRig);
   await world.server.start();
+  let line: Transport | null = null;
   const link = new ClientLink({
     connect: () => {
       const [here, there] = createLoopbackPair(world.scheduler);
-      world.server.accept(there);
+      world.server.accept((line = there));
       return here;
     },
     identity: { accountId: 'ann', sign: () => Promise.resolve(new Uint8Array(64)) },
@@ -28,6 +29,7 @@ async function page(): Promise<{ world: World<ShardRig>; link: ClientLink; until
   return {
     world,
     link,
+    cut: () => line!.close(1006, 'cut'),
     async until(done, seconds = 5, session) {
       for (let t = 0; t < seconds && !done(); t += 1 / 60) {
         await world.run(1 / 60);
@@ -74,6 +76,27 @@ describe('the link alone', () => {
     link.leave('The page closes');
     expect(await link.universe.attach('any')).toMatchObject({ ok: false, reason: 'The page closes' });
     expect(await link.universe.rename('any', 'Kite')).toEqual({ ok: false, reason: 'The page closes' });
+  });
+
+  it('knows while its line comes back what is not at home, and then what became of it meanwhile', async () => {
+    const { world, link, cut, until } = await page();
+    const { u } = world.server;
+    const [first, second] = Object.keys(world.defs.world!.roster) as [string, string];
+    const away = (entry: string): unknown => u.slots.set(`${entry}/0`, { entry, k: 0, n: 0, state: 'away', sinceUpMs: u.up });
+    const known = (entry: string): boolean => link.viewing.slot(entry, 0) !== null;
+    const online = (): boolean => link.stores.link.get().state === 'online';
+    away(first);
+    await until(() => online() && known(first));
+    cut();
+    await until(() => !online());
+    u.slots.delete(`${first}/0`);
+    away(second);
+    const seen: boolean[] = [];
+    const off = link.stores.link.subscribe(() => void seen.push(known(first) || known(second)));
+    await until(() => online() && !known(first) && known(second), 15);
+    off();
+    expect(seen).toContain(true);
+    expect(seen).not.toContain(false);
   });
 });
 

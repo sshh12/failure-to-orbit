@@ -99,4 +99,16 @@ describe('where an item stood a picture ago', () => {
     // The first of two broken legs breaks last: its place in the list was the other leg's, metres away.
     expect(x(stoodBefore(s, 23, 'hose', at(20)))).toBe(20);
   });
+
+  it('is where it stood all the while, for a door that opens after a long time shut, and that stops again', () => {
+    const s = newItemState();
+    for (let frame = 7; frame < 30; frame++) for (let level = 0; level < 2; level++) expect(x(stoodBefore(s, frame, 'door', at(1)))).toBe(1);
+    expect(x(stoodBefore(s, 30, 'door', at(1.2)))).toBe(1);
+    expect(x(stoodBefore(s, 31, 'door', at(1.5)))).toBe(1.2);
+    for (let frame = 32; frame < 40; frame++) expect(x(stoodBefore(s, frame, 'door', at(1.5)))).toBe(1.5);
+    expect(x(stoodBefore(s, 40, 'door', at(1.6)))).toBe(1.5);
+    // Out of the picture for a while, it has come from nowhere.
+    expect(x(stoodBefore(s, 60, 'door', at(1.6)))).toBe(1.6);
+    expect(x(stoodBefore(s, 61, 'door', at(1.7)))).toBe(1.6);
+  });
 });

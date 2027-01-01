@@ -162,7 +162,7 @@ describe('seats', () => {
       const plane = landerAt(siteOn(s, 'moon'), 'ship', 0, 0, s.deps, PLANE);
       const body = plane.parts.find((p) => p.def.id === PLANE)!;
       const out = v3.normalize(plane.r);
-      Object.assign(plane, { q: quat.fromTo(quat.rotate(body.rot, v3.fromTuple(free.up)), out), r: v3.addScaled(plane.r, out, 300), hold: null, surface: 'none', anchor: null });
+      Object.assign(plane, { q: quat.fromTo(quat.rotate(body.rot, v3.fromTuple(free.up)), out), r: v3.addScaled(plane.r, out, 300), hold: null, surface: 'none' });
       plane.v = v3.cross(s.system.spin('moon'), plane.r);
       const island = createIsland(s.deps, { id: 'i-1', tick: TICK0, bodyId: 'moon', mode: 'authoritative' });
       island.add(plane);

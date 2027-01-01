@@ -38,5 +38,8 @@ describe('an order that waits for the server', () => {
     step([answer(1, false, 'The tower still holds the ship')]);
     step([answer(2, true)]);
     expect(notes).toEqual(['The tower still holds the ship']);
+    // (Taken when it was queued, and refused when its moment came.)
+    step([answer(2, false, 'Staging locked out')]);
+    expect(notes).toEqual(['The tower still holds the ship', 'Staging locked out']);
   });
 });

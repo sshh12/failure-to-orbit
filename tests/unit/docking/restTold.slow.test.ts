@@ -58,7 +58,6 @@ function lander(id: string, lonDeg: number, speed: number, tick: number): Vessel
   computeMassProps(v);
   v.hold = null;
   v.surface = 'none';
-  v.anchor = null;
   applyPose(v, landedPose(s.system, 'moon', 0.67, lonDeg, v, utOfTick(tick), 0, 0.05));
   const g = s.defs.bodies['moon']!.mu / s.defs.bodies['moon']!.radius ** 2;
   v.v = v3.sub(v.v, v3.scale(v3.normalize(v.r), Math.sqrt(Math.max(0, speed * speed - 2 * g * 0.05))));
@@ -99,7 +98,7 @@ function fly(server: Island, ticks: number, drive: (k: number, give: (i: Unstamp
   const pending: AppliedOp[] = [];
   let seq = 1_000_000;
   const out: Flown = { ticks: 0, islandDiffers: 0, misses: [], held: 0, followed: 0, sleeps: [], wakes: [], told: [], wokenByInput: [], asleepTicks: 0, restSeen: 0 };
-  const holds = new Map<string, string | null>(server.members.map((m) => [m.vessel.id, m.vessel.hold]));
+  const holds = new Map<string, string | null>(server.members.map((m) => [m.vessel.id, m.vessel.hold?.kind ?? null]));
   for (let k = 0; k < ticks && out.misses.length < 5; k++) {
     drive(k, (i, account = PILOT) => {
       const x: IslandInput = { ...input(server.tick, i, account), seq: seq++ };
@@ -108,11 +107,11 @@ function fly(server: Island, ticks: number, drive: (k: number, give: (i: Unstamp
     });
     // (A craft an input woke where the island stands - a stage command - was woken by the input both apply: no outcome of a step.)
     for (const m of server.members) {
-      if (holds.get(m.vessel.id) === 'asleep' && m.vessel.hold !== 'asleep') {
+      if (holds.get(m.vessel.id) === 'asleep' && m.vessel.hold?.kind !== 'asleep') {
         out.wokenByInput.push(`${m.vessel.id}@${server.tick}`);
-        if (replica.member(m.vessel.id)?.vessel.hold === 'asleep') out.misses.push(`tick ${server.tick}: "${m.vessel.id}" woken by an input on the server, asleep on the replica`);
+        if (replica.member(m.vessel.id)?.vessel.hold?.kind === 'asleep') out.misses.push(`tick ${server.tick}: "${m.vessel.id}" woken by an input on the server, asleep on the replica`);
       }
-      holds.set(m.vessel.id, m.vessel.hold);
+      holds.set(m.vessel.id, m.vessel.hold?.kind ?? null);
     }
     const both = stepBoth(server, replica, pending);
     out.ticks++;
@@ -125,16 +124,16 @@ function fly(server: Island, ticks: number, drive: (k: number, give: (i: Unstamp
       const id = m.vessel.id;
       const r = replica.member(id);
       const was = holds.get(id) ?? null;
-      if (m.vessel.hold === 'asleep' && was !== 'asleep') out.sleeps.push(`${id}@${server.tick}`);
-      if (was === 'asleep' && m.vessel.hold !== 'asleep') out.wakes.push(`${id}@${server.tick}`);
-      holds.set(id, m.vessel.hold);
-      if (m.vessel.hold === 'asleep') out.asleepTicks++;
+      if (m.vessel.hold?.kind === 'asleep' && was !== 'asleep') out.sleeps.push(`${id}@${server.tick}`);
+      if (was === 'asleep' && m.vessel.hold?.kind !== 'asleep') out.wakes.push(`${id}@${server.tick}`);
+      holds.set(id, m.vessel.hold?.kind ?? null);
+      if (m.vessel.hold?.kind === 'asleep') out.asleepTicks++;
       if (!r) {
         out.misses.push(`tick ${server.tick}: "${id}" is no member of the replica`);
         continue;
       }
       // THE HOLD AT EVERY TICK: what the server decided for the craft at this tick, the replica has.
-      if (r.vessel.hold !== m.vessel.hold || r.mode !== m.mode) out.misses.push(`tick ${server.tick}: "${id}" is ${m.vessel.hold ?? 'free'} (${m.mode}) on the server, ${r.vessel.hold ?? 'free'} (${r.mode}) on the replica`);
+      if (r.vessel.hold?.kind !== m.vessel.hold?.kind || r.mode !== m.mode) out.misses.push(`tick ${server.tick}: "${id}" is ${m.vessel.hold?.kind ?? 'free'} (${m.mode}) on the server, ${r.vessel.hold ?? 'free'} (${r.mode}) on the replica`);
       if (server.tick % CONTROL !== 0) continue;
       if (m.vessel.hold === null) out.restSeen = Math.max(out.restSeen, m.vessel.restTimer);
       if (server.contactTolerance(id) !== null) {

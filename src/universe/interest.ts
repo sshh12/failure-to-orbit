@@ -9,6 +9,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { accessBits } from '@/core/rights';
 import type { FarObject } from '@/sim/island';
+import { standsAt } from '@/sim/support/hold';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { accessOf } from './access';
 import { vesselOfRows } from './core';
@@ -101,7 +102,7 @@ function vehicleNumber(defs: Pick<DirectoryPort['defs'], 'vehicles'>, vehicleId:
   return known.get(vehicleId) ?? 0;
 }
 
-const rests = (v: Vessel): boolean => v.hold !== null && v.anchor !== null && !(v.thrust > 0);
+const rests = (v: Vessel): boolean => standsAt(v) !== null && !(v.thrust > 0);
 
 export class Interests {
   /** The pass the lists are of; what is asked for no pass is made for the one who asks. */
@@ -163,7 +164,7 @@ export class Interests {
       const ref = h.island.reference;
       const origin = ref ? { bodyId, tick: ref.tick, r: ref.r0, v: ref.v0 } : null;
       for (const m of h.island.members) {
-        if (rests(m.vessel)) out.push(this.stands(key, m.vessel.id, m.vessel.anchor!.rFixed, m.vessel.anchor!.qFixed, structureOf(m.vessel).boundingRadius, m.pilot !== null, h.id));
+        if (rests(m.vessel)) out.push(this.stands(key, m.vessel.id, m.vessel.hold!.p, m.vessel.hold!.q, structureOf(m.vessel).boundingRadius, m.pilot !== null, h.id));
         else out.push(this.moves(m.vessel, host.memberShownAt(h, m, tick), h.id, islandNumber(h.id), origin, m.pilot !== null));
       }
     }
@@ -246,7 +247,7 @@ export class Interests {
   private adrift(far: ReturnType<UniverseHost['far']>, o: FarObject, tick: number, clockId: string, key: string): Moving | Resting {
     const v = o.vessel;
     const piloted = this.host.u.pilotsAboard(v.id).length > 0;
-    if (rests(v)) return this.stands(key, v.id, v.anchor!.rFixed, v.anchor!.qFixed, structureOf(v).boundingRadius, piloted, null);
+    if (rests(v)) return this.stands(key, v.id, v.hold!.p, v.hold!.q, structureOf(v).boundingRadius, piloted, null);
     return this.moves(v, { ...this.host.farStateAt(far, o, tick), q: v.q }, null, farSetNumber(clockId), null, piloted);
   }
 

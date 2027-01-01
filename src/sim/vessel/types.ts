@@ -17,6 +17,7 @@ import type { PartDef, TimedStageAction, VehicleDef } from '@/core/contracts/def
 import type { LendPolicy } from '@/core/contracts/net';
 import type { ModuleState, SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import type { Hold } from '@/core/contracts/support';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3, Vec3Tuple } from '@/core/math/vec3';
 
@@ -251,8 +252,6 @@ export interface AeroRuntime {
   torque: Vec3;
 }
 
-/** Why a vessel is not being integrated: held by launch clamps, permanently fixed to the ground, or asleep after landing. */
-export type HoldKind = 'clamps' | 'ground' | 'asleep';
 export type SurfaceState = 'none' | 'prelaunch' | 'landed' | 'splashed';
 
 export interface Vessel {
@@ -296,9 +295,8 @@ export interface Vessel {
   /** Controls actually applied in the last step (after SAS, fine control and clamping). */
   appliedControls: ControlInputs;
 
-  hold: HoldKind | null;
-  /** Body-fixed pose while held: position and VES -> BCBF orientation. */
-  anchor: { rFixed: Vec3; qFixed: Quat } | null;
+  /** Why it is not integrated, and what it is held on; null = it is free. Replaced whole, never written into (../support/hold.ts). */
+  hold: Hold | null;
   surface: SurfaceState;
 
   mp: MassProps;
