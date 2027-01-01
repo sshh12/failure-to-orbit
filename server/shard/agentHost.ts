@@ -8,7 +8,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
-import type { CraftRef, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
+import type { CraftRef, Errand, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
@@ -204,8 +204,9 @@ interface Run {
   turn: number;
   /** How it has come to its end while something else was asked of it: that is what counts if there is no way to the other. */
   over: { state: 'done' | 'failed'; reason: string | null } | null;
-  /** Clock tick of its next step; null: it waits for a plan. */
+  /** Clock tick of its next step; null: it waits for a plan. And the clock whose ticks its are. */
   dueTick: number | null;
+  clock: string | null;
   manned: boolean;
   /** Its station has been given to it, or is to be. */
   engaged: 'no' | 'due' | 'yes';
@@ -253,6 +254,8 @@ const byId = (a: Run, b: Run): number => (a.record.id < b.record.id ? -1 : 1);
 /** What it is at, as far as the log goes. */
 const doing = ({ state, task, leg, reason }: GoalRecord): string => [state, task, leg?.kind, reason].join('|');
 const isOver = ({ record: { state } }: Run): boolean => state === 'done' || state === 'failed';
+/** What it waits for with its ship, for how long nobody knows; null: it does not. */
+const waitsFor = ({ craft, leg, tasks, task }: GoalRecord): string | null => (craft !== null && leg?.kind === 'wait-for' && tasks[task]!.goal.kind !== 'hold' ? `${leg.say}.` : null);
 /** It waits for its time on everybody's clock. */
 const isParked = ({ record: { state, dueUpMs } }: Run): boolean => state === 'waiting' && dueUpMs !== null;
 const launchOf = ({ record: { enter } }: Run): Launch | null => (enter?.kind === 'craft' ? enter : null);
@@ -302,7 +305,7 @@ export class AgentHost implements Out {
     const bookings = deps.bookings ?? NO_BOOKINGS;
     const { system } = u;
     const world: Omit<WorldDeps, 'craftAt' | 'free'> = {
-      defs, terrain, system, liveTick: () => u.liveTick(), about: (...at) => this.about(...at), town: (id) => towns.now(id)?.doc ?? null, towns: () => towns.documents(),
+      defs, terrain, system, liveTick: () => u.liveTick(), about: (...at) => this.about(...at), errand: (id) => this.errand(id), town: (id) => towns.now(id)?.doc ?? null, towns: () => towns.documents(),
       upMs: () => u.up, roster: u.roster, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
@@ -755,6 +758,13 @@ export class AgentHost implements Out {
     }
   }
 
+  /** What the goal does that flies a craft, or one joined to it. */
+  private errand(id: CraftId): Errand | null {
+    const rec = findCraft(this.deps.u, id)?.rec;
+    for (const { flight, record } of this.going) if (flight !== null && rec?.crafts.some((c) => c.craftId === record.craft)) return flight.errand;
+    return null;
+  }
+
   /** Everybody books a place in up-time, whatever clock they are on; a pad has its timetable in the ticks that all clocks share. */
   private booked(place: Booking['place'], span: Booking['span'], tick: number): Booking['span'] {
     const { u } = this.deps;
@@ -1014,8 +1024,9 @@ export class AgentHost implements Out {
     const { record } = run;
     const { u } = this.deps;
     if (this.up >= record.endsUpMs) {
-      if (run.flight === null || this.up >= record.endsUpMs + STOPPING_MS) return this.end(run, 'failed', TOO_LONG);
-      this.stop(run, run.flight, TOO_LONG);
+      const why = [TOO_LONG, waitsFor(record) ?? []].flat().join(' ');
+      if (run.flight === null || this.up >= record.endsUpMs + STOPPING_MS) return this.end(run, 'failed', why);
+      this.stop(run, run.flight, why);
     }
     const ship = shipOf(run);
     if (ship !== null) {
@@ -1202,6 +1213,8 @@ export class AgentHost implements Out {
       const wait = first?.exit.landed === true && first.clock.until !== null ? secondsOf(first.clock.until - at.look.tick) : 0;
       if (wait < PARK_S) return goes();
       record.dueUpMs = this.up + (wait - PAD_S) * 1000;
+      // (Its time counts from when it goes.)
+      record.endsUpMs += wait * 1000;
       this.because(run, 'Waits for its time.');
       this.arm(run);
       this.touch(run);
@@ -1306,6 +1319,8 @@ export class AgentHost implements Out {
       return this.touch(run);
     }
     const clock = u.clocks.get(pilot.clockId!)!;
+    // (Home again, what was to come at a tick of the clock it has left would come hours late.)
+    if (run.clock !== clock.id) Object.assign(run, { clock: clock.id, dueTick: -Infinity, partedUntil: -Infinity } satisfies Partial<Run>);
     const people = this.aboard(found.rec.id);
     const manned = people.some(hasHands);
     const changed = manned !== run.manned;
@@ -1449,7 +1464,7 @@ export class AgentHost implements Out {
     this.leave(run);
     record.state = 'waiting';
     record.dueUpMs = this.up + (wait - BACK_S) * 1000;
-    record.reason = 'Waits for its time.';
+    record.reason = waitsFor(record) ?? 'Waits for its time.';
     this.arm(run);
     this.touch(run);
   }
@@ -1482,7 +1497,7 @@ export class AgentHost implements Out {
 
 function newRun(record: GoalRecord): Run {
   return {
-    record, flight: null, first: null, asked: null, turn: 0, over: null, dueTick: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, turnSince: null, muteSince: null, noted: '', loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
+    record, flight: null, first: null, asked: null, turn: 0, over: null, dueTick: null, clock: null, manned: false, engaged: 'no', launch: false, timely: false, refused: null, lacks: false, keptOut: null, turnSince: null, muteSince: null, noted: '', loads: new Map(), again: 0, groundSince: null, faults: 0, faultUp: -Infinity,
     wishes: 0, partedUntil: -Infinity, parts: 0, wait: null, left: null, change: null, savedUp: -Infinity, dirty: false,
   };
 }
