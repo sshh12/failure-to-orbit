@@ -28,6 +28,10 @@ export const TOUCH_CSS = /* css */ `
 .g-c.stick { background: rgba(12, 18, 27, 0.3); }
 .g-c.stick .g-w { position: absolute; bottom: 9%; opacity: 0.9; }
 .g-c.stick.held { background: rgba(12, 18, 27, 0.45); border-color: rgba(85, 212, 255, 0.9); }
+/* (Where it is to be pushed: an arrow in its rim that goes round with the thing it points at.) */
+.g-aim { position: absolute; inset: 0; color: ${UI_COLORS.accent}; }
+.g-aim[hidden] { display: none; }
+.g-aim::before { content: ''; position: absolute; left: 50%; top: 3%; width: 26%; height: 17%; margin-left: -13%; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
 .g-knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%; background: rgba(200, 220, 245, 0.34); border: 1.5px solid rgba(235, 245, 255, 0.75); will-change: transform; }
 .g-c.held .g-knob { background: ${UI_COLORS.accent}; }
 .g-c.rim .g-knob { background: ${UI_COLORS.good}; }

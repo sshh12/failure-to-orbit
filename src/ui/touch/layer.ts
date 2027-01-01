@@ -42,6 +42,8 @@ export interface GlassView {
   lead: string | null;
   /** Which way a lever that springs back is to go, forward 1; 0: nobody says. */
   way: number;
+  /** Where a stick that the guide speaks of is to be pushed, right and up; null: nobody says. */
+  aim: { x: number; y: number } | null;
   holding: { slot: string; share: number } | null;
   ring: RingView | null;
 }
@@ -140,6 +142,7 @@ export function createGlass(o: { size?: number } = {}): Glass {
           on: v.on.has(slot),
           lead: v.lead === slot,
           way: v.lead === slot ? v.way : 0,
+          aim: v.lead === slot ? v.aim : null,
           holding: v.holding?.slot === slot ? v.holding.share : null,
           lever: v.levers[slot] ?? null,
           stick: grip && push ? { x: grip.x, y: grip.y, toX: push.x, toY: push.y, rim: grip.rim } : null,

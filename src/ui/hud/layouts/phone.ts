@@ -40,8 +40,8 @@ export interface PhoneHud {
   card(root: HTMLElement): void;
   /** What the strip shows, by the scheme of the seat; what its sheet offers; a press on it. */
   offer(strip: readonly string[], acts: readonly SheetAct[], lead: boolean): void;
-  /** Which way somebody wants the ball twisted, clockwise 1; 0: nobody does. `held`: a thumb is on it. */
-  twist(way: number, held: boolean): void;
+  /** Which way somebody wants the ball twisted, clockwise 1; 0: nobody does. `held`: a thumb is on it. `enough`: and is to let go. */
+  twist(way: number, held: boolean, enough: boolean): void;
   open: boolean;
   /** With every refresh of the HUD's text. */
   read(c: InstrumentContext): void;
@@ -96,7 +96,8 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const setStrip = cells(stripCells);
   stripCells.append(el('i', 'ph-more'));
   const round = el('div', 'ph-round', [svgIcon(ROUND), svgIcon(HOLD_HERE, { className: 'ph-here' })], { 'data-testid': 'twist' });
-  const dial = el('div', 'ph-dial', [round]);
+  const enoughEl = el('div', 'ph-enough', ['Let go'], { 'aria-hidden': 'true' });
+  const dial = el('div', 'ph-dial', [round, enoughEl]);
   const notes = el('div', 'ph-notes');
   const cards = el('div', 'ph-cards');
   const actsEl = el('div', 'ph-acts');
@@ -111,7 +112,9 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
   const roundShown = hiddenFlag(round);
   const roundLeft = classFlag(round, 'left');
   const roundHeld = classFlag(round, 'held');
+  const enoughShown = hiddenFlag(enoughEl);
   roundShown.set(false);
+  enoughShown.set(false);
 
   let boxes: PhoneBoxes | null = null;
   let guide: HTMLElement | null = null;
@@ -231,8 +234,9 @@ export function createPhoneHud(hud: HTMLElement, desk: DeskParts, onAct: (act: s
         lights[i]!.lead.set(a.lead);
       });
     },
-    twist(way, held) {
+    twist(way, held, enough) {
       roundShown.set(way !== 0);
+      enoughShown.set(enough);
       roundLeft.set(way < 0);
       roundHeld.set(held);
     },

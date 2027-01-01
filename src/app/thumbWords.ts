@@ -194,13 +194,20 @@ export function dockingWay(text: string, turn: Turn | null): number {
   return /\b(Back off|slow down below [\d.]+ m\/s) with\b/.test(text) ? -1 : 0;
 }
 
-/** `first`: the control that has to be tapped before the one the text names is on the glass. */
-export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, turn: Turn | null = null): DockingCardView {
+/** What a docking card asks, where the thumbs ask for a speed (dockHands.ts): a control is held, and the ship does the rest. */
+const HELD: readonly (readonly [RegExp, string])[] = [
+  [/^(?:Stop here and slide|Slide) toward the dot\b.*/, 'Hold the stick toward the dot. Let go when it is in the ring: the ship stops.'],
+  [/^Close in with (\w+)\b.*/, 'Hold $1 forward until the ships touch. The ship slows down by itself.'],
+  [/\bBack off with (\w+)\b.*/, 'Hold $1 back.'],
+];
+
+/** `first`: the control that has to be tapped before the one the text names is on the glass. `eased`: the thumbs ask for a speed. */
+export function dockingForThumbs(v: DockingCardView, called: Called, first: string | null = null, turn: Turn | null = null, eased = false): DockingCardView {
   const way = dockingWay(v.text, turn);
   if (turn?.rolls && way === 0 && /\bRoll with\b/.test(v.text)) first = null;
-  const text = forThumbs(v.text, called)
+  const text = (eased ? HELD : []).reduce((t, [from, to]) => t.replace(from, to), forThumbs(v.text, called))
     .replace(/\bRoll with (\w+) ← → until\b.*/, (as, name: string) => {
-      if (way !== 0) return `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} until you read "Let go".`;
+      if (way !== 0) return `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} and hold it until you read "Let go".`;
       return !turn?.rolls ? as : turn.held ? 'Let go now: the ship rolls on and stops by itself.' : 'The ship rolls on and stops by itself. Wait for it.';
     })
     .replace(/\bwith (\w+) ↑ ↓/, (as, name: string) => (way === 0 ? as : `with ${name} ${way < 0 ? '↓' : '↑'}`));

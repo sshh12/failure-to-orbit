@@ -22,6 +22,8 @@ export interface ControlView {
   lead: boolean;
   /** Which way it is to go, forward 1; 0: nobody says. */
   way: number;
+  /** Where a stick is to be pushed, right and up; null: nobody says. */
+  aim: { x: number; y: number } | null;
   /** Share of the time it has to be held. */
   holding: number | null;
   lever: LeverView | null;
@@ -86,8 +88,11 @@ function button(p: PlacedItem): Control {
 
 function stick(p: PlacedItem): Control {
   const knob = el('i', 'g-knob');
-  const b = base(p, 'stick', [knob, word(p.label)]);
+  const aim = el('i', 'g-aim');
+  const b = base(p, 'stick', [aim, knob, word(p.label)]);
   const rim = classFlag(b.root, 'rim');
+  const aims = hiddenFlag(aim);
+  const turnAim = styleSlot(aim, 'transform');
   const push = styleSlot(knob, 'transform');
   let rest = p;
   return {
@@ -100,6 +105,8 @@ function stick(p: PlacedItem): Control {
       b.flags.held.set(v.stick !== null);
       b.flags.lead.set(v.lead);
       rim.set(v.stick?.rim === true);
+      aims.set(v.aim !== null);
+      if (v.aim) turnAim(`rotate(${Math.round(Math.atan2(v.aim.x, v.aim.y) * (180 / Math.PI))}deg)`);
       const s = v.stick ?? { x: rest.x, y: rest.y, toX: 0, toY: 0 };
       b.at(s.x, s.y);
       const way = rest.drawn.w * 0.34;

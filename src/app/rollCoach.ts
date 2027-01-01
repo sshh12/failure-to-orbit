@@ -2,7 +2,7 @@
  * WHEN TO LET GO OF THE BALL. A ship that is twisted rolls on after the thumb has lifted, until its thrusters have stopped it. So a
  * thumb is told by where the ship will come to rest, not by where it is: which way to twist, and when that is enough.
  */
-import { clamp } from '@/core/math/scalar';
+import { createGrip } from './grip';
 
 /** So near to zero, degrees, is near enough to let go. */
 const THERE = 0.5;
@@ -10,7 +10,7 @@ const THERE = 0.5;
 const STILL = 1;
 /** A thumb lifts this long after it is told to, s. */
 const HEARS = 0.4;
-/** How fast the thrusters turn the ship, degrees a second each second: what is taken for it until it has been seen, the bounds, and the push at full strength, s, that shows it. */
+/** How fast the thrusters turn the ship, degrees a second each second. */
 const GRIP = { first: 3, least: 0.05, most: 60, seen: 0.15 };
 
 export interface RollNow {
@@ -42,32 +42,19 @@ export interface Turn {
 }
 
 export function createRollCoach(): (now: RollNow | null) => Turn | null {
-  let grip = GRIP.first;
+  const thrusters = createGrip(GRIP);
   let way = 0;
   let begun = false;
-  let was: RollNow | null = null;
-  let pushed = 0;
-  let gained = 0;
   return (now) => {
     if (!now) {
-      was = null;
-      way = pushed = gained = 0;
+      thrusters.breaks();
+      way = 0;
       begun = false;
       return null;
     }
-    const dt = was ? now.at - was.at : 0;
-    if (was && dt > 0 && dt < 0.5) {
-      // (Only a push that goes one way says anything.)
-      if (now.push * pushed < 0) pushed = gained = 0;
-      pushed += now.push * dt;
-      gained += now.rate - was.rate;
-      if (Math.abs(pushed) > GRIP.seen) {
-        if (gained * pushed > 0) grip = clamp((grip + gained / pushed) / 2, GRIP.least, GRIP.most);
-        pushed = gained = 0;
-      }
-    }
-    was = now;
     const { toGo, rate, held } = now;
+    thrusters.see(now.push, rate, now.at);
+    const grip = thrusters.value;
     // Where it stops, from zero, when the thumb is told to lift.
     const hears = held ? HEARS : 0;
     const then = rate + now.push * grip * hears;

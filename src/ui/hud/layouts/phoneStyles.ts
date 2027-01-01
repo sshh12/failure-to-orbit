@@ -35,6 +35,12 @@ export const PHONE_CSS = /* css */ `
 .hud .ph-round[hidden] { display: none; }
 .hud .ph-round::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(10 * var(--pt)) solid rgba(4, 10, 16, 0.8); }
 .hud .ph-round.left { transform: scaleX(-1); }
+/* (Held across, the ball is far from the left thumb: the way round begins and ends on the side it comes from.) */
+.hud[data-form="wide"] .ph-round { transform: rotate(-45deg); }
+.hud[data-form="wide"] .ph-round.left { transform: rotate(-45deg) scaleX(-1); }
+/* Over the thumb, which hides the ball. */
+.hud .ph-enough { position: absolute; z-index: 4; left: 50%; bottom: calc(100% + 6 * var(--pt)); transform: translateX(-50%); padding: calc(5 * var(--pt)) calc(12 * var(--pt)); border-radius: calc(14 * var(--pt)); background: var(--accent); color: #04121a; font-size: calc(15 * var(--pt)); font-weight: 700; white-space: nowrap; pointer-events: none; }
+.hud .ph-enough[hidden] { display: none; }
 .hud .ph-round svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .hud .ph-here { color: #fff; animation: ph-here 2.2s ease-in-out infinite; }
 .hud .ph-round.held .ph-here { display: none; }
