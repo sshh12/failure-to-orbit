@@ -134,7 +134,8 @@ function judge(samples: Sample[]): { steps: number[]; turns: number[]; jumps: { 
 }
 
 test('a menu glide whose target changes on its way (the craft, the pad) flies on from where the camera is: no frame-to-frame jump', async ({ page }) => {
-  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
+  // (One picture from the start: while the full one is made behind the simple one a frame may last three, and its step is as long.)
+  await openPage(page, '/?mute=1&graphics=full', { timeoutMs: 300_000 });
   await assertDiscreteGpu(page);
   await key(page, 'Enter', 'hub/play');
   // The turntables of the light and the medium class are seen whole once (each arrives under its cover, menu.ts
