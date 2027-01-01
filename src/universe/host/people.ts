@@ -17,7 +17,8 @@ export function deedsDone(host: HostImpl, h: HostedIsland, report: AdvanceReport
   const { carries } = h;
   for (const deed of report.deeds ?? []) {
     writeRow(host, h, 'input', h.island.tick, deed);
-    taken.push([h.id, deed, { appliedTick: h.island.tick, accepted: true }]);
+    // (Done inside the advance, before the step that began there: a page that did it after that step would have it a step late.)
+    taken.push([h.id, deed, { appliedTick: deed.tick, accepted: true }]);
     const here = deed.kind === 'person' ? h.island.person(deed.account) : null;
     if (here !== null) host.u.holder.personAt(h.id, here.person, h.island.tick, true, epochOf(host, h.id));
   }

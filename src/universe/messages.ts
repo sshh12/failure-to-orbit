@@ -1852,7 +1852,7 @@ export class IslandStream implements HostListener {
     if (h && input.kind === 'person') for (const f of this.feeds.values()) f.people.act(personId(input.account), h.island.tick, input.op);
     if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
-    const tick = Math.max(input.tick, h.island.tick);
+    const tick = Math.max(input.tick, receipt.appliedTick);
     const applied: IslandInput = input.tick === tick ? input : { ...input, tick };
     const vesselId = 'vesselId' in applied ? applied.vesselId : applied.kind === 'act' || applied.kind === 'exit' ? (receipt.outcome?.vesselId ?? receipt.left ?? memberOf(h.island, applied.accountId)?.vessel.id ?? '') : '';
     // THE ROUTE (protocol 11, `ahead`; request lead-25, universe-directory-49 A): the stamp less the tick the island stood at
@@ -1860,7 +1860,7 @@ export class IslandStream implements HostListener {
     // moves no island: so 0 for an input taken in the call (a late one restamped at the island's tick among them) and the
     // queue's lead for a queued one. THE ONE SENDER of an `input` operation (the codec, the shard and the session layer
     // carry it as it is; tests/universe/input-carrier.test.ts 'THE ROUTE STATED').
-    const message: IslandOpMessage = { type: 'islandOp', island: islandNumber(islandId), epoch: this.port.islands.get(islandId)?.epoch ?? 0, tick, seq: ++h.opSeq, vesselId, body: { op: 'input', input: encodeIslandInput(applied), ahead: tick - h.island.tick }, checksum: null };
+    const message: IslandOpMessage = { type: 'islandOp', island: islandNumber(islandId), epoch: this.port.islands.get(islandId)?.epoch ?? 0, tick, seq: ++h.opSeq, vesselId, body: { op: 'input', input: encodeIslandInput(applied), ahead: Math.max(0, tick - h.island.tick) }, checksum: null };
     l.ops.push(message);
     if (input.kind === 'act') this.commandAuthors.set(message, input.accountId);
   }
