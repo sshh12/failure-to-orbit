@@ -1299,7 +1299,7 @@ export class MapController implements MapView {
   /**
    * Where the node panel goes (CSS px): the best of eight places around the node, just outside the gizmo and
    * clamped into the viewport, or the right edge when each of them stands on something. A place is penalised for every drawn line it covers (the trajectory downstream of
-   * the node is what changes while the player drags), for covering a handle or the gizmo, other UI or the
+   * the node is what changes while the player drags), for covering a handle or the gizmo, other UI or a
    * body's centre, and for lying toward the body; changing sides costs a little, and during a drag the side is
    * kept so the panel does not jump.
    */
@@ -1359,8 +1359,9 @@ export class MapController implements MapView {
       for (const o of obstacles) covered += rectsOverlap(r, o) / (pw * ph * k * k);
       if (covered > 0) score += 1000 + 5000 * covered;
       if (c === raw.length - 1) score += 200;
+      // (A body under the panel cannot be seen, nor taken hold of: where the burn leads is one of them.)
+      for (const b of scene.bodies) if (b.front && b.hidden < 0.5 && b.x > r.x0 && b.x < r.x1 && b.y > r.y0 && b.y < r.y1) score += 300;
       if (toBody > 1) {
-        if (bx > x && bx < x + pw && by > y && by < y + ph) score += 300;
         const ux = x + pw / 2 - nx;
         const uy = y + ph / 2 - ny;
         score += (40 * (ux * (bx - nx) + uy * (by - ny))) / (Math.hypot(ux, uy) * toBody + 1e-9);

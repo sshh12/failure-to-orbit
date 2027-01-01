@@ -660,6 +660,27 @@ describe('node panel', () => {
     }
   });
 
+  it('the Moon stays in sight when a burn is planned that leads to it', () => {
+    for (const turn of [0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.2, 4.9, 5.6]) {
+      const r = rig('lowOrbit', (s) => {
+        const body = s.bodies.find((b) => b.id === s.vessels[0]!.bodyId)!;
+        const W = s.patches.current[0]!.conic.W;
+        const side = v3.anyOrthogonal(W);
+        const up = v3.add(v3.scale(side, Math.cos(turn)), v3.scale(v3.cross(W, side), Math.sin(turn)));
+        return lookAtCamera(v3.add(body.rRoot, v3.scale(W, 1.4e9)), body.rRoot, (50 * Math.PI) / 180, up);
+      });
+      const id = r.sim.commands.addNode(r.snap.ut + 1500)!;
+      r.snap = r.sim.snapshot();
+      r.map.frame(r.snap, r.camera, CSS);
+      r.map.selectNode(id);
+      r.map.frame(r.snap, r.camera, CSS);
+      const at = r.map.panelState()!;
+      const moons = r.map.currentScene!.bodies.filter((b) => b.front && b.bodyId !== r.snap.vessels[0]!.bodyId && b.x > 0 && b.x < CSS[0] && b.y > 0 && b.y < CSS[1]);
+      expect(moons.length, `turned by ${turn}`).toBeGreaterThan(0);
+      for (const m of moons) expect(m.x > at.x && m.x < at.x + PANEL_WIDTH_PX && m.y > at.y && m.y < at.y + PANEL_HEIGHT_PX, `turned by ${turn}: ${m.bodyId} under the panel`).toBe(false);
+    }
+  });
+
   it('map labels keep clear of the node panel', () => {
     // The synthetic Moon close-up with node A selected: the impact's label falls where the panel goes.
     const fx = createSyntheticFixture(defs);
