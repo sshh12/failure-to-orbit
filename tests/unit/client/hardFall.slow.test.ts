@@ -16,8 +16,9 @@ const neutral = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, th
 
 /**
  * What is in the tanks, kg. Stated here, for a kilogram moves how the pieces meet and the start's own load is what a recorded
- * flight had left. NOT EVERY LOAD PASSES: with some, the start's own among them, the fall from 26 m ends with a ship drawn
- * 0.45 m from where the server has it. What is held here is that it does not get worse than that one known fault.
+ * flight had left. NOT EVERY LOAD PASSES: about one in four, such as this one with 5 kg more oxygen in the descent stage and
+ * 1.4 kg more methane and half a kilogram more for its thrusters, ends the fall from 26 m with a ship drawn 0.46 m from where
+ * the server has it.
  */
 const LOAD: ScenarioDef['resources'] = {
   capsule: { RCSProp: 150, Ablator: 150 },
