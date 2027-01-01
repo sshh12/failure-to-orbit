@@ -367,6 +367,30 @@ describe('the camera of whoever only looks on', () => {
     expect(v3.dist(at(), stood)).toBeLessThan(0.01);
   });
 
+  it('is sent off also while the other thumb still pushes the stick; only a new push calls it back', () => {
+    const eye = new Onlook(defs, hills());
+    let t = atPad(eye);
+    const rocket = (): number => v3.dist(eye.camera!.positionRoot, shipAt(world(t), 'rocket'));
+    eye.press('c');
+    t = film(eye, t, 5, () => undefined);
+    eye.release();
+    eye.stick(0, -1);
+    t = film(eye, t, 1, () => undefined);
+    expect(rocket()).toBeGreaterThan(400);
+    eye.press('use');
+    t = film(eye, t, 0.1, () => undefined);
+    eye.release();
+    t = film(eye, t, 6, () => undefined);
+    const there = rocket();
+    expect(there).toBeLessThan(120);
+    eye.letGo();
+    t = film(eye, t, 1, () => undefined);
+    expect(rocket()).toBeCloseTo(there, 3);
+    eye.stick(0, -1);
+    t = film(eye, t, 1, () => undefined);
+    expect(rocket()).toBeGreaterThan(there + 5);
+  });
+
   it('sees nothing move when the picture is told from another origin', () => {
     const eye = new Onlook(defs, hills());
     const t = atPad(eye);

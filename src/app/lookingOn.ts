@@ -21,6 +21,8 @@ const MEANT = 12 * DEG;
 const BESIDE = 20_000;
 /** A line of sight that goes this much of its radius below the surface of a body ends at it. */
 const DEPTH = 0.01;
+/** A push that grows by so much, of 1, is a new one. */
+const ANEW = 0.3;
 /** Something that was sent for is given up after this long, s. */
 const SOUGHT = 8;
 /** Where the lever stands at first, 0..1: at a few hundred metres a second. */
@@ -66,6 +68,15 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   let sought: { craft: string; name: string; for: number; back?: boolean; again?: boolean } | null = null;
   /** What is gone round once the camera is there. */
   let after: Aim | null = null;
+  /** What the hands still pushed when a word sent the camera off, the least of it since: that does not call it back, nor does a stick on its way to rest. */
+  let still: Vec3 | null = null;
+  const pushes = (push: Vec3): Vec3 => {
+    if (!still) return push;
+    const less = (now: number, was: number): number => (now * was <= 0 ? 0 : Math.sign(was) * Math.min(Math.abs(now), Math.abs(was)));
+    const least = { x: less(push.x, still.x), y: less(push.y, still.y), z: less(push.z, still.z) };
+    still = v3.dist(push, least) > ANEW || v3.len(push) === 0 ? null : least;
+    return still ? v3.zero() : push;
+  };
 
   const aimOf = (to: WatchedFrom, name: string): Aim => {
     if ('craft' in to) return { kind: 'craft', craft: to.craft };
@@ -118,7 +129,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     },
     begin(from, to, name, s, views) {
       been.clear();
-      sought = after = null;
+      sought = after = still = null;
       orbit.round(null);
       views.setMode('free', s);
       free.put({ p: from.positionRoot, q: from.qViewToRoot }, s);
@@ -126,7 +137,9 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     },
     choose: (aim, name, s, views) => go(aim, name, s, views, false),
     hands({ view, page }, picture, s, views) {
-      const [x, y, z] = [view['x'] ?? 0, view['y'] ?? 0, view['z'] ?? 0];
+      const push = { x: view['x'] ?? 0, y: view['y'] ?? 0, z: view['z'] ?? 0 };
+      if (page.some((word) => word === 'view.focus' || word === 'view.follow' || word === 'view.target' || word === 'view.back')) still = push;
+      const { x, y, z } = pushes(push);
       const pushed = x !== 0 || y !== 0 || z !== 0;
       const onMap = picture?.kind === 'map';
       if (pushed && !onMap) {
@@ -153,8 +166,10 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
           }
           if (next) go(next.aim, next.name, s, views, false);
           else notify('There is nothing else near.', 'info');
+        } else if (word === 'view.keep' && views.mode !== 'free') {
+          notify('The view goes round it already. Follow lets go of it.', 'info');
         } else if (word === 'view.keep') {
-          const on = free.keeping || views.mode !== 'free' ? null : meant(s, picture, BESIDE);
+          const on = free.keeping ? null : meant(s, picture, BESIDE);
           free.keep(on?.aim ?? null, s);
           notify(on ? `You go with ${called(on)} now.` : 'You go with what is near again.', 'info');
         } else if (word === 'view.back') {
