@@ -50,16 +50,18 @@ export function pilotInput(host: HostImpl, accountId: string, input: SeatInput, 
   host.inputSeq.set(accountId, seq);
   // (The number is written with the batch of the input it names, ONCE PER BATCH with the newest: `writeAhead`. A restart does not issue it again.)
   host.seqUnwritten.add(accountId);
-  // (Whoever walks has gone where their own page showed them: what they did late counts from when they did it, and the island
-  // judges how late that may be.)
-  const full = h.island.inputOf(accountId, input, { tick: walksThere(h, accountId) ? stamp : acceptance.appliedTick, seq });
+  // (Whoever walks or steers has gone where their own page showed them: what they did late counts from when they did it, and the
+  // island judges how late that may be, and for whom.)
+  const word = h.island.inputOf(accountId, input, { tick: stamp, seq });
+  const full = word.kind === 'controls' || walksThere(h, accountId) ? word : { ...word, tick: acceptance.appliedTick };
   // THE ROUTE (the island's own rule, `Island.applyInput`): stamped for a
   // later tick than the island stands at it is QUEUED and applied at its stamp by a step made there; otherwise
   // it is applied AT ONCE, with whatever is still queued for this tick, and no step is made for it.
   const queued = full.tick > h.island.tick;
   const awaited = queued && full.kind === 'act' && h.island.byHand(full);
   const receipt = giveInput(host, h, full);
-  const fate: InputFate = !receipt.accepted ? 'refused' : queued ? 'queued' : 'atOnce';
+  const back = full.kind === 'controls' && h.island.seatOf(accountId) !== null && receipt.appliedTick < h.island.tick;
+  const fate: InputFate = !receipt.accepted ? 'refused' : queued ? 'queued' : back ? 'atStamp' : 'atOnce';
   if (fate === 'queued') {
     const list = host.queuedInputs.get(h.id);
     const entry: QueuedInput = { accountId, seq, vesselId: input.vesselId, stampTick: stamp, tick: full.tick };

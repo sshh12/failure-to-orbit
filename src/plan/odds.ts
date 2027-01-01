@@ -3,7 +3,7 @@
  * not met has no odds, a margin has those of its spread, and each leg those of its record. First values stand until flights replace them.
  */
 import type { FlightPlan, Leg, Odds, PlanState, PlanWorld } from '@/core/contracts/plan';
-import { FEW_FLIGHTS, speed } from './say';
+import { FEW_FLIGHTS } from './say';
 import { dvLeft } from './state';
 
 /** Chance of a leg before anybody flew it, and what it costs over its prediction: m/s, or a share of it. */
@@ -102,10 +102,16 @@ export function reckon(stretches: readonly Stretch[], w: PlanWorld, vehicle: str
   const mean = asked.reduce((sum, x) => sum + x.mean, 0);
   const enough = margins.reduce((p, x) => p * x.enough, 1);
   const reserve = Math.max(0, margins.at(-1)?.inHand ?? 0);
-  const why = worst.leg < 0 ? '' : `${lower(weighed[worst.leg]!.say.next)}${mean > 0 ? `, ${speed(reserve)} in hand` : ''}`;
+  // (The tanks may be a greater risk than any leg: then it is the last one they have to last for.)
+  const scarce = margins.reduce((least, x, part) => (x.enough < margins[least]!.enough ? part : least), 0);
+  const dry = margins[scarce] !== undefined && margins[scarce].enough < worst.p;
+  const partOf = stretches.flatMap(({ legs }, part) => legs.map(() => part));
+  const last = weighed.findLastIndex((leg, i) => partOf[i] === scarce && !paysInKg(leg) && leg.need.dv.mean > 0);
+  const weakest = worst.leg < 0 ? null : dry ? { leg: last, why: 'running out of propellant' } : { leg: worst.leg, why: lower(weighed[worst.leg]!.say.next) };
   return {
     legs: weighed,
-    odds: { p: Math.min(MOST, enough * skill), flown: worst.flown, succeeded: worst.succeeded, weakest: worst.leg < 0 ? null : { leg: worst.leg, why } },
+    // (No record of a leg says how far the tanks last.)
+    odds: { p: Math.min(MOST, enough * skill), flown: dry ? 0 : worst.flown, succeeded: dry ? 0 : worst.succeeded, weakest },
     total: { dv: mean, reserve, time },
     lacks: margins.map((x) => (x.enough < HOPELESS ? -x.inHand : 0)),
   };

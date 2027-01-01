@@ -99,19 +99,26 @@ describe('a house by day with its doors shut', () => {
     expect(of.length).toBeGreaterThan(0);
     return [Math.min(...of), Math.max(...of)];
   };
+  /** Whether a corner is one of the pieces called `tag`. */
+  const piecesOf = (m: BuiltMesh, tag: string): ((p: Vec3) => boolean) => {
+    const of = new Set(Array.from(m.indices).filter((_, k) => m.meta.tags[m.meta.triComponent[Math.floor(k / 3)]!] === tag).map((i) => [0, 1, 2].map((a) => m.positions[i * 3 + a]!).join()));
+    return (p) => of.has(v3.toTuple(p).join());
+  };
   /** The same of the pieces called `tag` that are so near to a window. */
   const byWindow = (vehicle: string, tag: string, at: (p: Vec3, n: Vec3, pane: Vec3) => boolean): [number, number] => {
     const m = modelOf(vehicle, '|');
     const pane = v3.fromTuple(defs.parts[vehicle]!.form!.panes[0]!.at);
-    const of = new Set(Array.from(m.indices).filter((_, k) => m.meta.tags[m.meta.triComponent[Math.floor(k / 3)]!] === tag).map((i) => [0, 1, 2].map((a) => m.positions[i * 3 + a]!).join()));
-    return sky(m, (p, n) => of.has(v3.toTuple(p).join()) && v3.dist(p, pane) < 1.6 && at(p, n, pane));
+    const of = piecesOf(m, tag);
+    return sky(m, (p, n) => of(p) && v3.dist(p, pane) < 1.6 && at(p, n, pane));
   };
   const DARK = 0.15;
 
   it('is dark within: its walls, both its ends and its doors, and light without', () => {
     for (const hull of ['module-hab', 'module-node', 'module-commons']) {
       const m = modelOf(hull, '|');
-      expect(sky(m, (p, n) => Math.abs(Math.hypot(p.x, p.z) - 2) < 0.01 && p.x * n.x + p.z * n.z < -1.8)[1], `${hull}, walls`).toBeLessThan(DARK);
+      // (What fills the gap round a port outside has its back to the wall there, where nobody sees it.)
+      const ofWall = piecesOf(m, 'wall');
+      expect(sky(m, (p, n) => ofWall(p) && Math.abs(Math.hypot(p.x, p.z) - 2) < 0.01 && p.x * n.x + p.z * n.z < -1.8)[1], `${hull}, walls`).toBeLessThan(DARK);
       for (const end of [1, -1]) {
         const ofEnd = (p: Vec3): boolean => p.y * end > 2.5 && Math.hypot(p.x, p.z) < 2.16;
         expect(sky(m, (p, n) => ofEnd(p) && p.y * end < 2.7 && n.y * end < -0.9)[1], `${hull}, end`).toBeLessThan(DARK);

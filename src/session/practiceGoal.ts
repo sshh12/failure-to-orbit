@@ -30,7 +30,8 @@ import { WorldRoster } from '@/sim/world/roster';
 import { PILOT_ACCOUNT } from './api';
 import { LocalUniverseSession } from './local';
 
-type Ask = GoalMessage['ask'];
+/** (Here nothing is on its way: what was asked for is taken back by its goal.) */
+export type PracticeAsk = Exclude<GoalMessage['ask'], { kind: 'takeBack' }>;
 /** Whoever has a thread to spare for it answers later: the plan is taken when it comes. */
 export type Planner = (...ask: Parameters<Plan>) => PlanAnswer | Promise<PlanAnswer>;
 
@@ -96,7 +97,7 @@ export class PracticeGoals {
     return this.news;
   }
 
-  ask(ask: Ask, cmdId: number | null = null): CommandResult {
+  ask(ask: PracticeAsk, cmdId: number | null = null): CommandResult {
     const at = this.seat();
     if (at === null) return no(NO_SEAT);
     if (ask.kind === 'set' || ask.kind === 'preview') {

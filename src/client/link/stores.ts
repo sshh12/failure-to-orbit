@@ -6,7 +6,8 @@
  * A store's `get()` returns the same object until it changes; `version` counts the changes.
  */
 import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type SharedShip, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
-import type { GoalRecord } from '@/core/contracts/plan';
+import type { GoalId } from '@/core/contracts/ids';
+import type { FlightPlan, GoalRecord } from '@/core/contracts/plan';
 import type { ServerMessage } from '@/core/contracts/wire';
 import type { ClientStores, CrewsState, LaunchQueueEntry, Store } from '@/core/contracts/session';
 
@@ -56,6 +57,7 @@ export interface NetStores extends ClientStores {
   link: MutableStore<LinkState>;
   launchQueue: MutableStore<LaunchQueueEntry | null>;
   goals: MutableStore<readonly GoalRecord[]>;
+  plans: MutableStore<ReadonlyMap<GoalId, FlightPlan>>;
 }
 
 export const OFFLINE_LINK: LinkState = { state: 'offline', rttMs: null, inputMarginMs: null, graceRemaining: null, queuePosition: null, queueEtaSeconds: null, durableTick: null, reason: null };
@@ -79,6 +81,7 @@ export function createNetStores(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, p
     link: new MutableStore<LinkState>(OFFLINE_LINK),
     launchQueue: new MutableStore<LaunchQueueEntry | null>(null),
     goals: new MutableStore<readonly GoalRecord[]>([]),
+    plans: new MutableStore<ReadonlyMap<GoalId, FlightPlan>>(new Map()),
   };
 }
 
@@ -118,6 +121,10 @@ export function applyStoreMessage(stores: NetStores, m: ServerMessage): boolean 
       return true;
     case 'goals':
       stores.goals.set(m.goals);
+      if (m.plan !== null && m.plan.goal !== null && m.plan.answer.ok) {
+        const { goal, answer } = m.plan;
+        stores.plans.set(new Map([...stores.plans.get(), [goal, answer.plan] as const].filter(([id]) => m.goals.some((g) => g.id === id))));
+      }
       return true;
     default:
       return false;

@@ -1191,6 +1191,13 @@ export interface Island {
   linkedTo(vesselId: string): ReadonlySet<string>;
   /** Any member under a threshold watch (the commit lag is 0 then). */
   thresholdWatch(): boolean;
+  /** The same of one member as it stands this moment, between two control ticks as well. False for an id that is no member. */
+  closeToOutcome(vesselId: string): boolean;
+  /**
+   * The island is written down here: no late input goes back behind this tick any more (./rewind.ts). Whoever keeps the bytes to give them
+   * the journal's next inputs calls it when it takes them, and when it takes them up again, or the two go back differently.
+   */
+  letPastGo(): void;
   /**
    * Null when no terrain request is in flight; otherwise a promise that settles when every request so far is
    * ANSWERED. Asked before every `step` and `advanceTo` and awaited, it is the whole protocol while the

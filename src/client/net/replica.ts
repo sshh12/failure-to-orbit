@@ -106,10 +106,11 @@ import type { IslandKeyMessage, IslandSlowMessage, PersonKeyMessage, WireStation
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quatAngle } from '@/net';
-import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, underThresholdWatch, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type IslandShape, type IslandState, type SteppedRun } from '@/sim/island';
+import { checksumsAgree, cutStride, decodeIsland, decodeIslandInput, followSchedule, INPUT_REPLICATION, IslandOpError, IslandStateError, joinRuns, landingsBetween, opOfWire, sameIslandShape, sameOperation, ScheduleError, steppedAt, type AdvanceReport, type JumpRecord, type RateRecord, type AppliedOp, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandMember, type IslandOp, type IslandShape, type IslandState, type SteppedRun } from '@/sim/island';
 import { commandOf, type SeatCommand } from '@/sim/control/words';
 import { controlProfiles } from '@/sim/control/stations';
 import { anyPending, legsDeployed, type Vessel } from '@/sim/vessel';
+import { type Going, classesOf, off, on, onASupport, type Row, TOLERANCE, type Tolerance } from './classes';
 import { turnBetween, type Offset } from './offsets';
 import { slotGuard, type SlotGuard } from './slots';
 import type { OwnBody } from './personRing';
@@ -119,18 +120,18 @@ import { inputOfCommandEvent } from './wire';
 /** What the pilot of this replica says from their seat, and the vessel they believe they sit in. */
 export type OwnInput = { vesselId: string; station: number } & ({ kind: 'controls'; controls: Controls } | { kind: 'act'; action: number; arg: ActionArg });
 
-/** Comparison tolerances of ARCHITECTURE 13.4: m, m/s, rad. */
-export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as const;
+export { TOLERANCE };
 
 /** What a replay changed of what was drawn. */
 export interface Correction {
   /** The tick the replica stood at (the drawn tick), and the oldest tick that was replayed from. */
   tick: number;
   fromTick: number;
-  /** Largest position change of a member, m, and that member. */
+  /** Largest position change of a member, m, and that member; of one that rides on another, on that one. `allowed`: what the rules let that one be off by where it is, m. */
   size: number;
   vesselId: string | null;
-  /** Per member: how it was drawn minus how it is right, in the island's axes (the session's visual offset). */
+  allowed: number;
+  /** Per member: how it was drawn minus how it is right, in the axes of what bears it or else the island's (the session's visual offset). */
   offsets: Map<string, Offset>;
   /** Why: the kinds of what arrived ('op', 'input', 'outcome', 'retime', 'controls', 'event', 'pose', 'enter', 'refused', 'late', 'route'). */
   causes: string[];
@@ -299,7 +300,7 @@ export const ANSWER_WAIT_MS = 150;
 /** Events of the pilot's own craft before which the picture stands until the server has spoken (`PredictingReplica.standsBefore`): the outcomes that change what the craft is or how it flies. */
 const FORESEEN: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'jointBroken', 'chuteFailed', 'explosion']);
 
-/** A canopy that is still stowed where opening it destroys it, on a craft with a staging sequence under way: the step that opens it is the step that fails it, and no watch is armed before (`underThresholdWatch` reads the canopies that are open). */
+/** A canopy that is still stowed where opening it destroys it, on a craft with a staging sequence under way: the step that opens it is the step that fails it, and no watch is armed before (`Island.closeToOutcome` reads the canopies that are open). */
 function canopyAtRisk(v: Vessel, staging: boolean): boolean {
   if (!staging && !anyPending(v)) return false;
   for (const p of v.parts) for (const m of p.modules) if (m.type === 'parachute' && m.state === 'stowed' && m.envelope === 'unsafe') return true;
@@ -386,12 +387,22 @@ interface PoseSample {
   rate: Vec3;
   /** The count of the island's operations that had arrived when this frame did (`PredictingReplica.opsHeard`): the frame was made before every operation of a higher count. */
   after: number;
+  /** The member in whose axes it is judged (`Row.frame`); null: the island's. */
+  on: string | null;
 }
 
-/** True when a state differs from a sample beyond the comparison tolerance (position, velocity, attitude). */
-function differs(rx: number, ry: number, rz: number, vx: number, vy: number, vz: number, q: Quat, s: PoseSample): boolean {
-  return Math.hypot(rx - s.pos.x, ry - s.pos.y, rz - s.pos.z) > TOLERANCE.position || Math.hypot(vx - s.vel.x, vy - s.vel.y, vz - s.vel.z) > TOLERANCE.velocity || quatAngle(q, s.att) > TOLERANCE.angle;
-}
+/** True when two states differ beyond what machines agree on (position, velocity, attitude). */
+const differs = (a: Going, b: Going, by: Tolerance): boolean => v3.dist(a.r, b.r) > by.position || v3.dist(a.v, b.v) > by.velocity || quatAngle(a.q, b.q) > by.angle;
+
+const goingOf = (s: PoseSample): Going => ({ r: s.pos, v: s.vel, q: s.att, w: s.rate });
+const rowOf = ({ data: d }: PoseTable, slot: number): Going => {
+  const o = slot * 13;
+  return { r: { x: d[o]!, y: d[o + 1]!, z: d[o + 2]! }, v: { x: d[o + 3]!, y: d[o + 4]!, z: d[o + 5]! }, q: { x: d[o + 6]!, y: d[o + 7]!, z: d[o + 8]!, w: d[o + 9]! }, w: { x: d[o + 10]!, y: d[o + 11]!, z: d[o + 12]! } };
+};
+const statedAt = (list: readonly PoseSample[], slot: number): Going | null => {
+  const s = list.find((x) => x.slot === slot);
+  return s === undefined ? null : goingOf(s);
+};
 
 interface PoseTable {
   ids: string[];
@@ -793,6 +804,14 @@ export class PredictingReplica {
   private told: { tick: number; order: number; event: SimEvent }[] = [];
   /** The poses the server stated, by tick (keys and deltas of the ring's span). */
   private readonly samples = new Map<number, PoseSample[]>();
+  /** Ticks of which poses came that nobody has looked at yet. */
+  private readonly unjudged = new Set<number>();
+  /** `classesOf` of the island as it stood at a tick. */
+  private sorted: { island: Island; tick: number; rows: ReadonlyMap<string, Row> } | null = null;
+  /** The same as it stood when the replay under way began: what a state out of the ring rides on is known with its next step only. */
+  private riding: ReadonlyMap<string, Row> = new Map();
+  /** The newest tick at which the player's own craft was judged on what bears it. */
+  private ownJudged = -Infinity;
   /**
    * The operations the replica made itself, by THEIR stamp (a server's copy of one needs no restore), each
    * with the tick the island stood at when the advance that made it began: a step from T stamps the
@@ -978,7 +997,7 @@ export class PredictingReplica {
    * metres off in one frame.
    *
    * THE RULE. Before a step that is new (beyond the frontier), with the pilot's craft integrated and near a
-   * threshold (the island's own watch, `underThresholdWatch` asked fresh, or a stowed canopy that opening would
+   * threshold (the island's own watch, `Island.closeToOutcome`, or a stowed canopy that opening would
    * destroy while a staging sequence runs), THE CLIENT LOOKS AHEAD WITH THE ISLAND'S OWN CODE: the replica's
    * state is put onto a twin island in the AUTHORITATIVE mode and the twin makes the step. If the twin breaks
    * the pilot's craft in it (`FORESEEN`), the replica DOES NOT MAKE THE STEP: it stands at the tick before, and
@@ -1042,7 +1061,7 @@ export class PredictingReplica {
       this.stats.answerWaits++;
       return true;
     }
-    if (!member.thresholdWatch && !underThresholdWatch(v) && !canopyAtRisk(v, staging)) return false;
+    if (!member.thresholdWatch && !island.closeToOutcome(v.id) && !canopyAtRisk(v, staging)) return false;
     const event = this.lookAhead(v.id);
     if (event === null) {
       this.passed = now;
@@ -1408,6 +1427,8 @@ export class PredictingReplica {
     this.states = [];
     this.told = [];
     this.samples.clear();
+    this.unjudged.clear();
+    this.ownJudged = -Infinity;
     this.lastKey = null;
     this.slowWaiting = null;
     this.slowSuspectTick = null;
@@ -1688,6 +1709,8 @@ export class PredictingReplica {
         if (stations.length === 0) return;
       }
     }
+    // (News of a tick of which a later one was told already: its driver's word came late, and the server went back for it.)
+    this.untell(tick, slot);
     this.states.push({ tick, order: this.order++, slot, stations, after: this.opsHeard });
     this.mark(tick, 'controls');
   }
@@ -1698,6 +1721,11 @@ export class PredictingReplica {
     if (seat === null || seat.vesselId !== vesselId || seat.station === null) return null;
     const at = this.island!.member(vesselId)!.vessel.parts.flatMap((p) => p.stations ?? []).indexOf(seat.station);
     return at < 0 ? null : at;
+  }
+
+  /** What has been told of a member after `tick` is of a way it did not go. */
+  private untell(tick: number, slot: number): void {
+    for (const [t, list] of this.samples) if (t > tick) this.samples.set(t, list.filter((s) => s.slot !== slot));
   }
 
   /** An event of the island at `tick` that tells of another helm's command (`stageFired`, `legsToggled`). */
@@ -1758,40 +1786,75 @@ export class PredictingReplica {
   pose(tick: number, slot: number, pos: Vec3, vel: Vec3, att: Quat, rate: Vec3): void {
     const island = this.island;
     if (!island) return;
-    const sample: PoseSample = { slot, pos: { ...pos }, vel: { ...vel }, att: quat.normalize(att), rate: { ...rate }, after: this.opsHeard };
+    const id = this.poses.get(tick)?.ids[slot] ?? island.members[slot]?.vessel.id;
+    const row = id === undefined ? undefined : this.rows().get(id);
+    // WHAT THE PLAYER DID IS ON ITS WAY, and where the server has their car without it is not where it will have had it: the server
+    // takes it back to that tick (./rewind.ts of the island) and its next word is of the right place. (Nothing older than the rules let
+    // it take back: a line that never answers leaves nobody unjudged.)
+    if (row?.cls === 'own' && row.stands) {
+      if (tick - this.ownJudged < this.deps.rules.support.rewind * TICKS_PER_SECOND && this.own.some((e) => !e.confirmed && e.stamp < tick)) return;
+      this.ownJudged = tick;
+    }
+    const sample: PoseSample = { slot, pos: { ...pos }, vel: { ...vel }, att: quat.normalize(att), rate: { ...rate }, after: this.opsHeard, on: row?.frame ?? null };
     const list = this.samples.get(tick);
     if (list) {
       const i = list.findIndex((s) => s.slot === slot);
       if (i >= 0) list[i] = sample;
       else list.push(sample);
     } else this.samples.set(tick, [sample]);
-    // A tick the replica has not reached, or one a replay is due for already: compared when it stands there.
-    if (this.dirty <= tick || tick > island.tick) return;
-    const table = this.poses.get(tick);
-    if (!table || table.ids[slot] === undefined) return;
-    const o = slot * 13;
-    const d = table.data;
-    if (differs(d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!, d[o + 4]!, d[o + 5]!, { x: d[o + 6]!, y: d[o + 7]!, z: d[o + 8]!, w: d[o + 9]! }, sample)) this.mark(tick, 'pose');
+    this.unjudged.add(tick);
+  }
+
+  /** What each member is to the player, where the replica stands now. */
+  private rows(): ReadonlyMap<string, Row> {
+    const island = this.island!;
+    if (this.sorted === null || this.sorted.island !== island || this.sorted.tick !== island.tick) this.sorted = { island, tick: island.tick, rows: classesOf(island, this.accountId, this.deps.rules.support.heavyRatio) };
+    return this.sorted.rows;
+  }
+  /** Who is borne by whom, for a picture of them. */
+  get bearers(): ReadonlyMap<string, Row> {
+    return this.island === null ? new Map() : this.rows();
+  }
+
+  /**
+   * The poses heard since the last look against what the replica held at their ticks. (Together, when all of a frame is in: who rides on
+   * something is judged by where it is on that, and the two are told one after the other.)
+   */
+  private judgePoses(): void {
+    const loose = onASupport(this.deps.rules.support);
+    for (const tick of this.unjudged) {
+      // (A tick the replica has not reached, or one a replay is due for already: compared when it stands there.)
+      const table = this.dirty <= tick || tick > this.island!.tick ? undefined : this.poses.get(tick);
+      if (table === undefined) continue;
+      const list = this.samples.get(tick) ?? [];
+      for (const s of list) {
+        if (table.ids[s.slot] === undefined) continue;
+        const mine = rowOf(table, s.slot);
+        const k = s.on === null ? -1 : table.ids.indexOf(s.on);
+        if (k < 0 ? !differs(mine, goingOf(s), TOLERANCE) : !differs(on(rowOf(table, k), mine), on(statedAt(list, k) ?? rowOf(table, k), goingOf(s)), loose)) continue;
+        this.mark(tick, 'pose');
+        break;
+      }
+    }
+    this.unjudged.clear();
   }
 
   /**
    * The samples of the tick the island stands at against its members: a member that differs beyond tolerance is
    * set to the server's pose. Only the samples of frames made after the operation `from` and before the
    * operation `to` (`PoseSample.after`): their slots are the member list as it stands between the two.
+   *
+   * What bears others first, and they go with it, where they were on it; then they, by where the server has them on it.
    */
   private fixPoses(tick: number, from: number, to: number): void {
-    const list = this.samples.get(tick);
-    if (!list) return;
+    const list = this.samples.get(tick)?.filter((s) => s.after >= from && s.after < to);
+    if (!list || list.length === 0) return;
     const island = this.island!;
-    for (const s of list) {
-      if (s.after < from || s.after >= to) continue;
-      const m = island.members[s.slot];
-      if (!m) continue;
-      const v = m.vessel;
-      if (!differs(v.r.x, v.r.y, v.r.z, v.v.x, v.v.y, v.v.z, v.q, s)) continue;
+    const loose = onASupport(this.deps.rules.support);
+    const put = (m: IslandMember, { r, v, q, w }: Going): boolean => {
       try {
-        island.applyOp({ op: 'pose', slot: m.slot, r: s.pos, v: s.vel, q: s.att, w: s.rate });
-        this.stats.poseCorrections++;
+        island.applyOp({ op: 'pose', slot: m.slot, r, v, q, w });
+        return true;
       } catch (e) {
         // Beyond the island's correction bounds. While the server has not answered an input of the pilot's given
         // by then, that input explains it (a stage command held up by a stall: the replica has shut its engines
@@ -1799,7 +1862,28 @@ export class PredictingReplica {
         // server applied it and the replay from there mends the pose. Otherwise the island is asked for again.
         if (this.own.some((x) => !x.confirmed && x.queuedAt <= tick)) this.stats.posesBeyondBounds++;
         else this.needsResync = `a pose out of the correction bounds: ${e instanceof Error ? e.message : String(e)}`;
+        return false;
       }
+    };
+    for (const s of list) {
+      const m = island.members[s.slot];
+      if (s.on !== null || !m || !differs(m.vessel, goingOf(s), TOLERANCE)) continue;
+      const was: Going = { r: v3.clone(m.vessel.r), v: v3.clone(m.vessel.v), q: quat.clone(m.vessel.q), w: v3.clone(m.vessel.w) };
+      if (!put(m, goingOf(s))) continue;
+      this.stats.poseCorrections++;
+      for (const rider of island.members) {
+        const row = this.riding.get(rider.vessel.id);
+        if (row?.borne === true && row.frame === m.vessel.id) put(rider, off(m.vessel, on(was, rider.vessel)));
+      }
+    }
+    for (const s of list) {
+      const m = island.members[s.slot];
+      if (s.on === null || !m) continue;
+      const k = island.members.findIndex((x) => x.vessel.id === s.on);
+      const under = k < 0 ? null : island.members[k]!.vessel;
+      const there = under === null ? goingOf(s) : on(statedAt(list, k) ?? under, goingOf(s));
+      if (!differs(under === null ? m.vessel : on(under, m.vessel), there, under === null ? TOLERANCE : loose)) continue;
+      if (put(m, under === null ? there : off(under, there))) this.stats.poseCorrections++;
     }
   }
 
@@ -2327,7 +2411,9 @@ export class PredictingReplica {
     // (The server's word on an own command whose stamp is settled - an ended stream whatever is pending - before the replay, so
     // that what it takes out is replayed now, before the run goes on: `judgeDropped`.)
     this.judgeDropped();
+    this.judgePoses();
     if (this.dirty !== Infinity) {
+      this.riding = this.rows();
       const causes = [...this.causes];
       const wreck = this.wreck;
       const from = this.dirty;
@@ -2887,16 +2973,18 @@ export class PredictingReplica {
     for (let i = 0; i < before.ids.length; i++) {
       const m = island.member(before.ids[i]!);
       if (!m) continue;
-      const o = i * 13;
-      const d = before.data;
       const v = m.vessel;
-      const off = { x: d[o]! - v.r.x, y: d[o + 1]! - v.r.y, z: d[o + 2]! - v.r.z };
-      const dr = v3.len(off);
-      const dv = Math.hypot(d[o + 3]! - v.v.x, d[o + 4]! - v.v.y, d[o + 5]! - v.v.z);
-      const q = { x: d[o + 6]!, y: d[o + 7]!, z: d[o + 8]!, w: d[o + 9]! };
-      const da = quatAngle(q, v.q);
-      if (dr > TOLERANCE.position || dv > TOLERANCE.velocity || da > TOLERANCE.angle) beyond = true;
-      if (dr > 0 || da > 0) offsets.set(v.id, { move: off, turn: turnBetween(v.q, q) });
+      // (Who rides on something is drawn on it: what moves the two together moves nobody against the other.)
+      const row = this.riding.get(v.id);
+      const k = row?.borne === true ? before.ids.indexOf(row.frame!) : -1;
+      const under = k < 0 ? null : island.member(before.ids[k]!);
+      const was = under ? on(rowOf(before, k), rowOf(before, i)) : rowOf(before, i);
+      const is = under ? on(under.vessel, v) : v;
+      const move = v3.sub(was.r, is.r);
+      const dr = v3.len(move);
+      const da = quatAngle(was.q, is.q);
+      if (differs(was, is, TOLERANCE)) beyond = true;
+      if (dr > 0 || da > 0) offsets.set(v.id, { move, turn: turnBetween(is.q, was.q), ...(under ? { on: under.vessel.id } : {}) });
       if (dr > size) {
         size = dr;
         worst = v.id;
@@ -2907,7 +2995,8 @@ export class PredictingReplica {
     if (size > this.stats.correctionMax) this.stats.correctionMax = size;
     this.stats.correctionSizes.push(size);
     if (this.stats.correctionSizes.length > CORRECTION_SIZES_KEPT) this.stats.correctionSizes.splice(0, this.stats.correctionSizes.length - CORRECTION_SIZES_KEPT);
-    return { tick: island.tick, fromTick, size, vesselId: worst, offsets, causes, wreck };
+    const allowed = (worst !== null && this.riding.get(worst)?.stands === true ? onASupport(this.deps.rules.support) : TOLERANCE).position;
+    return { tick: island.tick, fromTick, size, vesselId: worst, allowed, offsets, causes, wreck };
   }
 
   /** The replica's hash of the island as it stood at `tick` BEFORE anything stamped with it (control ticks compare with the server's); null when the ring holds no entry. */
