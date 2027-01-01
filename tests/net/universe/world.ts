@@ -8,6 +8,9 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { GoalRecord } from '@/core/contracts/plan';
 import type { SettlementDoc } from '@/core/contracts/settlement';
 import type { ClientMessage } from '@/core/contracts/wire';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { utOfTick } from '@/sim/clock';
+import { makeOrbit, propagate } from '@/sim/orbit';
 import type { Vessel } from '@/sim/vessel';
 import type { UniverseHost } from '@/universe/host';
 import { CensusBook } from '@/universe/messages';
@@ -76,6 +79,27 @@ export class World implements Page {
   flown(craft: string): Vessel | undefined {
     const rec = [...this.u.vessels.values()].find((v) => v.crafts.some((c) => c.craftId === craft));
     return rec && this.core.host.islandOfMember(rec.id)?.island.member(rec.id)?.vessel;
+  }
+  /** m between two crafts now, each where it is worked on: the row of one that flies is behind it. */
+  apart(a: string, b: string): number {
+    const { u } = this;
+    const { host } = this.core;
+    const now = u.liveTick();
+    const at = (craft: string): Vec3 => {
+      const rec = [...u.vessels.values()].find((v) => v.crafts.some((c) => c.craftId === craft))!;
+      const h = host.islandOfMember(rec.id);
+      const m = h?.island.member(rec.id);
+      if (!h || !m) {
+        const { far, object } = host.farObject(rec.id)!;
+        return host.farStateAt(far, object, now).r;
+      }
+      const { bodyId, tick } = h.island;
+      const { origin } = h.island.environmentOf(rec.id) ?? {};
+      const { r, v, exact } = host.memberStateAt(h, m, now);
+      const [p, goes] = origin ? [v3.add(r, origin.r), v3.add(v, origin.v)] : [r, v];
+      return exact ? p : propagate(makeOrbit(bodyId, u.system.body(bodyId).mu, p, goes, utOfTick(tick)), utOfTick(now)).r;
+    };
+    return v3.dist(at(a), at(b));
   }
   state(): ReturnType<Rig['state']> {
     return this.rig.state();

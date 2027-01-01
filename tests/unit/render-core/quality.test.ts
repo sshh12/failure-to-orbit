@@ -22,7 +22,7 @@ describe('quality declarations', () => {
     expect(q.params('clouds')).toMatchObject({ steps: 100, stride: 1 });
     expect(q.params('atmosphere')).toEqual({ steps: 24 });
     expect(q.params('terrain')).toEqual({ pxPerQuad: 8 });
-    expect(q.params('effects')).toEqual({ particles: 1, march: 1 });
+    expect(q.params('effects')).toEqual({ particles: 1, march: 1, billows: 1536, cells: 1 });
     expect(legacyQualityView(q, 0.5, 1, { renderScaleMin: 0.5, renderScaleMax: 1, terrainPxPerQuad: 8, shadowResolution: 2048, cloudSteps: 100, atmosphereSteps: 24 })).toEqual({
       renderScaleMin: 0.5,
       renderScaleMax: 1,
