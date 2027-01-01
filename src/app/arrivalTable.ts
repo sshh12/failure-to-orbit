@@ -70,7 +70,7 @@ export function pageRows(s: ArrivalSources): Arrival[] {
     rows.push(materials("the coarse scales of the ground's materials", 5.1e6, DETAIL_SCALES - 1), materials("the near scale of the ground's materials", 7e6, DETAIL_SCALES));
   }
   rows.push({ what: 'the sounds', moment: 'better', bytes: 1.6e6, ask: () => s.sounds() });
-  rows.push({ what: "every craft's reduced maps", moment: 'better', bytes: 8.2e6, needsScene: true, ofPicture: 'behind', ask: (of = s.features()) => of.vessels.askTextures() });
+  rows.push({ what: "every craft's reduced maps", moment: 'better', bytes: 8.2e6, needsScene: true, ofPicture: 'behind', ask: (of = s.features(), behind) => of.vessels.askTextures(undefined, behind) });
   if (sitesBody !== undefined) rows.push(wholeGround(s, 'better'));
   rows.push({ what: "the crafts' and pads' full maps", moment: 'better', bytes: 87e6, needsScene: true, ask: () => s.delivery.let('maps') });
   rows.push({ what: "the clouds' full cover", moment: 'better', bytes: 38.4e6, ask: () => s.delivery.let('clouds') });
@@ -101,7 +101,7 @@ export function placeRows(s: ArrivalSources, place: Place, moment: Arrival['mome
     });
   }
   // (Their geometry is generated on the page; the full maps asked for with the reduced ones wait for their own row.)
-  if (vehicleId !== null) rows.push({ what: `the craft ${vehicleId}`, moment, bytes: 4e6, needsScene: true, ofPicture: 'behind', ask: (of = s.features()) => of.vessels.askTextures(vehicleId) });
+  if (vehicleId !== null) rows.push({ what: `the craft ${vehicleId}`, moment, bytes: 4e6, needsScene: true, ofPicture: 'behind', ask: (of = s.features(), behind) => of.vessels.askTextures(vehicleId, behind) });
   if (siteId !== null && pad !== null) rows.push({ what: `the pad ${siteId}/${pad}`, moment, bytes: 2e6, needsScene: true, ofPicture: 'behind', ask: (of = s.features()) => of.site.askTextures(siteId, pad) });
   return rows;
 }

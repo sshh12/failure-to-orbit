@@ -28,9 +28,10 @@ export interface Arrival {
   bytes: number;
   /**
    * Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to
-   * report, and counts as an answer here. `of`: the features of another renderer than the one on the screen.
+   * report, and counts as an answer here. `of`: the features of another renderer than the one on the screen; `behind`: nobody waits
+   * for it there yet.
    */
-  ask(of?: PictureFeatures): Promise<unknown>;
+  ask(of?: PictureFeatures, behind?: boolean): Promise<unknown>;
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
   /**
@@ -61,7 +62,7 @@ export interface Arrivals {
   forget(...what: string[]): void;
   /** The player goes to a place, or is there: these rows are its. */
   goTo(...rows: Arrival[]): void;
-  /** Another renderer is about to take the place of the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's: for what is due before at once, for the rest one thing after another. */
+  /** Another renderer is about to take the place of the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's: for what is due before at once, and for the rest in a calm moment. */
   nextPicture(of: PictureFeatures | null, seen?: boolean): void;
   /** It has what it is asked for now. */
   nextPictureReady(): boolean;
@@ -82,13 +83,13 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
   const due = (to: NonNullable<typeof next>) => rows.filter((r) => r.ofPicture && r.askedAt !== null && !to.asked.has(r.what) && (to.seen || r.ofPicture === 'before' || here.has(r.what)));
   const askNext = (calm: boolean): void => {
     const to = next;
-    if (!to || (to.seen && (!calm || to.out > 0))) return;
+    if (!to || (to.seen && !calm)) return;
     const list = due(to).sort((a, b) => Number(here.has(b.what)) - Number(here.has(a.what)) || MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment));
     const over = (): void => void to.out--;
-    for (const row of to.seen ? list.slice(0, 1) : list) {
+    for (const row of list) {
       to.asked.add(row.what);
       to.out++;
-      row.ask(to.of).then(over, over);
+      row.ask(to.of, to.seen).then(over, over);
     }
   };
   /** Hand the queue what can be asked for, and what has become more pressing. */
