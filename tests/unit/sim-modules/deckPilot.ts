@@ -1,7 +1,8 @@
 /**
  * A PILOT WHO GOES FROM ONE SHIP TO ANOTHER by what is to be seen out of the cockpit and on its instruments, and with the stick, the
  * levers, the keys and the holds a player has. Nothing here is known to the game: it looks five times a second, as well as an eye can,
- * and asks for what a hand can ask for.
+ * and asks for what a hand can ask for. (Beside the line and over the slope it sees as sharp as an eye does; speeds, distances and its place
+ * on the track it reads exactly.)
  */
 import type { ActionArg } from '@/core/contracts/control';
 import type { HookModuleDef, LaunchBarModuleDef } from '@/core/contracts/machines';
@@ -388,8 +389,8 @@ export class DeckPilot {
     const down = closing * Math.tan(SLOPE) + clamp(catches * slope, -4, 4);
     this.#hold('holdPath', slope < -12 && d > 1500 ? 0 : Math.asin(clamp(-down / s.airspeed, -0.12, 0.08)), 0.02 * DEG);
     this.#aside = to.beside;
-    // Not good enough close in: round again.
-    if (d < 700 && d > 250 && (Math.abs(to.over) > 4 || Math.abs(to.beside) > 5)) {
+    // Not good enough close in: round again. (Farther out the line swings more with the ship, and there is more room to come back to it.)
+    if (d < 700 && d > 250 && (Math.abs(to.over) > 4 || Math.abs(to.beside) > 3 + 0.007 * d)) {
       this.passes.push({ kind: 'waved off', why: `${d.toFixed(0)} m out: ${to.over.toFixed(1)} m over the slope, ${to.beside.toFixed(1)} m beside` });
       this.#go('around', s, this.passes.at(-1)!.why);
     } else if (d < -150) {
