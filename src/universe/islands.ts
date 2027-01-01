@@ -220,6 +220,8 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
       // second review's finding N2: on real islands her ship leaves its conic the moment the other is near).
       if (!drifted) rec.committedUpMs = u.up;
     }
+    // (Thrusters fired beside another craft are no `replan`: the coast it was on before them is not where it goes.)
+    else if (!drifted) u.chains.delete(rec.id);
   }
   // Beyond the lost distance a flight ends (15.5): removed, reason `lost`, its pilot told.
   for (const r of reports) {

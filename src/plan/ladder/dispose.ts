@@ -12,7 +12,9 @@ import { conicTrueAnomaly } from '@/core/math/conic';
 import { apsidesOf, bodyOf, floorOf, hasGround } from '../body';
 import { inTime, planBurn } from '../laws/burn';
 import { apsesOf } from '../laws/meet';
+import { wayPast } from '../laws/queue';
 import { toBurn } from '../legs/burn';
+import { wayOut } from '../legs/clear-off';
 import { metres } from '../say';
 import { dvLeft } from '../state';
 import { cannotPush, ORBIT } from './orbit';
@@ -121,10 +123,11 @@ export const DISPOSE: Ladder<GoalOf<'dispose'>> = [
     const id = w.near(s);
     const other = id === null ? null : w.craft(id, s.tick);
     if (id === null || other === null || v3.dist(s.r, other.r) >= CLEAR - 1) return null;
+    const way = wayPast({ s, w, mu: bodyOf(w, s.body)!.mu, host: id, target: other }, wayOut(v3.sub(s.r, other.r), other));
     return leg('clear-off', 'Backing away', `Back away ${metres(CLEAR)}`, {
       needs: ['slide', 'attitude'],
       at: { kind: 'craft', craft: id },
-      params: { from: id, distance: CLEAR },
+      params: { from: id, distance: CLEAR, way },
       entry: { frame, engines: 'off' },
       exit: { frame, engines: 'off', distance: [CLEAR - 1, Infinity] },
     });

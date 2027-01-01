@@ -107,6 +107,7 @@ export function emptyVessel(id: string, name: string, craft: CraftRuntime): Vess
       enabled: false,
       mode: 'stability',
       holdDir: null,
+      holdTurn: null,
       target: quat.identity(),
       hasTarget: false,
       inputActive: [false, false, false],
@@ -385,6 +386,7 @@ export function cloneVessel(src: Vessel): Vessel {
     sas: {
       ...src.sas,
       holdDir: src.sas.holdDir ? v3.clone(src.sas.holdDir) : null,
+      holdTurn: null,
       target: quat.clone(src.sas.target),
       inputActive: [...src.sas.inputActive],
       releaseTimer: [...src.sas.releaseTimer],
