@@ -13,8 +13,8 @@ import { hooks, waitState } from './menuDriver';
 
 test.setTimeout(8 * 60_000);
 
-/** The most a pad may take, ms: twice what it should. */
-const LIMIT = 4000;
+/** The most a pad may take, ms: what it should, and half as much again for a machine with other work. */
+const LIMIT = 3000;
 /** Of a craft's parts at least this share is in the first picture of it: a phone leaves out what is under two pixels. */
 const PARTS = 0.85;
 /** One craft of each class of pad. */
