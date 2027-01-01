@@ -340,3 +340,20 @@ it('a tap of Use opens the port that the guide asks for; with nothing else to do
   expect(sent.mock.calls.map(([action]) => action)).toEqual(['use']);
   expect(portState(g.shown, port)!.armed).toBe(false);
 }, 180_000);
+
+it('whoever walks up to a car, far from any ship of theirs, has it in the picture before they sit down and after', async () => {
+  const { g, world } = await come();
+  const cars = (): string[] => {
+    const eye = g.shown.viewer!.eyeRoot.p;
+    const standing = (g.shown.standing ?? []).filter((t) => v3.dist(t.poseRoot.p, eye) < 40).map((t) => t.craft);
+    const used = g.shown.vessels.filter((v) => v3.dist(v.rRoot, eye) < 40).flatMap((v) => v.crafts.map((c) => c.id));
+    return [...standing, ...used].sort();
+  };
+  const all = ['cars#0', 'cars#1', 'cars#2'];
+  await g.walkTo(0);
+  await world.run(2);
+  expect(cars()).toEqual(all);
+  await g.tap('KeyF');
+  await g.until('station');
+  expect(cars()).toEqual(all);
+}, 120_000);

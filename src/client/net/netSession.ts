@@ -1791,18 +1791,23 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.offsets.draw(s.vessels, this.scheduler.now());
     // (On the ships as they are drawn.)
     this.withPeople(s, this.lag, (own) => this.people.snapshot(s, own));
-    return this.lockedWhileOnItsWay(this.follow(s));
+    return this.lockedWhileOnItsWay(this.follow(this.withThings(s)));
   }
 
   peek(): SimSnapshot {
     this.live();
     this.syncRoster();
-    return this.lockedWhileOnItsWay(this.follow(this.withPeople(this.seen(this.view.peek()), 0, (own) => this.people.peek(own))));
+    return this.lockedWhileOnItsWay(this.follow(this.withThings(this.withPeople(this.seen(this.view.peek()), 0, (own) => this.people.peek(own)))));
   }
 
-  /** With who looks, when it is nobody who is there, and with what stands about. */
+  /** With who looks, when it is nobody who is there. */
   private seen(s: SimSnapshot): SimSnapshot {
     if (this.onlooker) s.viewer = this.onlooker.snapshot(s);
+    return s;
+  }
+
+  /** With what stands about whoever looks. (So it comes after them: somebody on foot may be far from the ship they came in.) */
+  private withThings(s: SimSnapshot): SimSnapshot {
     const about = [...this.standing.at(s), ...this.towns.at(s)];
     if (about.length > 0) s.standing = about;
     else delete s.standing;
