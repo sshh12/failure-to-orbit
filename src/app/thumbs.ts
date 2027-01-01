@@ -5,7 +5,7 @@
  */
 import type { AxisAction } from '@/core/contracts/controls';
 import type { Driver } from '@/core/contracts/control';
-import type { VesselSnapshot } from '@/core/contracts/sim';
+import type { DockingReadout, VesselSnapshot } from '@/core/contracts/sim';
 import { portPose } from '@/camera';
 import { activeVesselOf, partKeyOf } from '@/core/access/snapshotAccess';
 import { quat } from '@/core/math/quat';
@@ -41,6 +41,9 @@ const TWISTS = 12;
 const PUSHES = /^(Slide toward|Stop here and slide|Close in with|Too fast|Lined up|You are beside)\b/;
 /** So far beside the port, for each metre before it, still is in line: both ships sway a little, and far off that is more than the latches' reach. */
 const CONE = 0.02;
+/** Behind the other port nothing counts as within: there the ship faces it when it is turned to it as nearly as this, degrees. */
+const TURNED = 15;
+const faces = (d: DockingReadout): boolean => d.within.angle || (d.axial < 0 && Math.hypot(...d.angleDeg) < TURNED);
 /** A docking that ends under way: the ship stops beside the other one, within this, s, and is at rest below that, m/s. */
 const PARTS = { within: 60, still: 0.005 };
 const pushAxes = ['translateX', 'translateY', 'translateZ'] as const;
@@ -229,7 +232,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const other = d && s.vessels.find((v) => v.parts.some((p) => partKeyOf(v, p) === d.targetPort));
     const own = me && d && portPose(defs, me, d.ownPort);
     const port = other && portPose(defs, other, d.targetPort);
-    if (!turn || !own || !port || !g.embodiment?.docking.card?.scope || !s.readouts.sasEnabled || !s.readouts.rcsEnabled || !d.within.angle || (d.phase !== 'approach' && d.phase !== 'far')) return null;
+    if (!turn || !own || !port || !g.embodiment?.docking.card?.scope || !s.readouts.sasEnabled || !s.readouts.rcsEnabled || !faces(d) || (d.phase !== 'approach' && d.phase !== 'far')) return null;
     const [a, b] = [own.def.capture, port.def.capture];
     const wide = Math.max(1, (CONE * d.axial) / a.maxLateral);
     return {
