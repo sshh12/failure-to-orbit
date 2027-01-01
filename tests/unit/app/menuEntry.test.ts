@@ -305,6 +305,23 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(await menu.lobby.universe.attach('any')).toMatchObject({ ok: false, reason: TROUBLE });
   });
 
+  it('calls a practice launch off and says why when the device turns out to draw nothing', async () => {
+    const menu = await open({ trouble: null, platform: null });
+    page.key('Enter');
+    await reads('Your own pads, no network');
+    page.press('practice');
+    for (const screen of ['Choose a craft', 'Choose a pad', 'Good to know']) {
+      await reads(screen);
+      page.key('Enter');
+    }
+    await reads('waiting for the launch to be confirmed');
+    expect(menu.waiting).toBe('launch');
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads('This ship cannot be resumed now', TROUBLE);
+    await until(world, () => !page.text().includes('Asking for the pad'), 6, { each: () => page.frame(33) });
+    expect(menu.waiting).toBeNull();
+  });
+
   it('takes the seat of a ship at once, and hands the scene the ship', async () => {
     const menu = await open({ trouble: null });
     const account = await signIn(menu, 'heron-1');
