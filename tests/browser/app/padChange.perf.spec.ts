@@ -16,28 +16,41 @@ const LIMIT = 4000;
 /** One craft of each class of pad. */
 const CRAFT = ['solstice-kestrel', 'meridian-albatross', 'azimuth-pathfinder'];
 
-/** Until the stage is seen: ms on the page's clock, and the pad. */
-const seen = (page: Page, craft: string | null): Promise<{ at: number; pad: string }> =>
+interface Seen {
+  /** ms on the page's clock. */
+  at: number;
+  pad: string;
+  /** Parts of the craft in the picture, and all it has. Null: the full picture, which draws a craft whole or not at all. */
+  parts: [number, number] | null;
+}
+
+/** Until the stage is seen. */
+const seen = (page: Page, craft: string | null): Promise<Seen> =>
   page
     .waitForFunction(
       (id) => {
         const h = window.__menu!.hooks() as { cover: unknown; hero: { subject: string; arriving: boolean }; display: { vehicleId: string; padId: string } | null };
-        return h.cover === null && h.hero.subject === 'turntable' && !h.hero.arriving && h.display && (id === null || h.display.vehicleId === id) && { at: performance.now(), pad: h.display.padId };
+        if (h.cover !== null || h.hero.subject !== 'turntable' || h.hero.arriving || !h.display || (id !== null && h.display.vehicleId !== id)) return false;
+        const { stats } = (window as unknown as { __first: { vehicle: { stats: { parts: number } } } }).__first.vehicle;
+        const all = window.__test!.state()!.vessels.reduce((n, v) => n + v.parts.length, 0);
+        return { at: performance.now(), pad: h.display.padId, parts: document.documentElement.dataset['graphics'] === 'lite' ? [stats.parts, all] : null };
       },
       craft,
       { polling: 'raf', timeout: 60_000 },
     )
-    .then((r) => r.jsonValue() as Promise<{ at: number; pad: string }>);
+    .then((r) => r.jsonValue() as Promise<Seen>);
 
 async function open(page: Page): Promise<void> {
-  await page.goto(appUrl('/?mute=1'));
+  await page.goto(appUrl('/?mute=1&coredebug=1'));
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 120_000 });
+  // (The handle goes over to the full picture's features while that is still made unseen.)
+  await page.evaluate(() => Object.assign(window, { __first: window.__features }));
 }
 
 /** Each craft chosen as soon as the last is seen. */
 async function goRound(page: Page, touch: boolean): Promise<void> {
   let { pad } = await seen(page, null);
-  const took: { craft: string; pad: string; ms: number; picture: string }[] = [];
+  const took: { craft: string; pad: string; ms: number; picture: string; parts: Seen['parts'] }[] = [];
   for (const craft of CRAFT) {
     const row = page.locator(`[data-focus="vehicle-${craft}"]:visible`).first();
     await row.scrollIntoViewIfNeeded();
@@ -45,12 +58,15 @@ async function goRound(page: Page, touch: boolean): Promise<void> {
     await (touch ? row.tap() : row.click());
     const to = await seen(page, craft);
     const picture = await page.evaluate(() => document.documentElement.dataset['graphics'] ?? 'full');
-    if (to.pad !== pad) took.push({ craft, pad: to.pad, ms: Math.round(to.at - from), picture });
+    if (to.pad !== pad) took.push({ craft, pad: to.pad, ms: Math.round(to.at - from), picture, parts: to.parts });
     pad = to.pad;
   }
-  console.log(took.map((t) => `${t.craft} on ${t.pad}: ${t.ms} ms (${t.picture})`).join('; '));
+  console.log(took.map((t) => `${t.craft} on ${t.pad}: ${t.ms} ms (${t.picture}${t.parts ? `, ${t.parts.join(' of ')} parts` : ''})`).join('; '));
   expect(took.length, 'crafts on another pad than the one before').toBeGreaterThan(1);
-  for (const t of took) expect(t.ms, `${t.craft} on ${t.pad}, ${t.picture} picture`).toBeLessThan(LIMIT);
+  for (const t of took) {
+    expect(t.ms, `${t.craft} on ${t.pad}, ${t.picture} picture`).toBeLessThan(LIMIT);
+    if (t.parts) expect(t.parts[0], `parts of ${t.craft} in the first picture of it`).toBe(t.parts[1]);
+  }
 }
 
 async function toTheCraft(page: Page): Promise<void> {
