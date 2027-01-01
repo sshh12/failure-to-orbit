@@ -4,7 +4,7 @@ import * as linkEntry from '@/app/start/linkEntry';
 import { openMenu, type MenuEntry, type MenuOptions, type MenuProgram, type MenuStage } from '@/app/start/menuEntry';
 import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import { memoryStorage, pageCookie } from '@/client/identity';
-import type { ShipRecord } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type ShipRecord } from '@/core/contracts/net';
 import type { MenuFacts } from '@/shell/facts';
 import { menuFacts } from '../../../tools/server/menuFacts';
 import { TICKET_LIFE_S } from '../../../server/gate/identity';
@@ -25,7 +25,9 @@ const menus: MenuEntry[] = [];
 
 beforeEach(async () => {
   service = new AccountService();
-  world = await World.on({ scenario: 'qa-leo', defs: await library() }, (context) => new ShardRig(context, service.accounts));
+  const defs = await library();
+  // (With the places people come in at, as the running game has them.)
+  world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules![DEFAULT_UNIVERSE_RULES.id]! }, (context) => new ShardRig(context, service.accounts));
   await world.server.start();
   page = openPage();
   // (As the page gets it: a JSON document.)
@@ -47,6 +49,7 @@ async function open(over: Partial<MenuOptions> = {}): Promise<MenuEntry> {
     link: linkEntry,
     platform: (reload) => rigPlatform(world, service, null, memoryStorage(), reload),
     invitedBy: null,
+    opensAt: null,
     progress: () => ({ steps: [], pictureFinal: false }),
     trouble: TROUBLE,
     waiting: () => null,
@@ -261,7 +264,7 @@ async function toThePad(): Promise<void> {
 
 describe('the menu while the game is still loading', { timeout: 60_000 }, () => {
   /** A program that keeps what it is told, and a scene. */
-  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
+  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
   const scene = () => ({ snapshot: () => null, heroShown: () => ({ subject: 'earth', vehicleId: null, siteId: null, padId: null, arriving: null }) as const, project: () => null, projectGeo: () => null, publishScrim: vi.fn(), intent: vi.fn() }) satisfies MenuStage;
 
   it('holds the pad of a launch at once, and hands the scene the craft that stands on it', async () => {
@@ -329,8 +332,60 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     await until(world, () => menu.lobby.stores.ships.get().some((s) => s.vesselId === vesselId), 60);
     expect(menu.shell.takeUp(vesselId, 'Curlew')).toBe(true);
     await until(world, () => menu.lobby.stores.ships.get().some((s) => s.vesselId === vesselId && s.sessionState === 'flownHere'), 5, { each: () => page.frame(33) });
-    const { ship } = menu.enter(scene());
-    expect(ship).toMatchObject({ vesselId, seated: true });
-    expect(await ship!.seat).toMatchObject({ ok: true });
+    const { way } = menu.enter(scene());
+    expect(way).toMatchObject({ vesselId, there: true });
+    expect(await way!.answer).toMatchObject({ ok: true });
+  });
+
+  /** A place anyone may come in at, and a browser whose player has a callsign. */
+  const place = (): string => Object.keys(facts.library.places).find((id) => 'body' in world.defs.world!.places[id]!.frame)!;
+  async function returning(callsign: string): Promise<MenuOptions['platform']> {
+    const keys = memoryStorage();
+    const before = await open({ trouble: null, platform: (reload) => rigPlatform(world, service, null, keys, reload) });
+    await signIn(before, callsign);
+    before.dispose();
+    before.link!.dispose();
+    menus.splice(0);
+    return (reload) => rigPlatform(world, service, null, keys, reload);
+  }
+
+  it('a link to a place: one press from the title, and the player is there', async () => {
+    const platform = await returning('heron-1');
+    const menu = await open({ trouble: null, opensAt: place(), platform });
+    await until(world, () => menu.link!.identity.callsign() !== null && menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    // The ground there is on its way already; the player is not, until they ask for it.
+    const game = program();
+    menu.join(game);
+    expect(game.goingTo).toHaveBeenCalledWith(place());
+    for (let i = 0; i < 30; i++) menu.update(0.033);
+    expect(menu.waiting).toBeNull();
+
+    page.key('Enter');
+    await until(world, () => game.takeSeat.mock.calls.length > 0, 10, { each: () => menu.update(0.033) });
+    expect(game.takeSeat).toHaveBeenCalledWith(null, facts.library.places[place()]);
+    expect(page.text()).toContain(facts.library.places[place()]!);
+    expect(menu.enter(scene()).way).toMatchObject({ vesselId: null, place: place(), there: true });
+  });
+
+  it('a link to a place, on a first visit: the callsign, and then there', async () => {
+    const menu = await open({ trouble: null, opensAt: place() });
+    await until(world, () => menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    page.key('Enter');
+    await until(world, () => page.text().includes('Callsign'), 6, { each: () => page.frame(33) });
+    page.type('callsign', 'heron-2');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await reads('Fly as HERON-2');
+    page.press('callsign-confirm');
+    await until(world, () => menu.waiting === 'way', 10, { each: () => page.frame(33) });
+    await reads('On the way to', facts.library.places[place()]!);
+  });
+
+  it('a link to a place that there is not opens the menu as any other page', async () => {
+    const platform = await returning('heron-1');
+    const menu = await open({ trouble: null, opensAt: 'no-such-place', platform });
+    await until(world, () => menu.link!.identity.callsign() !== null && menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    page.key('Enter');
+    await reads('Pick a craft and a pad');
+    expect(menu.waiting).toBeNull();
   });
 });

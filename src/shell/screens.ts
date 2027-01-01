@@ -1384,8 +1384,8 @@ export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request
   const site = request ? deps.defs.sites[request.site] : undefined;
   const pad = site?.pads.find((p) => p.id === request?.pad);
   const status = el('p', 'sh-body', '');
-  const heading = ctx.state.entry === 'resume' ? (resumeName !== null ? playerText(resumeName, NAME_MAX) : 'Your ship') : site && pad ? `${site.name} · ${pad.name}` : 'Your pad';
-  const box = el('div', 'sh-transit', el('div', 'sh-label', ctx.state.entry === 'resume' ? 'Resuming' : 'To the pad'), el('div', 'sh-card-title', heading), status);
+  const heading = ctx.state.entry !== 'launch' ? (resumeName !== null ? playerText(resumeName, NAME_MAX) : 'Your ship') : site && pad ? `${site.name} · ${pad.name}` : 'Your pad';
+  const box = el('div', 'sh-transit', el('div', 'sh-label', { resume: 'Resuming', place: 'On the way to', launch: 'To the pad' }[ctx.state.entry]), el('div', 'sh-card-title', heading), status);
   box.dataset['scrim'] = '';
   const stage = el('div', '', box);
   // By night the dive's first seconds cross a dark sea: the site's wall map and the pad's marker lead the eye until
@@ -1416,7 +1416,7 @@ export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request
     markers,
     chrome: 'transit',
     bar: 'none',
-    prompts: () => [{ action: 'transit:skip', text: byHand() ? `Skip to the ${ctx.state.entry === 'resume' ? 'ship' : 'pad'}` : 'Skip' }, ...(ctx.state.entry === 'launch' ? [{ action: 'transit:autopilot' as const, text: 'Autopilot to orbit' }] : []), ...(ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? [{ action: 'transit:back', text: 'Back to the menu' }] : [])],
+    prompts: () => [{ action: 'transit:skip', text: byHand() ? `Skip to the ${{ resume: 'ship', place: 'place', launch: 'pad' }[ctx.state.entry]}` : 'Skip' }, ...(ctx.state.entry === 'launch' ? [{ action: 'transit:autopilot' as const, text: 'Autopilot to orbit' }] : []), ...(ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? [{ action: 'transit:back', text: 'Back to the menu' }] : [])],
     hero: () => ({ subject: 'flight' }),
     key: () => {
       const r = requestNow();

@@ -38,7 +38,7 @@ import type { Begin } from './start/begin';
 import type { MenuEntry } from './start/menuEntry';
 import type { TaskTurn } from './taskTurn';
 import type { FrameTimings } from './timing';
-import type { UniverseLink } from './universeLink';
+import type { InUniverse, UniverseLink } from './universeLink';
 import type { Watching } from './watching';
 
 export interface GameDeps {
@@ -106,11 +106,13 @@ export interface GameCore {
   readonly from: number;
   /** The height authority and the home bodies' holds, once they exist. */
   terrain: TerrainAuthority | null;
+  /** What the shared universe is flown, walked and looked at over: the same, with the ground of single places laid over it until the tiles are here. */
+  footing: TerrainAuthority | null;
   heights: HomeHeights | null;
   /** The menu's host on the menu path (the shell, its camera, the transit); null on the direct path. */
   menu: MenuHost | null;
-  /** A craft of the shared universe the pilot has the seat of: its session is shown as soon as it holds the seat. */
-  seat: { vesselId: string; name: string } | null;
+  /** The player is in the shared universe: in the seat of this craft, or wherever their person is (`vesselId` null). Its session is shown as soon as they are there. */
+  seat: InUniverse | null;
   /** The page leaves by its own doing: the browser's question before leaving is not asked. */
   leaving: boolean;
   /** Nothing flies: the direct path's flight menu, `?paused=1`. */
@@ -146,6 +148,7 @@ export interface GameCore {
 /** A game of which nothing is made yet. */
 export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'input' | 'places' | 'timings' | 'link' | 'homeBodies' | 'turn' | 'from' | 'notify' | 'flightNow' | 'fail' | 'bootStep'> => ({
   terrain: null,
+  footing: null,
   heights: null,
   menu: null,
   seat: null,
@@ -167,6 +170,7 @@ export const nothingYet = (settings: AppSettings): Omit<GameCore, 'deps' | 'inpu
 /** The game with its scene: the universe of this page, the sound, and what flies. */
 export interface GameScene extends GameCore {
   readonly terrain: TerrainAuthority;
+  readonly footing: TerrainAuthority;
   /** The device the picture is drawn on: another one after a loss. */
   gpu: GpuHandle;
   /** The page's own universe: the menu's scene, Practice, the direct path's flight. */

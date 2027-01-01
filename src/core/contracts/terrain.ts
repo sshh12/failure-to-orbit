@@ -346,6 +346,11 @@ export interface TerrainProvider {
    */
   regional?(bodyId: string): boolean;
   /**
+   * True where the ground at a direction is that of a place whose small file stands in for the tiles (src/terrain/region.ts):
+   * it is firm, and nobody waits there for the surface round it. Absent: nowhere.
+   */
+  standsIn?(bodyId: string, dir: Vec3): boolean;
+  /**
    * Let go of a slot: the tiles it pinned become evictable, and a lazily served body that no slot holds any
    * more is RELEASED (every tile of it and its collision memo dropped; its synchronous queries throw again
    * until it is loaded again, and then answer exactly what they answered before). Releasing a slot that

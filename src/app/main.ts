@@ -104,6 +104,7 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ me
     // (A page that asks for an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
     platform: askEndpoints ? (reload) => link.browserPlatform(ahead.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
     invitedBy: settings.join,
+    opensAt: settings.at,
     progress: () => ({ steps: progress.steps(), pictureFinal: !progress.active }),
     trouble,
     waiting: () => (away ? 'No connection. The game loads as soon as there is one.' : null),

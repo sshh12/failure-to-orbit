@@ -13,6 +13,8 @@ export interface MenuScene {
   scene(): GameScene | null;
   /** What is shown at a place is asked for now. */
   goingTo(place: Place): void;
+  /** The ground of a place people come in at is asked for now. */
+  standingAt(place: string): void;
   /** What a craft and its pad are drawn with is there. */
   drawable(): boolean;
   /** The flight begins. */
@@ -27,13 +29,14 @@ export function menuDeps(g: GameCore, entry: MenuEntry, o: MenuScene): MenuDeps 
   return {
     defs,
     entry,
+    goingTo: o.standingAt,
     takeSeat(vesselId, name) {
       g.seat = { vesselId, name };
       link?.fly(g.seat);
     },
     seated(vesselId) {
       const s = o.scene();
-      return g.up && s !== null && g.seat?.vesselId === vesselId && s.sim.active !== s.home;
+      return g.up && s !== null && g.seat !== null && g.seat.vesselId === vesselId && s.sim.active !== s.home;
     },
     leaveSeat() {
       g.seat = null;

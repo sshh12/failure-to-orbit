@@ -927,13 +927,33 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     return this.replica.terrainPending() ?? this.regions.pending('craft');
   }
 
+  /**
+   * The ground that the next step of the player's craft, or of the player on their feet, reads is in: they may move. What only a
+   * forecast reads may still be on its way.
+   */
+  mayMove(): boolean {
+    this.keepGround();
+    if (this.replica.terrainHeld() || this.regions.pending('craft') !== null) return false;
+    // (Whoever stands on a thing is carried by it.)
+    const frame = this.onFoot ? this.oneself.onFoot()?.frame : undefined;
+    const at = frame?.kind === 'body' ? this.oneself.over() : null;
+    return at === null || !this.defs.bodies[at.bodyId]!.terrain || this.policy.isFinalAt(at.bodyId, at.dir);
+  }
+
+  /** The place under the craft that is flown, near the ground, or under the player on their feet; null = none. */
+  whereabouts(): { bodyId: string; dir: Vec3 } | null {
+    if (this.onFoot) return this.oneself.over();
+    if (this.view.empty || !this.replica.island) return null;
+    const s = this.view.subject();
+    return s.present && v3.len(s.r) < this.frames.info(s.bodyId).radius + REGION_CEILING ? { bodyId: s.bodyId, dir: quat.rotateInv(this.frames.orientAt(s.bodyId, s.ut), v3.normalize(s.r)) } : null;
+  }
+
   /** The ground round the craft that is flown and round where it is predicted to come down. */
   private keepGround(): void {
     if (this.onFoot) return this.regions.keep('craft', this.oneself.over());
     if (this.view.empty || !this.replica.island) return;
+    this.regions.keep('craft', this.whereabouts());
     const s = this.view.subject();
-    const near = s.present && v3.len(s.r) < this.frames.info(s.bodyId).radius + REGION_CEILING;
-    this.regions.keep('craft', near ? { bodyId: s.bodyId, dir: quat.rotateInv(this.frames.orientAt(s.bodyId, s.ut), v3.normalize(s.r)) } : null);
     const impact = s.present ? this.plan.impactMarker() : null;
     this.regions.keep('impact', impact && { bodyId: impact.bodyId, dir: dirFromLatLon(impact.latitude, impact.longitude) });
   }
