@@ -6,6 +6,8 @@
  *   npm run stack -- --page=build --fresh -- <the same>          the page and its packs as players get them
  */
 import { devices, type Page } from '@playwright/test';
+import { fsDefSource } from '../../../src/core/defs/fsSource';
+import { loadDefs } from '../../../src/core/defs/loader';
 import { appUrl, expect, test, withGpuLock } from '../harness';
 import { hooks, waitState } from './menuDriver';
 
@@ -13,6 +15,8 @@ test.setTimeout(8 * 60_000);
 
 /** The most a pad may take, ms: twice what it should. */
 const LIMIT = 4000;
+/** Of a craft's parts at least this share is in the first picture of it: a phone leaves out what is under two pixels. */
+const PARTS = 0.85;
 /** One craft of each class of pad. */
 const CRAFT = ['solstice-kestrel', 'meridian-albatross', 'azimuth-pathfinder'];
 
@@ -20,8 +24,8 @@ interface Seen {
   /** ms on the page's clock. */
   at: number;
   pad: string;
-  /** Parts of the craft in the picture, and all it has. Null: the full picture, which draws a craft whole or not at all. */
-  parts: [number, number] | null;
+  /** Parts of the craft in the picture. Null: the full picture, which draws a craft whole or not at all. */
+  parts: number | null;
 }
 
 /** Until the stage is seen. */
@@ -31,9 +35,8 @@ const seen = (page: Page, craft: string | null): Promise<Seen> =>
       (id) => {
         const h = window.__menu!.hooks() as { cover: unknown; hero: { subject: string; arriving: boolean }; display: { vehicleId: string; padId: string } | null };
         if (h.cover !== null || h.hero.subject !== 'turntable' || h.hero.arriving || !h.display || (id !== null && h.display.vehicleId !== id)) return false;
-        const { stats } = (window as unknown as { __first: { vehicle: { stats: { parts: number } } } }).__first.vehicle;
-        const all = window.__test!.state()!.vessels.reduce((n, v) => n + v.parts.length, 0);
-        return { at: performance.now(), pad: h.display.padId, parts: document.documentElement.dataset['graphics'] === 'lite' ? [stats.parts, all] : null };
+        const { stats } = (window as unknown as { __first: { vessels: { stats: { parts: number } } } }).__first.vessels;
+        return { at: performance.now(), pad: h.display.padId, parts: document.documentElement.dataset['graphics'] === 'lite' ? stats.parts : null };
       },
       craft,
       { polling: 'raf', timeout: 60_000 },
@@ -61,11 +64,12 @@ async function goRound(page: Page, touch: boolean): Promise<void> {
     if (to.pad !== pad) took.push({ craft, pad: to.pad, ms: Math.round(to.at - from), picture, parts: to.parts });
     pad = to.pad;
   }
-  console.log(took.map((t) => `${t.craft} on ${t.pad}: ${t.ms} ms (${t.picture}${t.parts ? `, ${t.parts.join(' of ')} parts` : ''})`).join('; '));
+  console.log(took.map((t) => `${t.craft} on ${t.pad}: ${t.ms} ms (${t.picture}${t.parts === null ? '' : `, ${t.parts} parts`})`).join('; '));
   expect(took.length, 'crafts on another pad than the one before').toBeGreaterThan(1);
+  const { vehicles } = await loadDefs(fsDefSource('data/defs'));
   for (const t of took) {
     expect(t.ms, `${t.craft} on ${t.pad}, ${t.picture} picture`).toBeLessThan(LIMIT);
-    if (t.parts) expect(t.parts[0], `parts of ${t.craft} in the first picture of it`).toBe(t.parts[1]);
+    if (t.parts !== null) expect(t.parts, `parts of ${t.craft} in the first picture of it`).toBeGreaterThan(vehicles[t.craft]!.parts.length * PARTS);
   }
 }
 
