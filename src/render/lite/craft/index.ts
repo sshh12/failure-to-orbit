@@ -57,11 +57,11 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
     return def;
   };
   const drawer = (label: string, most: PlaceLimits, taken: () => number): ThingDrawer =>
-    new ThingDrawer(label, meshes, looks, generated, () => ({ ...most, triangles: Math.min(most.triangles, Math.max(meshes.room - taken(), 0)) }), material);
+    new ThingDrawer(label, meshes, looks, generated, () => ({ ...most, triangles: Math.min(most.triangles, Math.max(meshes.room - taken(), 0)) }), material, renderer.rooms);
   const cabin = createLiteCabinFeature(renderer, defs, options.painter, options.cabins);
   // Craft first: a pad's towers make do with what they leave.
   const craft = drawer('vehicle', CRAFT, () => cabin.triangles);
-  const vessels = createLiteVessels(defs, looks, generated, craft);
+  const vessels = createLiteVessels(defs, looks, generated, craft, renderer);
   const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + craft.load), meshes, tones, report);
   const effects = createLiteEffectsFeature(renderer, options);
   return { vessels, site, effects, cabin, list: [vessels, site, effects, cabin] };

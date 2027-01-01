@@ -252,6 +252,62 @@ export class Nearest {
     }
     return Math.sqrt(best);
   }
+
+  /** Whether any triangle, from whichever side, is between two points. */
+  meets(from: Readonly<Vec3Tuple>, to: Readonly<Vec3Tuple>): boolean {
+    if (this.order.length === 0) return false;
+    const { stack, box, node, order, corners, p } = this;
+    const [ox, oy, oz] = from;
+    const [dx, dy, dz] = [to[0] - ox, to[1] - oy, to[2] - oz];
+    const crosses = (k: number): boolean => {
+      let [near, far] = [0, 1];
+      for (let a = 0; a < 3; a++) {
+        const o = from[a]!;
+        const d = to[a]! - o;
+        const [lo, hi] = [box[k * 6 + a]! - 1e-9, box[k * 6 + a + 3]! + 1e-9];
+        if (Math.abs(d) < 1e-12) {
+          if (o < lo || o > hi) return false;
+          continue;
+        }
+        const [s, t] = [(lo - o) / d, (hi - o) / d];
+        near = Math.max(near, Math.min(s, t));
+        far = Math.min(far, Math.max(s, t));
+      }
+      return near <= far;
+    };
+    let top = 0;
+    stack[top++] = 0;
+    while (top > 0) {
+      const k = stack[--top]!;
+      if (!crosses(k)) continue;
+      const first = node[k * 2]!;
+      const count = node[k * 2 + 1]!;
+      if (count === 0) {
+        stack[top++] = k + 1;
+        stack[top++] = -first;
+        continue;
+      }
+      for (let i = first; i < first + count; i++) {
+        const t = order[i]! * 3;
+        const [a, b, c] = [corners[t]!, corners[t + 1]!, corners[t + 2]!];
+        const [ax, ay, az] = [p[a]!, p[a + 1]!, p[a + 2]!];
+        const [ex, ey, ez] = [p[b]! - ax, p[b + 1]! - ay, p[b + 2]! - az];
+        const [fx, fy, fz] = [p[c]! - ax, p[c + 1]! - ay, p[c + 2]! - az];
+        const [hx, hy, hz] = [dy * fz - dz * fy, dz * fx - dx * fz, dx * fy - dy * fx];
+        const det = ex * hx + ey * hy + ez * hz;
+        if (Math.abs(det) < 1e-14) continue;
+        const [sx, sy, sz] = [ox - ax, oy - ay, oz - az];
+        const u = (sx * hx + sy * hy + sz * hz) / det;
+        if (u < 0 || u > 1) continue;
+        const [qx, qy, qz] = [sy * ez - sz * ey, sz * ex - sx * ez, sx * ey - sy * ex];
+        const v = (dx * qx + dy * qy + dz * qz) / det;
+        if (v < 0 || u + v > 1) continue;
+        const at = (fx * qx + fy * qy + fz * qz) / det;
+        if (at >= 0 && at <= 1) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /** Points all over a shape: corners and, by area, points of its faces. The same ones every time. */

@@ -602,15 +602,12 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
 const soundings = new WeakMap<IslandImpl, StepSupport>();
 const sounded: SupportHit = { frame: { kind: 'body', body: '' }, gap: 0, at: v3.zero(), n: v3.zero(), v: v3.zero(), surface: 0, wet: false, carrier: -1 };
 
-/**
- * How far a craft is over the decks beneath it, m; Infinity: there is none. As over the ground: its ball while it is high, the lowest
- * of its points when it is near. A deck is what itself is borne by the ground or the sea, so nobody in orbit is over one.
- */
-function heightOverDecks(island: IslandImpl, rec: Rec): number {
+/** The decks beneath a craft. A deck is what itself is borne by the ground or the sea, so nobody in orbit is over one. */
+function decksBeneath(island: IslandImpl, rec: Rec): Stand[] {
   const v = rec.vessel;
-  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.active.length < 2) return Infinity;
+  if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.active.length < 2) return [];
   // (Who swims is at no height already, and a ship has all her cargo about her.)
-  if (v.contact.waterSubmersion > 0) return Infinity;
+  if (v.contact.waterSubmersion > 0) return [];
   const radius = radiusOf(v);
   const up = v3.normalize(v.r);
   const under: Stand[] = [];
@@ -625,7 +622,16 @@ function heightOverDecks(island: IslandImpl, rec: Rec): number {
     if (!carries(o) || exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b) || tiedTo(island, o, rec)) continue;
     under.push(standOf(island, other));
   }
-  if (under.length === 0) return Infinity;
+  return under;
+}
+
+/**
+ * How far a craft is over the decks beneath it, m; Infinity: over none. As over the ground: its ball while it is high, the lowest of
+ * its points when it is near. Only for its own step: between two steps its feet are not yet where they are.
+ */
+function heightOver(island: IslandImpl, v: Vessel, under: readonly Stand[]): number {
+  const radius = radiusOf(v);
+  const up = v3.normalize(v.r);
   let support = soundings.get(island);
   if (support === undefined) soundings.set(island, (support = new StepSupport({ at: () => null }, island.deps.rules.support.heavyRatio)));
   support.begin(island.ut, null, under);
@@ -633,10 +639,12 @@ function heightOverDecks(island: IslandImpl, rec: Rec): number {
   if (support.cast(q, sounded) && sounded.gap - radius > CLOSE) return sounded.gap - radius;
   const st = structureOf(v);
   let least = Infinity;
-  for (const p of [...st.probes, ...st.feet]) {
-    q.from = v3.add(v.r, quat.rotate(v.q, p));
+  const sound = (p: Probe, crushed: number): void => {
+    q.from = v3.add(v.r, quat.rotate(v.q, crushed > 0 ? v3.addScaled(p, p.legs!.strut[p.leg]!, crushed) : p));
     if (support.cast(q, sounded)) least = Math.min(least, sounded.gap - p.radius);
-  }
+  };
+  for (const p of st.probes) sound(p, 0);
+  moduleFeet(st, sound);
   return least;
 }
 
@@ -670,7 +678,7 @@ function jointGap(v: Vessel, turn: ReturnType<typeof mat3.fromQuat>, stand: Stan
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
-  const n = overDecks(meet(island, rec, env, as), rec.vessel, env.origin === undefined ? heightOverDecks(island, rec) : Infinity);
+  const n = overDecks(meet(island, rec, env, as), island, rec.vessel, env.origin === undefined ? decksBeneath(island, rec) : []);
   if (env.origin !== undefined || rec.vessel.hold !== null) return n;
   const near = decksNear(island, rec, as !== '');
   const v = rec.vessel;
@@ -724,11 +732,12 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
   };
 }
 
-/** The same, with the nearest deck beneath counted for what was built there. */
-function overDecks(n: Near | null, v: Vessel, height: number): Near | null {
-  if (height === Infinity) return n;
-  if (n === null) return { walls: [], shells: [], options: { clearance: height }, run: null, id: v.id, parts: v.parts };
-  return { ...n, options: { ...n.options, clearance: Math.min(height, n.options.clearance ?? Infinity) } };
+/** The same, with the decks beneath counted for its height. */
+function overDecks(n: Near | null, island: IslandImpl, v: Vessel, under: readonly Stand[]): Near | null {
+  if (under.length === 0) return n;
+  const above = (): number => heightOver(island, v, under);
+  if (n === null) return { walls: [], shells: [], options: { above }, run: null, id: v.id, parts: v.parts };
+  return { ...n, options: { ...n.options, above } };
 }
 
 function metOn(island: IslandImpl, on: Rec, rec: Rec): void {

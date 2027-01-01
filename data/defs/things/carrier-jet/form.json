@@ -51,7 +51,7 @@
     { "id": "canopy", "zoneA": "", "zoneB": "cockpit", "at": [-0.55, 4.9, 0.66], "up": [0, 0, 1], "width": 1.5, "height": 0.8, "joint": "canopy" }
   ],
   "zones": [
-    { "id": "cockpit", "pieces": [{ "at": [0, 4.85, 0.68], "size": [0.94, 2.4, 1.45] }], "up": [0, 0, 1], "volume": 2.2, "sealed": false, "sound": "cockpit-small", "light": "cabin-white" }
+    { "id": "cockpit", "pieces": [{ "at": [0, 4.85, 0.68], "size": [0.94, 2.4, 1.45] }], "up": [0, 0, 1], "volume": 2.2, "sealed": false, "sound": "cockpit-small", "light": "cabin-white", "canopy": true }
   ],
   "solids": [
     { "kind": "hull", "points": [[-0.02, 8.83, -0.16], [-0.07, 8.83, -0.11], [-0.07, 8.83, -0.07], [-0.02, 8.83, -0.02], [0.02, 8.83, -0.16], [0.07, 8.83, -0.11], [0.07, 8.83, -0.07], [0.02, 8.83, -0.02], [-0.18, 7.7, -0.5], [-0.38, 7.7, -0.3], [-0.38, 7.7, 0.08], [-0.18, 7.7, 0.28], [0.18, 7.7, -0.5], [0.38, 7.7, -0.3], [0.38, 7.7, 0.08], [0.18, 7.7, 0.28]], "surface": "panel", "zone": "nose" },
