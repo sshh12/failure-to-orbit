@@ -1,5 +1,5 @@
 {
- "what": "Island blobs of codec version 17 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
+ "what": "Island blobs of codec version 22 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
  "scenes": {
   "inputs": {
    "bytes": 16073,

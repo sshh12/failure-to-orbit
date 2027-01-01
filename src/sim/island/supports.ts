@@ -18,7 +18,7 @@ import { eachTouch } from '../vessel/collide/vessels';
 import { standsAt } from '../support/hold';
 
 /** A sleeper this near a held member is carried by it, m, unless it only stands under it. */
-const SUPPORT_GAP = 0.03;
+export const SUPPORT_GAP = 0.03;
 /** Two members of which neither carries the other: the vertical share of what is between them is less than this. */
 export const SUPPORT_LEAN = 0.1;
 

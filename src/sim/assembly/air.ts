@@ -8,8 +8,9 @@
  * the same ends. Something happens only when a door ends its way, a wall is holed, power comes or goes, or a line reaches its end.
  */
 import type { Linear } from '@/core/contracts/assembly';
+import { PRESSURE_STEP } from '@/core/form/air';
 import { lineAt, type LineClock } from './linear';
-import { PRESSURE_STEP, type AirWays } from './reach';
+import type { AirWays } from './reach';
 
 /** Discharge coefficient, and m/s: with it p V = m C^2. */
 const DISCHARGE = 0.685;

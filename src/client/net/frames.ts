@@ -1,12 +1,11 @@
 /** WHERE EACH FRAME IS DRAWN: what poses are stated in, put where the viewer sees it. The numbers of the frames are the link's (../link/frames.ts). */
 import type { FrameRef, FrameSource, FrameState, Motion } from '@/core/contracts/frames';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import { jointPose } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import type { BodyFrames } from '@/sim/island';
-import { channelsOf } from '@/sim/modules';
+import { hasJoint, partMotion } from '@/sim/island/joints';
 import type { PartRuntime, Vessel } from '@/sim/vessel';
 import { carried, placed } from './tracks';
 
@@ -22,17 +21,15 @@ export type PartDrawn = (ref: PartRef) => Drawn | null;
 
 export const partOf = (vessel: Vessel, ref: PartRef): PartRuntime | undefined => vessel.parts.find((p) => p.instanceId === ref.part && vessel.crafts[p.craft]!.craftId === ref.craft);
 
-/** The frame of a part of a vessel that moves as `m` says, or of a piece of the part that moves by itself; null: the vessel has no such part. */
-export function partFrame(vessel: Vessel, ref: PartRef, m: Motion): FrameState | null {
+/** Ticks over which the speed of a piece that moves by itself is taken. */
+const AHEAD = 1 / 4;
+
+/** The frame at a tick of a part of a vessel that moves as `m` says, or of a piece of the part that moves by itself; null: the vessel has no such part. */
+export function partFrame(vessel: Vessel, ref: PartRef, m: Motion, tick: number): FrameState | null {
   const part = partOf(vessel, ref);
   if (part === undefined) return null;
-  let own = { p: part.pos, q: part.rot };
-  const form = part.def.form;
-  if (ref.joint !== undefined && form?.joints.some((j) => j.id === ref.joint)) {
-    const inner = jointPose(form, ref.joint, channelsOf(part), { p: v3.zero(), q: quat.identity() });
-    own = { p: v3.add(own.p, quat.rotate(own.q, inner.p)), q: quat.mul(own.q, inner.q) };
-  }
-  const at = placed({ o: m.p, r: m.q, v: m.v, w: m.w }, { ...own, v: v3.zero(), w: v3.zero() });
+  const own = partMotion(part, hasJoint(part, ref.joint) ? ref.joint : undefined, tick, AHEAD);
+  const at = placed({ o: m.p, r: m.q, v: m.v, w: m.w }, { v: v3.zero(), w: v3.zero(), ...own });
   return { o: at.p, r: at.q, v: at.v, w: at.w };
 }
 

@@ -2,6 +2,7 @@
  * THE STATIONS OF A MEMBER AHEAD OF ITS ISLAND: what the inputs that wait will leave them at, tried on a copy. So everybody else is told
  * of an input when it is given, and not when it is applied. Nothing of the island changes.
  */
+import { v3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND } from '../clock';
 import { type ActionContext, actionOf } from '../control/actions';
 import { handOverAll, profileAt, sample, showSwitches, stationOn } from '../control/stations';
@@ -89,6 +90,12 @@ export class StationsAhead {
         }
         return builtPart(island, key);
       },
+      // (A catapult leaves the levers as they are: nothing of it has to be told ahead.)
+      devices: () => [],
+      shield: () => undefined,
+      someoneNear: () => false,
+      gravity: () => 0,
+      air: () => v3.zero(),
       stage: never,
       abort: never,
       undock: never,

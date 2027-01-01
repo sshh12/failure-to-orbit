@@ -304,6 +304,8 @@ interface MassCache {
   /** The amounts of every part's resources, in part order, and what `computeMassProps` made of them. */
   amounts: Float64Array;
   clamped: boolean;
+  /** `Structure.moved` it was taken at. */
+  moved: number;
   /** The sums of the parts themselves: a burn changes only what is in the tanks. */
   dry: Float64Array;
   made: MassProps;
@@ -321,16 +323,16 @@ const sameMassProps = (a: MassProps, b: MassProps): boolean => {
  * same numbers to the bit. `st` is the vessel's structure cache, which every other change of its mass (its parts and where
  * they are) replaces.
  */
-export function keepMassProps(vessel: Vessel, st: object): void {
+export function keepMassProps(vessel: Vessel, st: { readonly moved: number }): void {
   const parts = vessel.parts;
   const clamped = vessel.hold?.kind === 'clamps';
   let c = massCache.get(st);
-  const dryKept = c !== undefined && c.clamped === clamped;
+  const dryKept = c !== undefined && c.clamped === clamped && c.moved === st.moved;
   let same = c !== undefined && dryKept && sameMassProps(c.made, vessel.mp);
   if (c === undefined) {
     let n = 0;
     for (let i = 0; i < parts.length; i++) n += parts[i]!.resources.length;
-    c = { amounts: new Float64Array(n), clamped, dry: new Float64Array(10), made: { mass: NaN, com: { x: 0, y: 0, z: 0 }, i: [0, 0, 0, 0, 0, 0], inv: [0, 0, 0, 0, 0, 0] } };
+    c = { amounts: new Float64Array(n), clamped, moved: st.moved, dry: new Float64Array(10), made: { mass: NaN, com: { x: 0, y: 0, z: 0 }, i: [0, 0, 0, 0, 0, 0], inv: [0, 0, 0, 0, 0, 0] } };
     massCache.set(st, c);
   }
   const a = c.amounts;
@@ -363,6 +365,7 @@ export function keepMassProps(vessel: Vessel, st: object): void {
   settle(vessel);
   const mp = vessel.mp;
   c.clamped = clamped;
+  c.moved = st.moved;
   c.made.mass = mp.mass;
   c.made.com.x = mp.com.x;
   c.made.com.y = mp.com.y;
