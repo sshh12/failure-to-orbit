@@ -12,7 +12,7 @@ import { applyPose, landedPose } from '@/sim/island/scenarioStart';
 import { assembleVessel, computeMassProps, seededCraftIds, type Vessel, vesselClearance } from '@/sim/vessel';
 import { FERRY } from '../docking/scenes';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { box, DECK_TOP, floatingHull, heldHull, hullOf, seenFrom, setDown, stackOn, truck, yardSetup } from '../docking/stacks';
+import { box, DECK_TOP, floatingHull, heldHull, hullOf, overDeck, seenFrom, setDown, stackOn, truck, yardSetup } from '../docking/stacks';
 import { islandAt, loadLibrary, replicaAgrees, setup, stepBoth, TICK0, type Setup } from './helpers';
 import { lander, siteOn } from './town';
 
@@ -31,20 +31,6 @@ const run = (island: Island, seconds: number, each?: (report: ReturnType<Island[
   }
 };
 const holdOf = (island: Island, id: string) => island.member(id)!.vessel.hold;
-/** A lander over the hull's deck, its legs `gap` from it, coming down on it at `speed`. */
-function overDeck(d: Setup, island: Island, gap: number, speed = 0): Vessel {
-  const hull = island.member(HULL)!.vessel;
-  const v = lander(d, siteOn(s, 'moon'), 0, 0, 0, v3.zero());
-  v.q = quat.normalize(quat.mul(hull.q, quat.fromTo({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 })));
-  const put = (z: number): void => {
-    v.r = v3.add(hull.r, quat.rotate(hull.q, { x: 4, y: 0, z }));
-  };
-  put(DECK_TOP + 20);
-  put(DECK_TOP + 20 - vesselClearance(hull, v) + gap);
-  v.v = v3.add(v3.add(hull.v, v3.cross(quat.rotate(hull.q, hull.w), v3.sub(v.r, hull.r))), quat.rotate(hull.q, { x: 0, y: 0, z: -speed }));
-  v.w = quat.rotateInv(v.q, quat.rotate(hull.q, hull.w));
-  return v;
-}
 const legsOf = (v: Vessel): unknown => v.parts.flatMap((p) => p.modules).find((m) => m.type === 'legs')?.contact;
 /** The hull is pushed over about its long axis for four seconds and let go: it rolls to some thirty degrees and back. */
 function tip(island: Island): void {
