@@ -2,12 +2,40 @@
   "id": "pickup",
   "name": "Dunlin Long",
   "kind": "ground",
-  "parts": [{ "id": "chassis", "def": "pickup", "parent": null, "stageGroup": "car" }],
-  "stageGroups": [{ "id": "car", "label": "Car" }],
+  "parts": [
+    {
+      "id": "chassis",
+      "def": "pickup",
+      "parent": null,
+      "stageGroup": "car"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "car",
+      "label": "Car"
+    }
+  ],
   "stages": [],
   "abort": [],
   "actionGroups": {},
   "crew": [],
-  "cameras": { "chase": { "defaultDistance": 8, "minDistance": 3, "maxDistance": 200 } },
-  "cockpit": null
+  "cameras": {
+    "chase": {
+      "defaultDistance": 8,
+      "minDistance": 3,
+      "maxDistance": 200
+    }
+  },
+  "cockpit": null,
+  "handling": {
+    "wheelbase": 3.49,
+    "clearance": 0.511,
+    "topSpeed": 43.5,
+    "stoppingDistance": 108,
+    "range": 307000,
+    "turnDiameter": 11.9,
+    "grade": 0.454,
+    "roughSpeed": 40
+  }
 }

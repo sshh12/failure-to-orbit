@@ -16,6 +16,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { hasNoSurface } from '../bodies/shape';
 import { newPiece, transformPiece, type Piece } from '../vessel/collide/convex';
 import { castGroup, newFloorHit, PATCH_SKIN } from './cast';
+import { findDevices, type PlacedDevice } from './devices';
 import { boxTree, matrixOf, pieceBox, surfaceIndex, treeOverlap } from './set';
 import type { BoxTree, GroundHit, NearPiece, SupportGroup, SupportSet, SupportWorld } from './types';
 import type { Sea } from './water';
@@ -61,16 +62,6 @@ export interface Placed {
   q: Quat;
   /** It moves against the rest of the thing: where it is in island axes. `p` and `q` do not count then. Null = gone. */
   at?: (sub: number) => FrameState | null;
-}
-
-/** A device of a thing (a wire, a catapult, a fender), its line in the axes of the thing. */
-export interface PlacedDevice {
-  type: string;
-  key: DeviceHit['key'];
-  module: number;
-  a: Vec3;
-  b: Vec3;
-  taken: boolean;
 }
 
 /**
@@ -188,6 +179,7 @@ const rayDir = { x: 0, y: 0, z: 0 };
 const dirAt = { x: 0, y: 0, z: 0 };
 const local = { x: 0, y: 0, z: 0 };
 const localDir = { x: 0, y: 0, z: 0 };
+const was = { x: 0, y: 0, z: 0 };
 const seaAt = newSeaSample();
 
 /** rotate(conj(q), v) into `out`, nothing allocated. */
@@ -207,6 +199,16 @@ function turn(q: Quat, x: number, y: number, z: number, out: Vec3): void {
   out.x = x + q.w * tx + (q.y * tz - q.z * ty);
   out.y = y + q.w * ty + (q.z * tx - q.x * tz);
   out.z = z + q.w * tz + (q.x * ty - q.y * tx);
+}
+
+/** The velocity of the point met on what turns evenly, as it was over the sub-step just past: half of one behind this instant's. */
+function lagging(f: FrameState, out: SupportHit): void {
+  const w = f.w;
+  unturn(f.r, out.v.x - f.v.x, out.v.y - f.v.y, out.v.z - f.v.z, local);
+  turn(f.r, w.y * local.z - w.z * local.y, w.z * local.x - w.x * local.z, w.x * local.y - w.y * local.x, local);
+  out.v.x -= (SUB / 2) * local.x;
+  out.v.y -= (SUB / 2) * local.y;
+  out.v.z -= (SUB / 2) * local.z;
 }
 
 const sameRef = (a: FrameRef, b: FrameRef): boolean =>
@@ -268,7 +270,7 @@ export class StepSupport implements SupportWorld {
     let best = Infinity;
     /** -2 nothing, -1 the ground, -3 water, else the stand. */
     let from = -2;
-    const g = this.ground_;
+    const g = q.built ? null : this.ground_;
     const body = g === null ? null : this.bodyAt(q.sub);
     if (g !== null && body !== null) {
       best = this.castGround(g, body, q);
@@ -329,6 +331,7 @@ export class StepSupport implements SupportWorld {
         out.carrier = stand.carrier;
         out.wet = false;
         this.place(q, best, f, out);
+        if (q.probe === 'wheel') this.past(placed.at ?? stand.at, q.sub, f, out);
         return true;
       }
     }
@@ -336,6 +339,7 @@ export class StepSupport implements SupportWorld {
     out.frame = g.frame;
     out.carrier = -1;
     this.place(q, best, body, out);
+    if (q.probe === 'wheel') lagging(body, out);
     // The point of the body that was met.
     const x = ray.x + best * rayDir.x;
     const y = ray.y + best * rayDir.y;
@@ -375,6 +379,26 @@ export class StepSupport implements SupportWorld {
     out.v.x += f.v.x;
     out.v.y += f.v.y;
     out.v.z += f.v.z;
+  }
+
+  /**
+   * How the point that was met went in the sub-step just past (`SupportHit.v`), from where the thing was. At the start of the tick, of
+   * which nobody keeps what went before, it is as much slower than in the first sub-step as that is than the second.
+   */
+  private past(at: (sub: number) => FrameState | null, sub: number, now: FrameState, out: SupportHit): void {
+    unturn(now.r, out.at.x - now.o.x, out.at.y - now.o.y, out.at.z - now.o.z, local);
+    const { x, y, z } = local;
+    const a = sub > 0 ? at(sub - 1) : at(1);
+    const b = sub > 0 ? now : at(2);
+    if (a === null || b === null) return;
+    turn(a.r, x, y, z, was);
+    turn(b.r, x, y, z, local);
+    // From the later pose less the earlier one: b - a, and at the start 3 a - 2 now - b.
+    const [i, j, k] = sub > 0 ? [1, -1, 0] : [-1, 3, -2];
+    const p = out.at;
+    out.v.x = (i * (local.x + b.o.x) + j * (was.x + a.o.x) + k * p.x) / SUB;
+    out.v.y = (i * (local.y + b.o.y) + j * (was.y + a.o.y) + k * p.y) / SUB;
+    out.v.z = (i * (local.z + b.o.z) + j * (was.z + a.o.z) + k * p.z) / SUB;
   }
 
   private castStand(r: Ready, q: SupportQuery, most: number, smooth: boolean, hit: ReturnType<typeof newFloorHit>): void {
@@ -621,25 +645,7 @@ export class StepSupport implements SupportWorld {
     for (const { stand } of this.stands) {
       if (!stand.devices?.some((d) => d.type === type)) continue;
       const f = stand.at(sub);
-      if (f === null) continue;
-      const p = quat.rotateInv(f.r, v3.sub(at, f.o));
-      for (const d of stand.devices) {
-        if (d.type !== type) continue;
-        const way = v3.sub(d.b, d.a);
-        const long = v3.lenSq(way);
-        const s = long > 0 ? Math.min(1, Math.max(0, v3.dot(v3.sub(p, d.a), way) / long)) : 0;
-        if (v3.dist(p, v3.addScaled(d.a, way, s)) > reach) continue;
-        const mid = v3.lerp(d.a, d.b, 0.5);
-        out[n++] = {
-          carrier: stand.carrier,
-          key: d.key,
-          module: d.module,
-          a: v3.add(f.o, quat.rotate(f.r, d.a)),
-          b: v3.add(f.o, quat.rotate(f.r, d.b)),
-          v: v3.add(f.v, quat.rotate(f.r, v3.cross(f.w, mid))),
-          taken: d.taken,
-        };
-      }
+      if (f !== null) n = findDevices(stand.devices, f, stand.carrier, type, at, reach, out, n);
     }
     return n;
   }

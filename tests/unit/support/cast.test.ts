@@ -1,6 +1,7 @@
 /** A wheel, a leg and the collision solver find the same floor: a line meets what the solids are, wherever the ship under it is. */
 import { describe, expect, it } from 'vitest';
 import type { FrameSource } from '@/core/contracts/frames';
+import type { SupportQuery } from '@/core/contracts/support';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { carried } from '@/sim/frames/ref';
@@ -90,9 +91,9 @@ describe('a line against the solids of a ship under way', () => {
     const world = new StepSupport(frames, 1000);
     world.begin(0, null, [yard]);
     const hit = newHit();
-    const ask = (x: number, y: number, sub: number): void => {
+    const ask = (x: number, y: number, sub: number, probe: SupportQuery['probe'] = 'skid'): void => {
       const f = ship(sub);
-      expect(world.cast(query({ from: v3.add(f.o, quat.rotate(f.r, v3.new(x, y, 4))), dir: quat.rotate(f.r, v3.new(0, 0, -1)), sub }), hit)).toBe(true);
+      expect(world.cast(query({ probe, from: v3.add(f.o, quat.rotate(f.r, v3.new(x, y, 4))), dir: quat.rotate(f.r, v3.new(0, 0, -1)), sub }), hit)).toBe(true);
     };
     ask(6, 9, 3);
     expect(hit).toMatchObject({ frame: part('ship'), surface: 1, carrier: 0, wet: false });
@@ -102,6 +103,11 @@ describe('a line against the solids of a ship under way', () => {
     expect(v3.dist(hit.at, plate(3 / 480))).toBeLessThan(1e-6);
     expect(v3.dist(hit.v, v3.scale(v3.sub(plate(3 / 480 + 1e-3), plate(3 / 480 - 1e-3)), 500))).toBeLessThan(1e-4);
     expect(v3.dist(hit.n, quat.rotate(ship(3).r, v3.unitZ()))).toBeLessThan(1e-9);
+    // A wheel is told how it came there in the sub-step just past, whatever became of its speed since.
+    ask(6, 9, 3, 'wheel');
+    expect(v3.dist(hit.v, v3.scale(v3.sub(plate(3 / 480), plate(2 / 480)), 480))).toBeLessThan(1e-9);
+    ask(6, 9, 0, 'wheel');
+    expect(v3.dist(hit.v, v3.scale(v3.sub(plate(0), plate(-1 / 480)), 480))).toBeLessThan(1e-4);
     ask(1, 13, 0);
     expect(hit).toMatchObject({ frame: part('ship', 'lift'), surface: 2 });
     expect(hit.gap).toBeCloseTo(4 - LIFT, 6);

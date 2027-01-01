@@ -1,15 +1,17 @@
 /** By speed: a lander set down on the ground by a thumb, and a ferry brought to a port with nothing but the stick. */
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { DefLibrary } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
-import { decodeIsland, type Island } from '@/sim/island';
+import { type AppliedOp, decodeIsland, type Island } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { said, type Say } from '../../support/said';
 import { tellStations } from '../../support/stations';
 import { dockScene, middle } from '../docking/dockScenes';
+import { floatingHull, heldHull, overDeck, yardSetup } from '../docking/stacks';
 import { random } from '../settlement/kit';
-import { controls, loadLibrary, islandAt, PILOT, setup, type Setup } from '../sim-island/helpers';
+import { controls, loadLibrary, islandAt, PILOT, replicaAgrees, setup, type Setup, stepBoth } from '../sim-island/helpers';
 import { lander, seen, siteOn, type Site } from '../sim-island/town';
 
 let s: Setup;
@@ -171,6 +173,41 @@ describe('a lander by thumb', () => {
     const there = page.member(ship.id)!.vessel;
     expect(v3.dist(there.r, ship.r)).toBeLessThan(0.01);
     expect(v3.angle(quat.rotate(there.q, v3.unitY()), quat.rotate(ship.q, v3.unitY()))).toBeLessThan(0.001);
+  });
+});
+
+describe('a lander by thumb over a ship', () => {
+  // (Enough of an engine to hover on Earth, where the sea is.)
+  const strong = (defs: DefLibrary): DefLibrary => {
+    const out = structuredClone(defs);
+    for (const part of Object.values(out.parts)) for (const m of part.modules) if (m.type === 'engine' && m.throttleable) m.thrustVac *= 9;
+    return out;
+  };
+  it.each([
+    ['held on the ground', 'moon', (d: Setup) => heldHull(d, 'moon')],
+    ['afloat in the swell', 'earth', (d: Setup) => floatingHull(d, 20)],
+  ] as const)('comes down softly on a deck %s, stops its engine there and sleeps, on its page as on the server', (_what, body, ship) => {
+    const d = yardSetup(body === 'earth' ? strong(s.defs) : s.defs);
+    const island = ship(d);
+    const v = overDeck(d, island, 12, 3);
+    island.add(v, { pilot: PILOT, attended: true });
+    stick(island, v.id, { throttle: 0 });
+    expect(level(island, VELOCITY)).toMatchObject({ outcome: { ok: true } });
+    island.recordOps = true;
+    const page = decodeIsland(d.deps, island.encode(), { mode: 'predict' });
+    tellStations(d.defs, island, page, v.id);
+    const pending: AppliedOp[] = [];
+    let met = NaN;
+    let shut = NaN;
+    for (let k = 0; k < 40 * 120; k++) {
+      for (const e of stepBoth(island, page, pending).server.events) if (e.type === 'touchdown') met = e.speed;
+      if (k % 4 === 3) expect(replicaAgrees(island, page), `+${k}`).toBeNull();
+      if (Number.isNaN(shut) && v.contact.anyContact && v.throttle === 0) shut = k / 120;
+    }
+    // (By the deck's height: by that of the ground or the sea below it, it would go on at 3 m/s. The swell lifts the deck toward it.)
+    expect(met).toBeLessThan(1.5);
+    expect(shut).toBeLessThan(20);
+    expect(v.hold).toMatchObject({ kind: 'asleep' });
   });
 });
 
