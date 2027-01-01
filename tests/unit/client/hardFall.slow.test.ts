@@ -14,7 +14,11 @@ import { library, profileOf, World } from '../../net/client/harness/world';
 const DESTRUCTIVE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'explosion', 'jointBroken']);
 const neutral = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 };
 
-/** What is in the tanks, kg. (Stated here: a kilogram moves how the pieces meet, and the start's own load is what a recorded flight had left.) */
+/**
+ * What is in the tanks, kg. Stated here, for a kilogram moves how the pieces meet and the start's own load is what a recorded
+ * flight had left. NOT EVERY LOAD PASSES: with some, the start's own among them, the fall from 26 m ends with a ship drawn
+ * 0.45 m from where the server has it. What is held here is that it does not get worse than that one known fault.
+ */
 const LOAD: ScenarioDef['resources'] = {
   capsule: { RCSProp: 150, Ablator: 150 },
   'ascent-stage': { LOX: 8452.174, CH4: 2347.826, RCSProp: 228.89 },

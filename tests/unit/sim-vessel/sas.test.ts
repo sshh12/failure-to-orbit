@@ -378,6 +378,32 @@ describe('modes and overrides', () => {
     }
   });
 
+  it('a turn that is not about one axis of the craft ends at the mark as well: no craft swings past it by a tenth of a degree and back', () => {
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const env = makeEnv({});
+        const v = inOrbit(fired, env, vehicle);
+        const [off, side] = [5 * DEG, 34 * DEG];
+        const aim = quat.rotate(v.q, { x: Math.sin(off) * Math.sin(side), y: Math.cos(off), z: Math.sin(off) * Math.cos(side) });
+        setSasMode(v, 'prograde');
+        setSasHoldDirection(v, aim);
+        run(v, env, 1, controls());
+        // (A craft left with nothing to turn it has no turn to end.)
+        if (!(v.authority[0] > 0 && v.authority[2] > 0)) continue;
+        let reached = false;
+        let past = 0;
+        // (Two axes may have to share the same thrusters: twice the shortest turn about one of them, and half as long again.)
+        run(v, env, 3 * 2 * Math.sqrt((off * v.mp.i[0]) / v.authority[0]) + 15, controls(), () => {
+          const error = v3.angle(nose(v), aim) / DEG;
+          if (error < 0.05) reached = true;
+          if (reached) past = Math.max(past, error);
+        });
+        expect(reached, `${vehicle} after stage ${fired} gets there`).toBe(true);
+        expect(past, `${vehicle} after stage ${fired}`).toBeLessThan(0.09);
+      }
+    }
+  });
+
   it('RCS translation moves the vessel along the commanded axis and stays quiet during a main-engine burn', () => {
     const env = makeEnv({});
     const v = inOrbit(7, env);

@@ -12,6 +12,7 @@
 import type { ControlInputs } from '@/core/contracts/controls';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
+import type { Vec3 } from '@/core/math/vec3';
 import { aeroOut, evalAero } from '../dynamics/aero';
 import type { Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
@@ -28,6 +29,8 @@ const LAG_ANGLE = 3;
 export const SAS_TAU_INTEGRAL = 4;
 const INTEGRAL_ZONE = 3 * DEG;
 const INTEGRAL_MAX_RATE = 0.3 * DEG;
+/** The time in which the integral is given up where thrusters have brought the error within their band, s. */
+const INTEGRAL_RUN_DOWN = 0.5;
 const DEADBAND_ANGLE = 0.05 * DEG;
 /** So slow that a craft takes minutes to cross the angle's deadband: the thrusters are not to catch it at one edge after the other. */
 const DEADBAND_RATE = 0.001 * DEG;
@@ -61,6 +64,8 @@ const stoppable = (brake: number, lag: number, angle: number): number => brake *
 
 /** What is left of `x` beyond a band of `d` on either side of nothing. */
 const beyond = (x: number, d: number): number => (x > d ? x - d : x < -d ? x + d : 0);
+/** The part of an error that thrusters are asked for: all of it outside the deadband, and from there in less and less, down to nothing. */
+const worthAPush = (x: number): number => (Math.abs(x) < DEADBAND_ANGLE ? (beyond(x, QUIET_ANGLE) * DEADBAND_ANGLE) / (DEADBAND_ANGLE - QUIET_ANGLE) : x);
 
 /** Result of the SAS for this step: normalised torque command per VES axis (x pitch, y roll, z -yaw). */
 export const sasOut = { ux: 0, uy: 0, uz: 0 };
@@ -70,6 +75,7 @@ const u = [0, 0, 0];
 const inp = [0, 0, 0];
 const rate = [0, 0, 0];
 const ref = [0, 0, 0];
+const turn = [0, 0, 0];
 
 export function setSasEnabled(vessel: Vessel, on: boolean): void {
   if (on && !vessel.sas.enabled) vessel.sas.hasTarget = false;
@@ -87,10 +93,12 @@ export function setSasMode(vessel: Vessel, mode: Vessel['sas']['mode']): void {
 
 /**
  * Direction (unit, BCI/ROOT axes) that the non-stability modes hold. The orchestrator sets it every step
- * from the navball frame; null makes a direction mode behave like stability.
+ * from the navball frame; null makes a direction mode behave like stability. `turn` is how fast that direction itself goes
+ * round (rad/s, same axes), for the next step alone: thrusters then carry the nose along with it instead of behind it.
  */
-export function setSasHoldDirection(vessel: Vessel, dir: { x: number; y: number; z: number } | null): void {
+export function setSasHoldDirection(vessel: Vessel, dir: Vec3 | null, turn: Vec3 | null = null): void {
   vessel.sas.holdDir = dir ? { x: dir.x, y: dir.y, z: dir.z } : null;
+  vessel.sas.holdTurn = dir && turn ? { x: turn.x, y: turn.y, z: turn.z } : null;
 }
 
 /**
@@ -112,6 +120,10 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
   u[1] = inp[1]!;
   u[2] = inp[2]!;
 
+  // (Of the step it was given for and no other: what is saved of a craft between two steps knows nothing of it.)
+  const markTurn = sas.holdTurn;
+  sas.holdTurn = null;
+
   // Resting on the ground or floating with the engines out, the SAS lets go: it must not push against the
   // surface (and keep thrusters firing) for an attitude error it cannot remove.
   let engineLit = false;
@@ -126,6 +138,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
     const direction = sas.mode !== 'stability' && sas.holdDir !== null;
     // Error rotation vector in VES.
     let rollFree = false;
+    turn[0] = turn[1] = turn[2] = 0;
     if (direction) {
       const d = quat.rotateInv(vessel.q, sas.holdDir!);
       const ax = d.z;
@@ -141,6 +154,11 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
       }
       theta[1] = 0;
       rollFree = true;
+      if (markTurn) {
+        const w = quat.rotateInv(vessel.q, markTurn);
+        turn[0] = w.x;
+        turn[2] = w.z;
+      }
       sas.hasTarget = false;
       // The re-capture after a stick input belongs to the stability hold. Left pending it would damp its axis for
       // as long as the direction is held: a hold chosen just after a tap of the stick would never steer.
@@ -242,13 +260,16 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
       // an error that lies beyond a band, and for the part of a rate: a drift then ends at the band's edge. If they were asked
       // for the whole error as soon as it left the band, they would throw the craft back and have to catch it again, for ever.
       const paid = authority.useReserve[i];
+      // The rate at which the craft stands still before its mark.
+      let mark = ref[i]!;
       let wDes = 0;
       if (!damping) {
-        const th = (paid ? beyond(theta[i]!, QUIET_ANGLE) : theta[i]!) * sas.hold[i]!;
+        const th = (paid ? worthAPush(theta[i]!) : theta[i]!) * sas.hold[i]!;
         // Engines that push the craft round the way it turns leave that much less to stop it with.
         const left = 1 - (Math.sign(th) * authority.push[i]!) / tauMax;
         const brake = SAS_ACCEL_MARGIN * alpha * Math.max(LEAST_BRAKE, left);
         const wLim = Math.min(st.maxRate, stoppable(brake, lag, Math.PI));
+        if (paid) mark += Math.max(-wLim, Math.min(wLim, turn[i]! * sas.hold[i]!));
         const lim = Math.min(wLim, stoppable(brake, lag, Math.abs(th)));
         // Slow integral action near the target removes the offset a steady disturbance (thrust line off
         // the CoM) would leave. It only runs under full hold, so it cannot wind up against aerodynamics.
@@ -256,8 +277,10 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         if (Math.abs(theta[i]!) < INTEGRAL_ZONE && sas.hold[i]! > 0.99 && Math.abs(rate[i]!) < INTEGRAL_MAX_RATE) {
           // At most the rate bias that asks for the full authority.
           const cap = alpha * tauRate * tauAngle * SAS_TAU_INTEGRAL;
-          // (Within the deadband nothing is left to be removed.)
+          // (Within the deadband nothing is left to be removed. And within the thrusters' band nothing asks for the other way: what
+          // the end of an approach did charge runs down there, or it would carry the nose past the mark.)
           let acc = sas.integral[i]! + (Math.abs(theta[i]!) < DEADBAND_ANGLE ? 0 : theta[i]! * dt);
+          if (paid && Math.abs(theta[i]!) < QUIET_ANGLE) acc *= Math.max(0, 1 - dt / INTEGRAL_RUN_DOWN);
           if (acc > cap) acc = cap;
           else if (acc < -cap) acc = -cap;
           sas.integral[i] = acc;
@@ -278,7 +301,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         u[i] = trim;
         continue;
       }
-      const rateError = beyond(wDes + ref[i]! - rate[i]!, paid && !damping ? DEADBAND_RATE : 0);
+      const rateError = beyond(wDes + mark - rate[i]!, paid && !damping ? DEADBAND_RATE : 0);
       // An axis that has lost its hold only damps: a wider rate deadband keeps the thrusters off the
       // small motions the airflow itself drives.
       if (sas.hold[i]! < 0.5 && Math.abs(rateError) < RELEASED_RATE_DEADBAND) {
