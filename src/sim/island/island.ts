@@ -43,7 +43,7 @@ import { bodySlot, dispose, hasGround, hintImpact, terrainFinalUnder, terrainHel
 import { applyInput, queued } from './inputs';
 import { integrationCause, mustIntegrate } from './integration';
 import { linkedTo, reach } from './links';
-import { add, fresh, type Rec, relist, remove, settle, tierOf } from './members';
+import { add, fresh, newPose, type Rec, relist, remove, settle, tierOf } from './members';
 import { applyOp, applyReported, checksumOf } from './ops';
 import { contactTolerance, inContact, outcomeLost, outcomePending, replicaLost } from './outcomes';
 import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
@@ -326,17 +326,9 @@ export class IslandImpl implements Island {
     restoreIslandState(this, state, kept);
     for (let slot = 0; slot < this.recs.length; slot++) {
       const rec = this.recs[slot]!;
-      const v = rec.vessel;
       // Command authority goes with the parts and the crew, and both replace the structure cache when they change.
-      if (!kept[slot]) rec.controllable = isControllable(v);
-      rec.previous = null;
-      v3.copyTo(rec.prevR, v.r);
-      v3.copyTo(rec.prevV, v.v);
-      rec.prevQ.x = v.q.x;
-      rec.prevQ.y = v.q.y;
-      rec.prevQ.z = v.q.z;
-      rec.prevQ.w = v.q.w;
-      v3.copyTo(rec.prevW, v.w);
+      if (!kept[slot]) rec.controllable = isControllable(rec.vessel);
+      newPose(rec);
       rec.stateTick = -1;
       rec.sunTick = -1;
       rec.gateUt = null;

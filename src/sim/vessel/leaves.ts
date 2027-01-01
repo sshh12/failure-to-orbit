@@ -109,6 +109,32 @@ export function setVesselLeaves(vessel: Vessel, indices: readonly number[], valu
   return { shape: mark.h, count: at };
 }
 
+/** The speed of light, m/s; what turns by as many rad/s has points a metre out that go as fast. */
+const LIGHT = 299_792_458;
+
+/** Where a vessel is, how it moves and turns are numbers a ship can have. (One sum of all: a number that is none, or has no end, leaves it no number. An attitude is about of length one.) */
+export function sound({ r, v, q, w }: Vessel): boolean {
+  const all = r.x + r.y + r.z;
+  return all - all === 0 && Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z) < LIGHT && Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z) < LIGHT && Math.abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 0.5;
+}
+
+/** Every number of a vessel that is none, or of a part of it that has no end, is made nought and named by its place ("parts.capsule.temps.0"): what it was nobody knows any more, and it would spoil every step to come. (Its mass is worked out again of its parts.) */
+export function mendLeaves(vessel: Vessel): string[] {
+  const named: string[] = [];
+  const look = (x: Record<string, unknown>, at: string): void => {
+    for (const k of Object.keys(x)) {
+      const y = x[k];
+      if (SKIP.has(k) || k === 'mp') continue;
+      if (typeof y === 'number' && (Number.isNaN(y) || (at.startsWith('parts.') && !Number.isFinite(y)))) {
+        x[k] = 0;
+        named.push(at + k);
+      } else if (typeof y === 'object' && y !== null) look(y as Record<string, unknown>, `${at}${(y as { instanceId?: string }).instanceId ?? k}.`);
+    }
+  };
+  look(vessel as unknown as Record<string, unknown>, '');
+  return named;
+}
+
 /** The places, in the order of `vesselLeaves`, of the thirteen leaves of a vessel's pose and rates (`r`, `v`, `q`, `w`), ascending. */
 export function poseLeaves(vessel: Vessel): number[] {
   const out: number[] = [];

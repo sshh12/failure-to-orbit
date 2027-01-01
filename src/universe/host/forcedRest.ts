@@ -54,7 +54,10 @@ export function restlessBy(island: Island, v: Vessel): Pick<ForcedRest, 'cause' 
   return { cause: cause ?? 'none of its own', module, parts: module === null ? [] : carriers(v, module) };
 }
 
-const onGround = (v: Vessel): boolean => landed(v) || v.contact.anyContact || v.contact.waterSubmersion > 0;
+/** A member leaves its island where it is; `down`: it is held there already (`UniverseHost.still`). */
+export const restHere = (host: Pick<UniverseHost, 'park'>, h: HostedIsland, id: string, down: boolean): Exclude<ForcedRest['now'], 'removed'> | false => (down ? host.park(h, id) && 'held' : host.park(h, id) ? 'coasting' : host.park(h, id, true) && 'waiting');
+
+export const onGround = (v: Vessel): boolean => landed(v) || v.contact.anyContact || v.contact.waterSubmersion > 0;
 
 const burns = (v: Vessel): boolean => v.thrust > 0 || anyEngineBurning(v);
 
@@ -119,7 +122,7 @@ export class Restless {
       if (all.length === 0) continue;
       host.still(h, all.filter((x) => x.down).map((x) => x.v.id));
       for (const { v, down, why } of all) {
-        const now = down ? host.park(h, v.id) && 'held' : host.park(h, v.id) ? 'coasting' : host.park(h, v.id, true) && 'waiting';
+        const now = restHere(host, h, v.id, down);
         // (Debris in the air has only left its island: it is looked at below.)
         if (now !== false && u.vessels.get(v.id)?.status !== 'reduced') out.push({ ...why, now });
       }

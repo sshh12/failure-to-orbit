@@ -16,6 +16,7 @@ import { encodeMember } from './codec';
 import { aboveGate } from './conics';
 import { softSpecOf } from './docking';
 import { applyNow } from './inputs';
+import { flyOver } from './flyOver';
 import type { IslandImpl } from './island';
 import { reach } from './links';
 import { arm, byId, fresh, type Rec } from './members';
@@ -314,6 +315,13 @@ export function stepGroup(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][],
   // (A vessel that does not come to its sub-steps is looked at as it stands before its step.)
   for (let k = 0; k < group.length; k++) lists[k] = group[k]!.vessel.parts.slice();
   enter(0);
+  const broken = new Set(group.filter((_, k) => results[k]!.broken));
+  for (const rec of broken) flyOver(island, rec, ut0, utNew);
+  // (What a broken step did to those it touched is nobody's blow, and the push it remembers is none to begin the next with.)
+  if (broken.size > 0) {
+    pairs = pairs.filter(([a, b]) => !broken.has(a) && !broken.has(b));
+    island.pass.forget();
+  }
   for (const rec of group) rec.track?.end(island.tick, rec.vessel);
   for (const rec of group) carryAlong(island, rec);
   group.forEach((rec, k) => pres[k]!.hold === null && stood(island, rec, floor(k)));

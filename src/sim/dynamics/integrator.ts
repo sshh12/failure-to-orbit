@@ -26,6 +26,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
+import { sound } from '../vessel/leaves';
 import { computeMassProps, keepMassProps } from '../vessel/massProps';
 import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
 import type { ModuleStep } from '../modules/kind';
@@ -695,7 +696,10 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   }
   const mp = vessel.mp;
   const com = mp.com;
-  if (!(mp.mass > 0)) return ctx;
+  if (!(mp.mass > 0)) {
+    if (Number.isNaN(mp.mass)) ctx.broken = true;
+    return ctx;
+  }
 
   // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
@@ -1081,6 +1085,12 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   v.x = vcx - (n[0]! * ocx + n[1]! * ocy + n[2]! * ocz);
   v.y = vcy - (n[3]! * ocx + n[4]! * ocy + n[5]! * ocz);
   v.z = vcz - (n[6]! * ocx + n[7]! * ocy + n[8]! * ocz);
+
+  // (Before heat, load and crew are judged by it.)
+  if (!sound(vessel)) {
+    ctx.broken = true;
+    return ctx;
+  }
 
   // ------------------------------------------------------------------ g-load
   vessel.properAccel.x = ngx * invMass;

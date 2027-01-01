@@ -603,6 +603,8 @@ export interface AdvanceReport {
    * the craft that one had left, and the vessel that holds its parts now. Absent in every other report.
    */
   merged?: MergedFragment[];
+  /** Members whose step came to numbers no ship can have, and was not taken (`flyOver`): the tick it began at, and every number of theirs that was none, by its place. Absent in every other report. */
+  broken?: BrokenStep[];
   /**
    * THE SCHEDULE'S RECORD (the lead's decision of 2026-12-07: WHERE AN AUTHORITATIVE ISLAND
    * INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD): the run of ticks this advance INTEGRATED - a `step()` that was
@@ -636,6 +638,13 @@ export interface AdvanceReport {
    * whoever keeps them makes a vessel of it, gives it to this island, and gives it this input then.
    */
   atHome?: Extract<IslandInput, { kind: 'joint' }>[];
+}
+
+/** A step that was not taken (`AdvanceReport.broken`). */
+export interface BrokenStep {
+  vesselId: string;
+  tick: number;
+  what: string[];
 }
 
 /** Somebody in the island: on their feet, on a ladder, in a seat, falling. */

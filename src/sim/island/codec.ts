@@ -40,7 +40,7 @@ import type { IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, Nasc
 import { isStateOutcome } from './api';
 import { inputOrder, jumpAccepted } from './inputs';
 import type { IslandImpl } from './island';
-import { fresh, relist, restoreMember, wake, type Rec } from './members';
+import { fresh, newPose, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { setReference } from './reference';
 import { seenNow, type Somebody } from './persons';
@@ -860,7 +860,7 @@ export function applyStateBytes(island: IslandImpl, rec: Rec, bytes: Uint8Array)
   // was lost counts for no command authority, no seat): a holder that kept the old one stepped another vessel
   // than the sender's from here (found by island-core's seeded entries when the form first carried `crewLost`).
   rebuildStructure(rec.vessel);
-  rec.previous = null;
+  newPose(rec);
   rec.revision = items.revision;
   setMember(rec, items);
   if (items.mode === 'armed') relist(island);
@@ -908,7 +908,7 @@ export function restoreMemberBytes(island: IslandImpl, rec: Rec, bytes: Uint8Arr
     if (was) c.name = was.name;
   }
   rec.vessel = m.vessel;
-  rec.previous = null;
+  newPose(rec);
   rec.revision = m.revision;
   setMember(rec, m);
   // The blob may state the Armed tier: the lists that follow the modes are made again.

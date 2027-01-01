@@ -16,7 +16,7 @@ import { groundReady, terrainWork } from './ground';
 import { applyQueued, inputOrder, jumpAccepted, nextInputTick } from './inputs';
 import { mustIntegrate } from './integration';
 import type { IslandImpl } from './island';
-import type { Rec } from './members';
+import { newPose, type Rec } from './members';
 import { refreshMargins } from './pairs';
 import { settleAllPumps } from './pumps';
 import { anchor, envAt, frameUp, refreshSun } from './reference';
@@ -165,7 +165,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
         setFromCom(v, com.r, com.v);
       }
     }
-    rec.previous = null;
+    newPose(rec);
   }
   if (island.pendingHandOver) {
     // The anchor's crossing was put off for a companion that left its conic at this landing (`advanceOnRails`:

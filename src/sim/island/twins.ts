@@ -147,7 +147,7 @@ export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
     const res = stepVessel(twin, env, follow && s.controls !== null ? s.controls : controlsOf(island, rec), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...burdenOf(island, rec), ...lone(island, s.rec, meetAll(island, s.rec, env, TWIN)).options });
     twin.age = (island.tick + 1 - s.rec.bornTick) / TICKS_PER_SECOND;
     s.tick = island.tick + 1;
-    if (twin.id !== s.id || twin.destroyed || (!follow && (twin.hold !== null || res.spawned.length > 0))) s.ok = false;
+    if (res.broken || twin.id !== s.id || twin.destroyed || (!follow && (twin.hold !== null || res.spawned.length > 0))) s.ok = false;
     else if (res.spawned.length > 0) {
       // A SEPARATION THE REPLICA MAKES BY ITSELF (a stage sequence on its timer): the server's step made the same one,
       // and each piece is followed as the replica has it: made inside the parent's step and stepped once in this tick.

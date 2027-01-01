@@ -357,6 +357,8 @@ export interface StepResult {
   path?: StepPath;
   /** The vessel's own probes asked for the sub-stepped path (a ground or water probe in range). */
   probeNear?: boolean;
+  /** The step came to numbers no ship can have: nothing was judged by them, and the vessel is as the step left it (`flyOver` of ../island). */
+  broken?: true;
 }
 
 /** Collector handed through staging and failure code during one call. */

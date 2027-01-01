@@ -11,6 +11,7 @@ import { isControllable, needsIntegration as vesselNeedsIntegration, type StepRe
 import { moduleWork } from '../modules';
 import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
+import { sound } from '../vessel/leaves';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { afterCollisions, blast, queueBlast } from './breakage';
@@ -20,6 +21,7 @@ import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leave
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
 import { IslandEnv } from './environment';
+import { flyOver } from './flyOver';
 import { blows, fixturesNear } from './fixtures';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued } from './inputs';
@@ -63,6 +65,8 @@ export function step(island: IslandImpl): AdvanceReport {
   frameUp(island);
   settleAllPumps(island);
   applyQueued(island);
+  // (What spoiled it came between two steps: the last one began well.)
+  for (const rec of island.active) if (!sound(rec.vessel)) flyOver(island, rec, rec.previous === null ? island.ut : utOfTick(island.tick - 1), island.ut);
   // The island does not move without the ground it needs (`groundReady`): the step is not made, and says so.
   if (!groundReady(island)) {
     report.held = true;
@@ -290,6 +294,7 @@ function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt
   const near = rec.mode === 'rails' || pre.hold !== null ? null : meetAll(island, rec, pre.env);
   const { floor, options } = lone(island, rec, near);
   const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, pre.hold !== null ? undefined : { ...asCarrier(island, rec), ...options })));
+  if (res.broken) flyOver(island, rec, ut0, utNew);
   rec.track?.end(island.tick, rec.vessel);
   carryAlong(island, rec);
   if (pre.hold === null) stood(island, rec, floor?.(0) ?? null);

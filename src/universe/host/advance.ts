@@ -8,6 +8,7 @@ import { DIRECTORY_ACCOUNT } from '../records';
 import { absorb } from './absorb';
 import type { HostedIsland } from './api';
 import { approachHorizon, mergePass } from './approach';
+import { tendBroken } from './brokenStep';
 import { farSaid, settle } from './effects';
 import { upkeep } from './formation';
 import { appliedQueued } from './inputs';
@@ -181,6 +182,7 @@ export function afterAdvance(host: HostImpl, h: HostedIsland, report: AdvanceRep
   farSaid(host);
   absorb(host, h, report);
   farSetOf(host, h.clockId).stampAges(island.tick);
+  tendBroken(host, h, report);
   // (An island that has come to its pending merge tick looks at once, whatever the tick: the other may stand there already.)
   const cadence = rails || island.tick % CONTROL_TICK_STEPS === 0 || island.mergeTick === island.tick;
   if (cadence) {

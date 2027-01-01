@@ -10,7 +10,7 @@ import { IslandEnv } from './environment';
 import { comStateOf, setFromCom } from './frames';
 import { memberHasGround } from './ground';
 import type { IslandImpl } from './island';
-import { fresh, type Rec } from './members';
+import { fresh, newPose, type Rec } from './members';
 import { checksumOfVessel } from './ops';
 import { orbitOf, railsStateAt } from './rails';
 import { pushOp } from './report';
@@ -150,7 +150,7 @@ export function rebase(island: IslandImpl, ut: number, why: 'first' | 'frame' | 
     const v = rec.vessel;
     v.r = v3.add(v.r, delta.r);
     v.v = v3.add(v.v, delta.v);
-    rec.previous = null;
+    newPose(rec);
   }
   // (An Armed member's own state is evaluated from its conic in the new frame when it is read.)
   island.armedTier.staleStates();
@@ -207,7 +207,7 @@ export function dropReference(island: IslandImpl, ut: number): void {
   for (const rec of island.active) {
     rec.vessel.r = v3.add(o.r, rec.vessel.r);
     rec.vessel.v = v3.add(o.v, rec.vessel.v);
-    rec.previous = null;
+    newPose(rec);
   }
   island.armedTier.staleStates();
   island.reference = null;
@@ -240,7 +240,7 @@ export function rebaseTo(island: IslandImpl, state: { r: Vec3; v: Vec3 }, anchor
   for (const rec of island.active) {
     rec.vessel.r = v3.add(rec.vessel.r, delta.r);
     rec.vessel.v = v3.add(rec.vessel.v, delta.v);
-    rec.previous = null;
+    newPose(rec);
   }
   setReference(island, { r0: v3.clone(state.r), v0: v3.clone(state.v), tick: island.tick });
 }

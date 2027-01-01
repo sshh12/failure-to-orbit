@@ -372,6 +372,7 @@ export function arm(island: IslandImpl, rec: Rec): void {
 export function wake(island: IslandImpl, rec: Rec): void {
   if (rec.armedAt < 0) return;
   fresh(island, rec);
+  newPose(rec);
   island.armedTier.remove(rec);
   rec.mode = 'rails';
   rec.tier = 'full';
@@ -429,9 +430,22 @@ export function afterStructureChange(island: IslandImpl, rec: Rec): void {
   rec.coastTime = 0;
 }
 
+/** The member stands where no step of its own put it (another frame, a correction, a state put back): nothing is before that. */
+export function newPose(rec: Rec): void {
+  const { r, v, q, w } = rec.vessel;
+  rec.previous = null;
+  v3.copyTo(rec.prevR, r);
+  v3.copyTo(rec.prevV, v);
+  rec.prevQ.x = q.x;
+  rec.prevQ.y = q.y;
+  rec.prevQ.z = q.z;
+  rec.prevQ.w = q.w;
+  v3.copyTo(rec.prevW, w);
+}
+
 /** A pose correction took the member off whatever conic it was on. */
 export function posed(island: IslandImpl, rec: Rec, moved: boolean): void {
-  rec.previous = null;
+  newPose(rec);
   // A member on a conic whose position or velocity was corrected is off that conic: it is integrated from here.
   if (moved && rec.vessel.hold === null && rec.orbit !== null) {
     rec.mode = 'integrated';
