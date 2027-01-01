@@ -578,7 +578,6 @@ const TOLERANCES: readonly Row[] = [
   { at: ['navball.qVesselToHorizon'], scenes: ['pad', 'lunarSurface'], check: rotation(0.5), why: 'standing nose up, the ventral side east, against the local horizon: the same' },
   { at: ['vessels[].q', 'navball.qVesselToHorizon'], check: rotation(), why: ATTITUDE },
   { at: ['vessels[].w'], check: vector(within(0, 1)), why: 'rad/s: the fake turns by the inputs alone; standing it does not turn with its body, and it does not swing under a parachute' },
-  { at: ['vessels[].sunVisibility'], scenes: ['reentry', 'chutes'], check: { is: 'among', values: [0, 1] }, why: 'the fake states full sun in every scene; the flight comes home before sunrise' },
   { at: ['vessels[].situation'], scenes: ['reentry'], check: { is: 'among', values: ['flying', 'suborbital'] }, why: 'the fake is in the air at peak heating (flying); the session still above it (suborbital)' },
   { at: ['vessels[].translationMode'], scenes: ['reentry'], check: { is: 'among', values: ['integrated', 'rails'] }, why: 'for the same reason: integrated in the air, on rails above it' },
 
