@@ -111,7 +111,7 @@ const ALIGNED = deg(4);
 const TURNS_ON_ENGINE = deg(40);
 /** A burn at an apsis gives the speed that is missing in no less than this, s. */
 const APSIS_EASE = 5;
-/** Above this altitude, m, a nose further off its way than this, rad, is turned before the engine pushes hard. */
+/** Above this altitude, m, or while it points down, a nose further off its way than this, rad, is turned before the engine pushes hard. */
 const HIGH = 90_000;
 const ASTRAY = deg(50);
 const TURN_LEVER = 0.1;
@@ -430,7 +430,9 @@ export class AscentPilot extends GenericPilot {
     const short = Math.max(goal.periapsis - periapsis, 0.5 * (goal.apoapsis - apoapsis));
     if (this.rd.altitudeAsl > 0.6 * this.entry && short < 60_000) this.out.throttle = Math.min(this.out.throttle, Math.max(0.25, short / 60_000));
     this.dropsWild(error);
-    if (error > ASTRAY && this.rd.altitudeAsl > HIGH && (verticalSpeed > 0 || periapsis > 0)) this.out.throttle = Math.min(this.out.throttle, TURN_LEVER);
+    // (Full thrust with the nose down stops no fall: it drives her into it.)
+    const downward = v3.dot(this.nose(), up) < 0;
+    if (error > ASTRAY && (downward || (this.rd.altitudeAsl > HIGH && (verticalSpeed > 0 || periapsis > 0)))) this.out.throttle = Math.min(this.out.throttle, TURN_LEVER);
   }
 
   /**
