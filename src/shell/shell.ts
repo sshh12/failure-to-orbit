@@ -276,8 +276,8 @@ export function createShell(deps: ShellDeps): Shell {
   let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
-  /** Where the page was opened for, until the player is on the way there or does something else. */
-  let opensAt = deps.opensAt ?? null;
+  /** What is done once the player has a callsign and is in the menu: the place the page was opened for, or the view they asked for before they had one. Null: that was done, or they did something else. */
+  let next: (() => void) | null = deps.opensAt ? () => comeIn(deps.opensAt!) : null;
   let namedFor = false;
   let modal: OpenModal | null = null;
   /**
@@ -812,7 +812,7 @@ export function createShell(deps: ShellDeps): Shell {
     });
   };
   const comeIn = (to: ComesIn): void => {
-    opensAt = null;
+    next = null;
     resumeName = to.name;
     transitRequest = null;
     deps.intent({ kind: 'comeIn', place: to.place, name: to.name });
@@ -820,9 +820,17 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const watch = (from: WatchedFrom, name: string): void => {
     if (!linkUp()) {
-      setNote(deps.identity?.callsign() === null ? 'Choose a callsign first: press Launch' : 'The universe cannot be reached now');
+      setNote('The universe cannot be reached now');
       return;
     }
+    // (Also who only looks on is let in by their callsign.)
+    if (needsIdentity(deps.identity, identityFlow)) {
+      next = () => watch(from, name);
+      namedFor = false;
+      leadOn();
+      return;
+    }
+    next = null;
     // (The line that only looks on is another one: nothing waits on it.)
     if (padInTheWay('Looking on gives that pad up.', 'Give it up and look', () => watch(from, name))) return;
     if (lobbyFlow.pending()) {
@@ -834,21 +842,21 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'watch', from, name });
     send({ type: 'comeIn' });
   };
-  /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
+  /** From the first press on to what is next, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
-    if (opensAt === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
+    if (next === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
     // (A launch, a pad that waits, a ship: what the player does goes first.)
     if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
-      opensAt = null;
+      next = null;
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
-    if (!needsIdentity(deps.identity, identityFlow)) comeIn(opensAt);
+    if (!needsIdentity(deps.identity, identityFlow)) next();
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
-    } else if (st.overlay !== 'identity') opensAt = null;
+    } else if (st.overlay !== 'identity') next = null;
   };
   const leaveRequest = (): void => {
     void flow()
@@ -1095,7 +1103,7 @@ export function createShell(deps: ShellDeps): Shell {
             // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
             if (created) {
               codeOffered = false;
-              if (opensAt !== null) send({ type: 'back' });
+              if (next !== null) send({ type: 'back' });
               else enterLive();
               setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
             } else send({ type: 'back' });
