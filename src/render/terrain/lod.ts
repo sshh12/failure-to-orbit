@@ -266,6 +266,9 @@ export const smooth01 = (x: number): number => {
 
 /** Seconds a newly drawn tile takes to relax from the fully morphed state (rendering-design 4.7). */
 export const FADE_IN_SECONDS = 0.35;
+/** The same in the first seconds after a camera cut, and how long those are: nothing on the screen goes on that a step would break. */
+export const FAST_FADE_SECONDS = 0.12;
+export const FAST_FADE_WINDOW = 3;
 
 /** Forced morph of a tile `age` seconds after it was first drawn: 1 at 0, 0 from FADE_IN_SECONDS on. */
 export function fadeMorph(age: number): number {

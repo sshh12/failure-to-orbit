@@ -223,14 +223,14 @@ export interface Near {
 
 const radiusOf = (v: Vessel): number => Math.max(collidersOf(v).radius, structureOf(v).boundingRadius);
 
-function groundAt(island: IslandImpl, env: IslandEnv): Ground {
+export function groundAt(island: IslandImpl, env: IslandEnv): Ground {
   let g = island.standing;
   if (g === null || g.now.tick !== island.tick || g.fixtures !== island.fixtures || g.bodyId !== island.bodyId) {
     const solids = island.fixtures.flatMap((f) => solidIn(f) ?? []);
     // (No ground is among what it is asked for: a pad meets that by itself.)
     const support = g?.support ?? new StepSupport({ at: () => null }, island.deps.rules.support.heavyRatio);
     g = island.standing = { fixtures: island.fixtures, bodyId: island.bodyId, now: { tick: island.tick, q: { ...env.qFixedToInertial }, spin: { ...env.spin } }, solids, support };
-    support.begin(island.ut, null, solids.map((s) => s.stand));
+    support.begin(island.ut, null, solids.map((s) => s.stand), island.carrying.taken);
   }
   // (Islands of one server share the solids: whoever steps has them where its own tick is.)
   for (const s of g.solids) aim(s, g.now);

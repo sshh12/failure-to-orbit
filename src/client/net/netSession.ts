@@ -1916,7 +1916,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     const island = this.replica.island;
     for (const { vessel } of island?.members ?? []) {
       const at = vessel.crafts.some((c) => c.craftId === ref.craft) ? island!.stateOf(vessel.id) : null;
-      const state = at === null ? null : partFrame(vessel, ref, { p: at.r, q: vessel.q, v: at.v, w: vessel.w });
+      const state = at === null ? null : partFrame(vessel, ref, { p: at.r, q: vessel.q, v: at.v, w: vessel.w }, island!.tick);
       if (state !== null) return { bodyId: island!.bodyId, state };
     }
     return null;

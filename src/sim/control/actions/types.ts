@@ -1,6 +1,8 @@
 import type { ActionArg, ActionDef } from '@/core/contracts/control';
 import type { PartKey } from '@/core/contracts/ids';
 import type { SimEvent } from '@/core/contracts/sim';
+import type { DeviceHit } from '@/core/contracts/support';
+import type { Vec3 } from '@/core/math/vec3';
 import { findPart } from '../../vessel/ids';
 import type { PartRuntime, StationRuntime, Vessel } from '../../vessel/types';
 import type { Profile } from '../stations';
@@ -18,6 +20,15 @@ export interface ActionContext {
   emit(event: SimEvent): void;
   /** Any part of any vessel here, by its key. */
   find(key: PartKey): PartRuntime | null;
+  /** The devices of a kind whose line comes within `reach` of a point, in the axes the vessel is stepped in. */
+  devices(type: string, at: Vec3, reach: number): DeviceHit[];
+  /** The shield behind a catapult stands up, or lies down. */
+  shield(on: DeviceHit, up: boolean): void;
+  /** Somebody on foot is within `reach` of the line from `a` to `b`. */
+  someoneNear(a: Vec3, b: Vec3, reach: number): boolean;
+  /** Where the vessel is: its weight, m/s^2, and how the air goes there, m/s, in the axes the vessel is stepped in. */
+  gravity(): number;
+  air(): Vec3;
   /** Acts that divide the vessel or turn it over. Each answers null when it was done, else why not. */
   stage(): string | null;
   abort(): string | null;

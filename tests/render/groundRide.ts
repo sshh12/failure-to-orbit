@@ -43,11 +43,11 @@ export interface Ride {
   drawnAt(dir: Vec3): { height: number; quad: number } | null;
 }
 
-export async function ride(defs: DefLibrary, body: BodyDef): Promise<Ride> {
+export async function ride(defs: DefLibrary, body: BodyDef, on: { tile?: number; hz?: number; workers?: number; fov?: number; size?: [number, number] } = {}): Promise<Ride> {
   const source: TileSource = createFsTileSource(TILES);
   const authority = await createTerrainProvider(defs, source, { bodies: [body.id] });
   const work = { seconds: 0, tiles: 0 };
-  const dt = 1 / HZ;
+  const dt = 1 / (on.hz ?? HZ);
   let now = 0;
   const due: { at: number; send(): void; ready: Promise<void> }[] = [];
 
@@ -59,7 +59,7 @@ export async function ride(defs: DefLibrary, body: BodyDef): Promise<Ride> {
       if (m.type === 'init') return void queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } as GroundAnswer }));
       // (A tile whose sibling came before it is cut from the same bake.)
       const family = `${m.key.face}/${m.key.level}/${m.key.x >> 1}/${m.key.y >> 1}`;
-      const cost = PHONE_TILE * (this.families.delete(family) ? CUT : 1);
+      const cost = (on.tile ?? PHONE_TILE) * (this.families.delete(family) ? CUT : 1);
       this.families.add(family);
       if (this.families.size > 16) this.families.delete(this.families.values().next().value!);
       this.free = Math.max(this.free, now) + cost;
@@ -99,11 +99,11 @@ export async function ride(defs: DefLibrary, body: BodyDef): Promise<Ride> {
     },
   } as unknown as GPUDevice;
   const complaints: string[] = [];
-  const ground = new LiteGround(new LiteMemory(device, (m) => complaints.push(m)), { ask: () => undefined } as unknown as MipMaker, defs, { kind: 'fetch', baseUrl: '/tiles' }, () => source, Promise.resolve(), 1, (m) => complaints.push(m));
+  const ground = new LiteGround(new LiteMemory(device, (m) => complaints.push(m)), { ask: () => undefined } as unknown as MipMaker, defs, { kind: 'fetch', baseUrl: '/tiles' }, () => source, Promise.resolve(), on.workers ?? 1, (m) => complaints.push(m));
 
   let index = 0;
   let eyeNow = v3.zero();
-  const lines = 680;
+  const [columns, lines] = on.size ?? [1472, 680];
   const frame: Ride['frame'] = async (eye, ahead) => {
     now += dt;
     for (let i = 0; i < due.length; ) {
@@ -119,9 +119,9 @@ export async function ride(defs: DefLibrary, body: BodyDef): Promise<Ride> {
     eyeNow = eye;
     const up = v3.normalize(eye);
     const right = v3.normalize(v3.cross(ahead, up));
-    const camera = { qViewToRoot: quat.fromBasis(right, v3.cross(right, ahead), v3.neg(ahead)), fovY: FOV };
+    const camera = { qViewToRoot: quat.fromBasis(right, v3.cross(right, ahead), v3.neg(ahead)), fovY: on.fov ?? FOV };
     const pose = { id: body.id, centerRelCam: v3.neg(eye), qFixedToRoot: quat.identity(), cameraFixed: eye, cameraAltitude: v3.len(eye) - body.radius } as unknown as BodyPose;
-    ground.prepare({ frameIndex: ++index, realDt: dt, camera, renderSize: [Math.round((lines * 1688) / 780), lines], snapshot: { ut: now } } as unknown as FrameContext, [pose], body.id);
+    ground.prepare({ frameIndex: ++index, realDt: dt, camera, renderSize: [columns, lines], snapshot: { ut: now } } as unknown as FrameContext, [pose], body.id);
     // (Opening the body and the workers' starts are promises.)
     if (index < 20) await new Promise((r) => setImmediate(r));
     if (complaints.length > 0) throw new Error(complaints[0]);

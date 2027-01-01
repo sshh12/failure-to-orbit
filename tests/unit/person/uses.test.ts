@@ -524,7 +524,7 @@ describe('a vehicle on its side', () => {
       near: [{ key: KEY, craft: 'ship', name: 'Truck', form: { ...form!, stations: [], ladders: [], doors: [], uses: [], rails: [], envelope: { min: [-2, 0, -4], max: [2, 2, 4] } }, channels: null, pose: { p: v3.zero(), q: quat.identity() } }],
       drive: () => null, clear: () => true, taken: () => null, mayUse: () => true, way: { into: () => null, out: () => null },
       upset: { is: () => turned === 0, why: () => null, right: () => void turned++ },
-      do: { sit: () => {}, leave: () => {}, path: () => {}, hold: () => {}, letGo: () => {}, joint: () => {} },
+      do: { sit: () => {}, leave: () => {}, path: () => {}, hold: () => {}, letGo: () => {}, joint: () => null },
     };
     expect(offersOf(c)).toMatchObject([{ verb: 'right', label: 'Truck', blocked: null }]);
     expect(offersOf(c)[0]!.hold).toBeGreaterThan(0.5);

@@ -36,7 +36,9 @@
     { "id": "holdClimb", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "climb" } },
     { "id": "follow", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "path" } },
     { "id": "glide", "does": "setPath", "arg": "path", "optional": true, "authority": "station", "predict": "now", "params": { "set": "final" } },
-    { "id": "approach", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "final" } }
+    { "id": "approach", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "final" } },
+    { "id": "catapult", "does": "catapult", "arg": "none", "authority": "station", "predict": "now" },
+    { "id": "launch", "does": "launch", "arg": "none", "authority": "station", "predict": "now" }
   ],
   "assist": { "law": "flight", "levels": ["direct", "assisted"], "default": "assisted",
     "params": { "bank": 1.047, "pathRate": 0.105 } } }
