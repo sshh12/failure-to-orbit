@@ -29,6 +29,8 @@ export function createGrip({ first, least, most, seen }: GripBounds): Grip {
       return value;
     },
     see(push, rate, at) {
+      // (Looked at twice in one moment: what has changed since is seen with the next.)
+      if (was && at === was.at) return;
       const dt = was ? at - was.at : 0;
       if (was && dt > 0 && dt < 0.5) {
         // (Only a push that goes one way says anything.)

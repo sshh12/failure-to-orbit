@@ -207,7 +207,7 @@ export function dockingForThumbs(v: DockingCardView, called: Called, first: stri
   if (turn?.rolls && way === 0 && /\bRoll with\b/.test(v.text)) first = null;
   const text = (eased ? HELD : []).reduce((t, [from, to]) => t.replace(from, to), forThumbs(v.text, called))
     .replace(/\bRoll with (\w+) ← → until\b.*/, (as, name: string) => {
-      if (way !== 0) return `Twist the ${name.toLowerCase()} to the ${way < 0 ? 'left' : 'right'} and hold it until you read "Let go".`;
+      if (way !== 0) return `Drag the ${name.toLowerCase()} ${way < 0 ? 'left' : 'right'} along the arrow. Hold on until you read "Let go".`;
       return !turn?.rolls ? as : turn.held ? 'Let go now: the ship rolls on and stops by itself.' : 'The ship rolls on and stops by itself. Wait for it.';
     })
     .replace(/\bwith (\w+) ↑ ↓/, (as, name: string) => (way === 0 ? as : `with ${name} ${way < 0 ? '↓' : '↑'}`));

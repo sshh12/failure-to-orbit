@@ -1,6 +1,6 @@
 /** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createDockHands } from '@/app/dockHands';
+import { createDockHands, createPushOfOther } from '@/app/dockHands';
 import { createRollCoach } from '@/app/rollCoach';
 import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, rollFirst, useWord, thumbWords, type Called } from '@/app/thumbWords';
 import type { DockingOptions } from '@/app/docking';
@@ -382,8 +382,8 @@ describe('the words for thumbs', () => {
     expect(dockingForThumbs({ ...card, text: 'Too fast: slow down below 0.3 m/s with Push ↑ Push ↓.' }, called, null, ahead).text).toBe('Too fast: slow down below 0.3 m/s with Push ↓.');
     const roll = { ...card, text: 'Roll with Ball ← Ball → until the roll reads zero.' };
     const turn = { way: -1, rolls: true, begun: true, held: true };
-    expect(dockingForThumbs(roll, called, 'Turn', turn).text).toBe('Tap Turn first. Twist the ball to the left and hold it until you read "Let go".');
-    expect(dockingForThumbs(roll, called, null, { ...turn, way: 1 }).text).toBe('Twist the ball to the right and hold it until you read "Let go".');
+    expect(dockingForThumbs(roll, called, 'Turn', turn).text).toBe('Tap Turn first. Drag the ball left along the arrow. Hold on until you read "Let go".');
+    expect(dockingForThumbs(roll, called, null, { ...turn, way: 1 }).text).toBe('Drag the ball right along the arrow. Hold on until you read "Let go".');
     expect(dockingForThumbs(roll, called, 'Turn', { ...turn, way: 0 }).text).toBe('Let go now: the ship rolls on and stops by itself.');
     expect(dockingForThumbs(roll, called, null, { ...turn, way: 0, held: false }).text).toBe('The ship rolls on and stops by itself. Wait for it.');
     // A twist once begun is brought to its end, though the ship slides off meanwhile; but not when the ports are about to meet.
@@ -401,7 +401,7 @@ describe('the words for thumbs', () => {
     // The one button for it says which it is.
     expect(['Dock', 'Stop docking', 'Undock', 'Press again to undock'].map(useWord)).toEqual(['Dock', 'Cancel', 'Undock', 'Again']);
     // (With a port on the ship's side a twist of the ball turns the two apart, and Push takes her past it.)
-    expect(dockingForThumbs(roll, called).text).not.toMatch(/Twist|left|right/);
+    expect(dockingForThumbs(roll, called).text).not.toMatch(/Drag|left|right/);
     expect(dockingForThumbs(card, called).text).toContain('Push ↑ ↓');
     // Where a thumb asks for a speed, a control is held and the ship does the rest.
     const eased = (text: string, first: string | null = null): string => dockingForThumbs({ ...card, text }, called, first, ahead, true).text;
@@ -422,7 +422,8 @@ describe('the words for thumbs', () => {
             let [settled, unsaid] = [0, false];
             for (; at < 90 && settled < 2; at += 1 / 60) {
               const push = thumb !== 0 ? thumb * hard : Math.max(-1, Math.min(1, -rate / (grip * 0.3)));
-              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, asked: Math.abs(toGo) > LATCHES, soon: false, at })!;
+              const look = () => coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, asked: Math.abs(toGo) > LATCHES, soon: false, at })!;
+              const now = look();
               told.push({ at, way: now.way });
               const heard = told.findLast((t) => t.at <= at - late)?.way ?? 0;
               if (heard !== 0 && heard !== thumb) turns++;
@@ -430,6 +431,8 @@ describe('the words for thumbs', () => {
               thumb = heard;
               rate += push * grip / 60;
               toGo -= rate / 60;
+              // (The card looks again within the frame, when the ship has moved.)
+              look();
               settled = now.way === 0 && !now.rolls ? settled + 1 / 60 : 0;
             }
             const what = `${from} degrees at ${hard} of ${grip}, heard after ${late} s`;
@@ -445,6 +448,7 @@ describe('the words for thumbs', () => {
   });
 
   it('bring a ship to the other port by being held toward it, however weak her thrusters, and stop her when they let go', () => {
+    const still = { x: 0, y: 0, z: 0 };
     const RING = 0.2;
     for (const grip of [0.003, 0.017, 0.04, 0.3])
       for (const late of [0.2, 0.7])
@@ -462,7 +466,8 @@ describe('the words for thumbs', () => {
             for (const end = at + s; at < end && !until(); at += 1 / 30) {
               asked.push({ at, ask: ask() });
               const heard = asked.findLast((a) => a.at <= at - late)?.ask ?? { x: 0, y: 0, z: 0 };
-              push = hands({ off, speed, touch: 0.2, inLine: aside() < RING, fits: aside() < RING, ask: heard, push, at })!;
+              const given = { x: push.x * grip, y: push.y * grip, z: push.z * grip };
+              push = hands({ off, speed, given, theirs: still, touch: 0.2, inLine: aside() < RING, fits: aside() < RING, ask: heard, push, at })!;
               for (const i of ['x', 'y', 'z'] as const) {
                 speed[i] += (push[i] * grip) / 30;
                 off[i] -= speed[i] / 30;
@@ -470,14 +475,22 @@ describe('the words for thumbs', () => {
             }
           };
           const turn = (beside * Math.PI) / 180;
-          fly(400, () => {
+          const toward = () => {
             const [x, z] = [off.x / aside(), off.z / aside()];
-            return aside() < RING ? { x: 0, y: 0, z: 0 } : { x: x * Math.cos(turn) - z * Math.sin(turn), y: 0, z: x * Math.sin(turn) + z * Math.cos(turn) };
-          });
+            return { x: x * Math.cos(turn) - z * Math.sin(turn), y: 0, z: x * Math.sin(turn) + z * Math.cos(turn) };
+          };
+          fly(400, toward, () => aside() < RING);
+          expect(at, what).toBeLessThan(8 / Math.sqrt(grip));
+          // A thumb that does not let go there does not send her out on the other side.
+          const held = toward();
+          fly(30, () => held, () => aside() > RING);
+          expect(aside(), what).toBeLessThan(RING);
+          fly(60, () => ({ x: 0, y: 0, z: 0 }));
           expect(aside(), what).toBeLessThan(RING);
           expect(Math.hypot(speed.x, speed.y, speed.z), what).toBeLessThan(0.005);
           // Half way in the thumb lets go, and she stops short of the other ship.
           fly(1000, () => ({ x: 0, y: 1, z: 0 }), () => off.y < 9);
+          expect(speed.y, what).toBeLessThan(1.1);
           fly(400, () => ({ x: 0, y: 0, z: 0 }));
           expect(off.y, what).toBeGreaterThan(1);
           expect(Math.abs(speed.y), what).toBeLessThan(0.005);
@@ -488,9 +501,27 @@ describe('the words for thumbs', () => {
           expect(speed.y, what).toBeLessThan(0.25);
           expect(aside(), what).toBeLessThan(RING);
         }
+    // A ship whose own pilot brings her here is not pushed back, whenever it begins.
+    for (const rests of [0, 3]) {
+      const waits = createDockHands();
+      const seen = createPushOfOther();
+      const off = { x: 0.1, y: 9, z: 0 };
+      const speed = { x: 0, y: 0, z: 0 };
+      let push = still;
+      for (let at = 0; at < 40; at += 1 / 30) {
+        if (at > 20 && at < 20.04) expect(speed.y).toBeGreaterThan(0.15);
+        const given = { x: push.x * 0.03, y: push.y * 0.03, z: push.z * 0.03 };
+        const theirs = at > rests && at < 20 && speed.y < 0.2 ? 0.03 : 0;
+        speed.y += (theirs + given.y) / 30;
+        off.y -= speed.y / 30;
+        push = waits({ off, speed, given, theirs: seen({ ...speed }, given, at), touch: 0.2, inLine: true, fits: true, ask: { ...still, y: at > 21 && at < 22 ? 1 : 0 }, push, at })!;
+      }
+      // (Once the own thumb has asked, letting go stops her as ever.)
+      expect(Math.abs(speed.y)).toBeLessThan(0.005);
+    }
     // Out of line she waits before the port, however long the thumb pushes.
     const hands = createDockHands();
-    const before = { off: { x: 0.6, y: 3, z: 0 }, speed: { x: 0, y: 0.2, z: 0 }, touch: 0.2, inLine: false, ask: { x: 0, y: 1, z: 0 }, push: { x: 0, y: 0, z: 0 } };
+    const before = { off: { x: 0.6, y: 3, z: 0 }, given: still, theirs: still, speed: { x: 0, y: 0.2, z: 0 }, touch: 0.2, inLine: false, ask: { x: 0, y: 1, z: 0 }, push: { x: 0, y: 0, z: 0 } };
     expect(hands({ ...before, fits: false, at: 0 })!.y).toBeLessThan(0);
     expect(hands({ ...before, fits: true, at: 0.1 })!.y).toBe(0);
   });
