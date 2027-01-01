@@ -196,7 +196,7 @@ describe('the path as one line', () => {
       expect(s.patches.planned.at(-1)!.endReason, name).toBe('closed');
       const far = look(defs, s, home, 9e8).texts;
       // Between which heights it goes round there, without a digit that the burn will not keep.
-      expect(far.map((t) => t.replace(/\s/g, ' ')).find((t) => t.startsWith('In orbit')), name).toMatch(/^In orbit, about \d+0 to \d+0 km high$/);
+      expect(far.map((t) => t.replace(/\s/g, ' ')).find((t) => t.startsWith('In orbit')), name).toMatch(/^In orbit, about \d\d0* to \d\d0* km high$/);
       expect(far.some((t) => t.startsWith(`${defs.bodies[moon]!.name} at T`)), `${name}: ${far.join(' / ')}`).toBe(true);
       // Where the burn is the lowest point of the new orbit, its height is told with the burn.
       const { map, camera, texts: near } = look(defs, s, moon, 2e7);
