@@ -30,7 +30,7 @@
     { "id": "cargo", "zoneA": "", "zoneB": "cabin", "at": [-0.705, -1.875, -0.66], "up": [0, 0, 1], "width": 1.25, "height": 1.25, "joint": "cargo" }
   ],
   "zones": [
-    { "id": "cabin", "pieces": [{ "at": [0, -0.45, 0.02], "size": [1.35, 4.6, 1.4] }], "up": [0, 0, 1], "volume": 8.3, "sealed": false, "sound": "cockpit-small", "light": "cabin-white" }
+    { "id": "cabin", "pieces": [{ "at": [0, -0.45, 0.02], "size": [1.35, 4.6, 1.4] }], "up": [0, 0, 1], "volume": 8.3, "sealed": false, "sound": "cockpit-small", "light": "cabin-white", "canopy": true }
   ],
   "solids": [
     { "kind": "box", "at": [0, -0.43, -0.74], "size": [1.44, 4.76, 0.12], "surface": "floor-room", "zone": "body" },

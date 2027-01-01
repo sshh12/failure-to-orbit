@@ -7,6 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { createMissionPilot, runHeadless } from '@/pilot';
+import { CONTROL_TICKS, TICKS_PER_SECOND } from '@/sim/clock';
 import { openSession, type DiagnosedSession } from '../../../tools/sim/realWorld';
 import { active, createRealTerrain, loadLibrary, settleTerrain } from './fixtures';
 import { hasAllTiles } from '../sim-island/lazyGround';
@@ -17,6 +18,12 @@ beforeAll(async () => {
 });
 
 const FRAME = 1 / 60;
+
+/** The steps up to the first control tick: one is due at the ticks that are whole multiples of `CONTROL_TICKS`. */
+const stepsToControl = (sim: DiagnosedSession): number => {
+  const over = Math.round(sim.scenario.startUt * TICKS_PER_SECOND) % CONTROL_TICKS;
+  return (CONTROL_TICKS - over) % CONTROL_TICKS;
+};
 
 interface FramesResult {
   sim: DiagnosedSession;
@@ -50,6 +57,12 @@ async function flyFrames(scenario: string, opts: { stopTick?: number; awaitTerra
     if (pilot.done || pilot.failure !== null) stop = true;
   };
   let frames = 0;
+  // Both loops give the pilot their first look on a control tick: where a capsule without range guidance comes down hangs on it.
+  const lead = stepsToControl(sim);
+  if (lead > 0) {
+    if (opts.awaitTerrain) await settleTerrain(sim);
+    sim.advance(lead / TICKS_PER_SECOND, onControlTick);
+  }
   while (!stop && frames < opts.maxFrames) {
     if (opts.awaitTerrain) await settleTerrain(sim);
     else if (frames % 4 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
@@ -68,9 +81,7 @@ describe.skipIf(!hasAllTiles())('the pilot through Sim.advance', () => {
     const headless = openSession(defs, 'qa-drogues', { terrain: await createRealTerrain(defs) });
     const run = await runHeadless(headless, createMissionPilot(defs, headless.scenario), { maxTicks: TICKS });
     expect(run.reason).toBe('tickLimit');
-    // A control tick is due at the ticks that are whole multiples of four: the steps up to the first one come before it.
-    const lead = (4 - (Math.round(headless.scenario.startUt * 120) % 4)) % 4;
-    expect(run.stats.steps).toBe(TICKS * 4 + lead);
+    expect(run.stats.steps).toBe(TICKS * CONTROL_TICKS + stepsToControl(headless));
     const frames = await flyFrames('qa-drogues', { stopTick: TICKS, awaitTerrain: true, maxFrames: 60 * 600 });
     expect(frames.ticks).toBe(TICKS);
     expect(frames.hashAtStop).toBe(headless.stateHash());

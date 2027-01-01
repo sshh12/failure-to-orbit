@@ -3,9 +3,9 @@
  * on the other side of the planet from the camera, which has no place on the near field's chart.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { FrameContext, RenderContext } from '@/core/contracts/render';
 import type { PartSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { Pose } from '@/core/contracts/frames';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { latLonToDir } from '@/core/geo/cubeSphere';
@@ -78,7 +78,7 @@ function frame(craft: readonly Craft[], ut = UT, spin = 0): FrameContext {
     return { id: c.id ?? `craft${i}`, bodyId: planet.id, r, rRoot: r, v: v3.addScaled(v3.cross(spinRoot, r), north, c.speed ?? 0), q, w: quat.rotateInv(q, v3.addScaled(spinRoot, dir, c.turn ?? 0)), boundingRadius: 400, parts: part, contact: { waterSubmersion: c.wet ?? 0, anyContact: c.situation === 'landed' }, situation: c.situation ?? 'flying' } as unknown as VesselSnapshot;
   });
   const body = { id: planet.id, qFixedToRoot: quat.identity(), rRoot: v3.zero(), spinRoot };
-  const snapshot = { ut, vessels: list, bodies: [body], events: [], followedVesselId: list[0]!.id, time: { clockKind: 'live', offset: 0, liveTick: ut * TICKS_PER_SECOND } };
+  const snapshot = { ut, vessels: list, bodies: [body], events: [], followedVesselId: list[0]!.id };
   return { displaySize: [2560, 1440], projUnjittered: [1, 0, 0, 0, 0, 2, 0, 0], snapshot, prevSnapshot: { ...snapshot, ut: ut - 0.02 }, vesselPose: () => ({ originRelCam: v3.scale(north, 60) }) } as unknown as FrameContext;
 }
 const swellAt = (dir: Vec3, ut = UT): number => physicsWaterHeight(t, 0, dir, ut);
@@ -264,12 +264,12 @@ describe('craft and the sea', () => {
 
   describe('of the world, that nobody sails', () => {
     /** One picture of a ship `m` north of the others' place; the followed craft flies far above. */
-    const passing = (m: number, ut: number, taken = false): FrameContext => {
+    const passing = (m: number, ut: number, taken = false, world = ut): FrameContext => {
       const f = frame([{ part: null, height: 5000 }], ut);
       const p = v3.scale(v3.normalize(v3.add(place, v3.scale(north, m / t.seaRadius))), t.seaRadius);
       const parts = [{ def: shipPart, craftId: taken ? 'ship' : 'any', localPos: v3.zero(), localRot: quat.identity(), modules: [] } as unknown as PartSnapshot];
       if (taken) f.snapshot.vessels.push({ ...f.snapshot.vessels[0]!, id: 'her-new-name', r: p, rRoot: p, v: v3.scale(north, 5), q: lying, parts, contact: { waterSubmersion: 0.3, anyContact: false } } as unknown as VesselSnapshot);
-      else f.snapshot.standing = [{ craft: 'ship', settlement: null, vehicleId: 'any', body: planet.id, poseRoot: { p, q: lying }, radius: 170, parts, channels: {}, revision: 0 }];
+      else f.snapshot.standing = [{ craft: 'ship', settlement: null, vehicleId: 'any', body: planet.id, poseRoot: { p, q: lying }, sails: { ut: world, came: [] }, radius: 170, parts, channels: {}, revision: 0 }];
       return f;
     };
 
@@ -309,9 +309,7 @@ describe('craft and the sea', () => {
       const speeds = (rate: number): number[] => {
         const v = vessels();
         return Array.from({ length: 80 }, (_, k) => {
-          const f = passing(k / 4, UT + 3600 + (rate * k) / 20);
-          Object.assign(f.snapshot.time, { clockKind: 'private', offset: 3600 * TICKS_PER_SECOND, liveTick: (UT + k / 20) * TICKS_PER_SECOND });
-          see(v, f);
+          see(v, passing(k / 4, UT + 3600 + (rate * k) / 20, false, UT + k / 20));
           return trackOf(v, 'ship')?.ways[0]!.points[0]!.speed ?? 5;
         });
       };
@@ -323,47 +321,13 @@ describe('craft and the sea', () => {
       // Four times as fast as the world's: 8 m/s of the pilot's seconds.
       for (let k = 0; k <= 100; k++) {
         const f = frame([{ id: 'boat', part: boatPart, speed: 8, north: 0.8 * k }], UT + 3600 + k / 10);
-        f.snapshot.standing = passing(k / 8, UT).snapshot.standing!;
-        Object.assign(f.snapshot.time, { clockKind: 'private', offset: 3600 * TICKS_PER_SECOND, liveTick: (UT + k / 40) * TICKS_PER_SECOND });
+        f.snapshot.standing = passing(k / 8, UT, false, UT + k / 40).snapshot.standing!;
         see(v, f);
       }
       const { points } = trackOf(v, 'boat').ways[0]!;
       expect(points[0]!.speed).toBeCloseTo(8, 1);
       expect(points[0]!.ut).toBeCloseTo(UT + 3610, 1);
       expect(trackOf(v, 'ship').ways[0]!.points[0]!.speed).toBeCloseTo(5, 1);
-    });
-
-    it('goes on as she did when the pilot goes from one clock to the other, and when the page knows none for a while', () => {
-      const v = vessels();
-      const speeds: number[] = [];
-      let [m, ut] = [0, UT];
-      /** The world's ships are drawn at `rate` of their speed, while the time says what it does. */
-      const go = (seconds: number, rate: number, time: (ut: number) => object): void => {
-        for (let k = 0; k < 20 * seconds; k++) {
-          ut += 1 / 20;
-          m += (5 * rate) / 20;
-          const f = passing(m, ut);
-          Object.assign(f.snapshot.time, time(ut));
-          see(v, f);
-          const [p] = trackOf(v, 'ship')?.ways[0]?.points ?? [];
-          if (p) speeds.push(p.speed);
-        }
-      };
-      const live = (s: number): object => ({ clockId: 'live', clockKind: 'live', offset: 0, liveTick: (s - 0.2) * TICKS_PER_SECOND });
-      const own = (s: number): object => ({ clockId: 'own', clockKind: 'private', offset: 3600 * TICKS_PER_SECOND, liveTick: (s - 0.2) * TICKS_PER_SECOND });
-      go(60, 1, live);
-      go(2, 0.9, own);
-      go(3, 1, own);
-      go(2, 1.1, live);
-      go(3, 1, live);
-      go(2, 0.9, own);
-      expect(Math.min(...speeds)).toBeGreaterThan(4.4);
-      expect(Math.max(...speeds)).toBeLessThan(5.6);
-      const before = trackOf(v, 'ship').ways[0]!.points.length;
-      expect(before).toBeGreaterThan(8);
-      go(2, 0, (s) => ({ clockId: null, clockKind: 'private', offset: 0, liveTick: (s + 3600) * TICKS_PER_SECOND }));
-      expect(trackOf(v, 'ship').ways[0]!.points.length).toBe(before);
-      expect(trackOf(v, 'ship').ways[0]!.points[0]!.speed).toBeCloseTo(4.5, 1);
     });
 
     it('that is met on a curve has come along it', () => {
@@ -382,6 +346,50 @@ describe('craft and the sea', () => {
       expect(points.length).toBeGreaterThan(8);
       const away = points.map((p) => v3.dist(p.at, v3.scale(place, t.seaRadius)));
       for (const d of away) expect(Math.abs(d - away[0]!)).toBeLessThan(2);
+    });
+
+    it('whose way is told has come along it, whatever she does now', () => {
+      const v = vessels();
+      /** She came from the east, and sails north since a minute. */
+      const came = (then: number): Vec3 => v3.scale(v3.normalize(v3.addScaled(v3.addScaled(place, east, (5 * Math.max(0, UT - 60 - then)) / t.seaRadius), north, (-5 * Math.min(60, UT - then)) / t.seaRadius)), t.seaRadius);
+      for (const s of [0, 0.3]) {
+        const f = passing(5 * s, UT + s);
+        f.snapshot.standing![0]!.sails = { ut: UT + s, came: Array.from({ length: 60 }, (_, i) => ({ ut: UT - 10 * i, p: came(UT - 10 * i), q: i < 6 ? lying : quat.mul(quat.fromAxisAngle(place, Math.PI / 2), lying) })) };
+        see(v, f);
+      }
+      const { points } = trackOf(v, 'ship').ways[0]!;
+      expect(UT - points.at(-1)!.ut).toBeGreaterThan(500);
+      const off = v3.sub(points.at(-1)!.at, points[0]!.at);
+      expect(v3.dot(off, east)).toBeGreaterThan(2000);
+    });
+
+    it('has her wake in the first picture of her where it is told how she came', () => {
+      const v = vessels();
+      const f = passing(0, UT);
+      f.snapshot.standing![0]!.sails!.came = [0, 10, 20].map((s) => ({ ut: UT - s, p: v3.scale(v3.normalize(v3.add(place, v3.scale(north, (-5 * s) / t.seaRadius))), t.seaRadius), q: lying }));
+      expect(see(v, f).wakes.size).toBeGreaterThan(0);
+      expect(trackOf(v, 'ship').ways[0]!.points[0]!.speed).toBeCloseTo(5, 2);
+    });
+
+    it('nobody saw for a while has come the way she is told to have come, not straight from where she was seen', () => {
+      const v = vessels();
+      /** She sails round a place 400 m east of her first one, at 5 m/s. */
+      const at = (ut: number): Pose => {
+        const a = (5 * (ut - UT)) / 400;
+        return { p: v3.scale(v3.normalize(v3.addScaled(v3.addScaled(place, east, (400 * (1 - Math.cos(a))) / t.seaRadius), north, (400 * Math.sin(a)) / t.seaRadius)), t.seaRadius), q: quat.mul(quat.fromAxisAngle(place, -a), lying) };
+      };
+      for (const s of [0, 0.3, 0.6, 180, 180.3, 180.6]) {
+        const f = passing(0, UT + s);
+        const thing = f.snapshot.standing![0]!;
+        thing.poseRoot = at(UT + s);
+        thing.sails = { ut: UT + s, came: Array.from({ length: 60 }, (_, i) => ({ ut: UT + s - 10 * i, ...at(UT + s - 10 * i) })) };
+        see(v, f);
+      }
+      const middle = v3.scale(v3.normalize(v3.addScaled(place, east, 400 / t.seaRadius)), t.seaRadius);
+      const { points } = trackOf(v, 'ship').ways[0]!;
+      expect(UT + 180 - points.at(-1)!.ut).toBeGreaterThan(300);
+      const away = v3.dist(points[0]!.at, middle);
+      points.slice(1).forEach((p, i) => expect(Math.abs(v3.dist(v3.lerp(p.at, points[i]!.at, 0.5), middle) - away)).toBeLessThan(5));
     });
 
     it('has her wake in a picture that is taken anew while time stands', () => {

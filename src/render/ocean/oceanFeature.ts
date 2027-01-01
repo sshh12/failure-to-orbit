@@ -1141,7 +1141,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       for (let i = 0; i < MAX_SWELL; i++) swellPrevPhase[i] = swellPrev.ampPhase[i * 4 + 1]!;
 
       // (On the lower levels the wakes are painted half as fine, without the waves the ships make.)
-      const plain = ['low', 'medium'].includes(coreOf(ctx).quality.level('effects'));
+      const level = coreOf(ctx).quality.level('effects');
+      const plain = level === 'low' || level === 'medium';
       const vf = vessels.update(frame, t, t.seaRadius - t.radius, pose.id, chart, ref, !plain);
       lastWetSlots = vessels.wetSlots;
       const rip = OceanVessels.rippleConstants(t);
@@ -1245,6 +1246,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
         splashFoamSpread: t.splashFoamSpread,
         wakes: vf.wakes,
         aloft: vf.aloft,
+        fewRays: level === 'low',
         seaLevel: t.seaRadius - t.radius,
         waveBound,
         chopScale,

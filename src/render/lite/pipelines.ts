@@ -108,7 +108,7 @@ export function createLayouts(device: GPUDevice): LiteLayouts {
       texture(7, '2d', F, 'depth'),
       { binding: 8, visibility: F, sampler: { type: 'comparison' } },
     ]),
-    mesh: layout('mesh', [uniform(0, F), texture(1, '2d-array'), texture(2, '2d-array')]),
+    mesh: layout('mesh', [uniform(0, F), texture(1, '2d-array'), texture(2, '2d-array'), uniform(3, F)]),
     ground: layout('ground', [texture(0, '2d-array'), texture(1, '2d-array'), texture(2, '2d-array'), texture(3, '2d-array'), texture(4, '2d', F, 'uint'), texture(5, '2d', GPUShaderStage.VERTEX, 'uint')]),
     pair: layout('pair', [texture(0), texture(1)]),
     one: layout('one', [texture(0)]),

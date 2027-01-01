@@ -149,6 +149,8 @@ export type Span = readonly [first: number, count: number];
 export interface LiteLook extends InstanceLook {
   /** Only its shadow is drawn. */
   casterOnly?: boolean;
+  /** The row of the room it is in (rooms.ts); left out: the open. */
+  room?: number;
 }
 
 interface Item {
@@ -227,7 +229,7 @@ export class LiteBatch implements MeshBatch {
     this.data.set(form.box, o + 12);
     const heat = i.temperature !== undefined && i.temperature > GLOWS_FROM ? this.owner.glowOf(i.temperature) : 0;
     this.data[o + 16] = heat;
-    this.data[o + 17] = i.fade ?? 1;
+    this.data[o + 17] = Math.min(1, i.fade ?? 1) + 2 * (i.room ?? 0);
     this.data[o + 18] = (i.emissiveScale ?? 1) * this.owner.exposure;
     this.data[o + 19] = Math.min(0.99, Math.max(0, i.frost ?? 0)) + Math.floor(Math.min(1, Math.max(0, i.soot ?? 0)) * 15);
     const tint = i.tint ?? NO_TINT;
