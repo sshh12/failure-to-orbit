@@ -31,9 +31,9 @@ import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
  * a parachute needs air, and nothing is judged where there is none (as `Readouts.chuteEnvelope`).
  * The vessel's own state keeps the judgement it steps with (a canopy above its altitude limit
  * fails by it), so the saved state and its hash are what they were. Default true: a caller that knows no
- * environment (a lab's display vessel) states the judgement as it is.
+ * environment (a lab's display vessel) states the judgement as it is. `tick`: the one the joints are shown at; without it where they are sent.
  */
-export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[] {
+export function vesselPartSnapshots(vessel: Vessel, inAir = true, tick = Infinity): PartSnapshot[] {
   structureOf(vessel);
   return vessel.parts.map((p) => {
     const [temp, maxTemp] = partSkinTemperature(p.temps, p.def.thermal.surfaces);
@@ -41,7 +41,7 @@ export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[
     const defs = p.def.resources ?? [];
     for (let k = 0; k < defs.length; k++) resources[defs[k]!.resource] = p.resources[k]!;
     const craft = vessel.crafts[p.craft]!;
-    const channels = channelsOf(p);
+    const channels = channelsOf(p, tick);
     const part: PartSnapshot = {
       instanceId: p.instanceId,
       craftId: craft.craftId,
@@ -96,6 +96,8 @@ export interface WorldSideSnapshotFields {
    * point or not at all). Everything else is stated as for any vessel. Absent = false.
    */
   poseOnly?: boolean;
+  /** The tick the joints are shown at. Absent: where they are sent. */
+  tick?: number;
 }
 
 /** The craft of a vessel as the snapshot shows them, base craft first. */
@@ -161,7 +163,7 @@ export function toVesselSnapshot(vessel: Vessel, world: WorldSideSnapshotFields)
     mass: vessel.mp.mass,
     comLocal: v3.clone(vessel.mp.com),
     boundingRadius: st.boundingRadius,
-    parts: world.poseOnly ? [] : vesselPartSnapshots(vessel, world.inAir ?? true),
+    parts: world.poseOnly ? [] : vesselPartSnapshots(vessel, world.inAir ?? true, world.tick),
     aero: {
       q: a.q,
       mach: reportedMach(vessel),

@@ -459,6 +459,7 @@ export function buildSnapshot(s: SnapshotSource): SimSnapshot {
       // The air at the vessel now (the rule of `Readouts.chuteEnvelope`): without it no chute envelope is stated.
       inAir: e.env.atmosphereAt(v3.len(e.r) - e.env.radius).density > 0,
       poseOnly: s.relevant ? !s.relevant(e) : false,
+      tick: s.tick,
     });
     for (const c of snap.crafts) if (c.ownerId !== null) c.ownerCallsign = s.callsignOf(c.ownerId);
     if (e.pilot !== null) snap.helm = { ...snap.helm, accountId: e.pilot, callsign: s.callsignOf(e.pilot) };

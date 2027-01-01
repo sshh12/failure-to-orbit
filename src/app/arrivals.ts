@@ -15,6 +15,7 @@
  */
 import type { RoundTrip } from './load/line';
 import type { Lane, LoadQueue } from './load/queue';
+import type { PictureFeatures } from './picture';
 
 export type Moment = 'clickable' | 'controllable' | 'ahead' | 'better';
 const MOMENTS: readonly Moment[] = ['clickable', 'controllable', 'ahead', 'better'];
@@ -25,10 +26,19 @@ export interface Arrival {
   moment: Moment;
   /** About how many bytes cross the link for it. */
   bytes: number;
-  /** Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to report, and counts as an answer here. */
-  ask(): Promise<unknown>;
+  /**
+   * Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to
+   * report, and counts as an answer here. `of`: the features of another renderer than the one on the screen; `behind`: nobody waits
+   * for it there yet.
+   */
+  ask(of?: PictureFeatures, behind?: boolean): Promise<unknown>;
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
+  /**
+   * The features of a renderer that takes the place of another are asked for it too: 'before' it is seen, or 'behind' that, for until
+   * then both are held. What is of the place the player is at comes before, whatever it says here.
+   */
+  ofPicture?: 'before' | 'behind';
   /** Memory it holds when it is in, bytes: what only makes things better is left out where that does not fit. */
   holds?: number;
 }
@@ -50,6 +60,12 @@ export interface Arrivals {
   step(state: { scene: boolean; calm: boolean; line?: RoundTrip | null }): void;
   /** The player no longer goes there: what is only `ahead` and has not been asked for is taken off the table. */
   forget(...what: string[]): void;
+  /** The player goes to a place, or is there: these rows are its. */
+  goTo(...rows: Arrival[]): void;
+  /** Another renderer is about to take the place of the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's: for what is due before at once, and for the rest in a calm moment. */
+  nextPicture(of: PictureFeatures | null, seen?: boolean): void;
+  /** It has what it is asked for now. */
+  nextPictureReady(): boolean;
   /** Its answer is here. */
   isIn(what: string): boolean;
   report(): ArrivalReport[];
@@ -60,6 +76,22 @@ const laneOf = (row: Arrival): Lane => (row.moment === 'clickable' ? 'now' : row
 export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
   const rows: (Arrival & ArrivalReport & { lane: Lane | null })[] = [];
   let scene = false;
+  /** The rows of the place the player is at. */
+  let here: ReadonlySet<string> = new Set();
+  let next: { of: PictureFeatures; seen: boolean; asked: Set<string>; out: number } | null = null;
+  /** What it has not been asked for yet. */
+  const due = (to: NonNullable<typeof next>) => rows.filter((r) => r.ofPicture && r.askedAt !== null && !to.asked.has(r.what) && (to.seen || r.ofPicture === 'before' || here.has(r.what)));
+  const askNext = (calm: boolean): void => {
+    const to = next;
+    if (!to || (to.seen && !calm)) return;
+    const list = due(to).sort((a, b) => Number(here.has(b.what)) - Number(here.has(a.what)) || MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment));
+    const over = (): void => void to.out--;
+    for (const row of list) {
+      to.asked.add(row.what);
+      to.out++;
+      row.ask(to.of, to.seen).then(over, over);
+    }
+  };
   /** Hand the queue what can be asked for, and what has become more pressing. */
   const hand = (): void => {
     rows.forEach((row, by) => {
@@ -76,6 +108,8 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
         ...(row.holds !== undefined ? { holds: row.holds } : {}),
         run: () => {
           row.askedAt = now();
+          // (Of the one that is seen: a row that is asked for from now on goes to no other.)
+          if (next?.seen) next.asked.add(row.what);
           return row.ask();
         },
       });
@@ -84,19 +118,25 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
       answer.then(answered, answered);
     });
   };
+  const add = (...more: Arrival[]): void => {
+    for (const row of more) {
+      const known = rows.find((r) => r.what === row.what);
+      if (!known) rows.push({ ...row, askedAt: null, inAt: null, lane: null });
+      else if (MOMENTS.indexOf(row.moment) < MOMENTS.indexOf(known.moment)) known.moment = row.moment;
+    }
+    hand();
+  };
   return {
-    add(...more) {
-      for (const row of more) {
-        const known = rows.find((r) => r.what === row.what);
-        if (!known) rows.push({ ...row, askedAt: null, inAt: null, lane: null });
-        else if (MOMENTS.indexOf(row.moment) < MOMENTS.indexOf(known.moment)) known.moment = row.moment;
-      }
-      hand();
+    add,
+    goTo(...place) {
+      here = new Set(place.map((r) => r.what));
+      add(...place);
     },
     step(state) {
       scene = state.scene;
       hand();
       queue.step({ calm: state.calm, line: state.line ?? null });
+      askNext(state.calm);
     },
     forget(...what) {
       for (const w of what) {
@@ -106,6 +146,12 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
         queue.forget(w);
       }
     },
+    nextPicture(of, seen = false) {
+      if (of === null) next = null;
+      else if (next?.of === of) next.seen = seen;
+      else next = { of, seen, asked: new Set(), out: 0 };
+    },
+    nextPictureReady: () => next === null || (next.out === 0 && due(next).length === 0),
     isIn: (what) => rows.some((r) => r.what === what && r.inAt !== null),
     report: () => rows.map(({ what, moment, bytes, askedAt, inAt }) => ({ what, moment, bytes, askedAt, inAt })),
   };
