@@ -299,6 +299,12 @@ export class InProcessServer implements ServerHost {
         if (island.tick % 4 === 0 || island.tick % 4 === this.pumpResidue.get(islandId)) this.hashes.set(`${islandId}@${island.tick}`, this.ticks.note(island));
         this.notePoses(island);
       },
+      // (ANOTHER ISLAND WAS TAKEN IN AT THE TICK IT STANDS AT: whoever is sent the island of that tick is sent it with them.)
+      journal: (islandId, row) => {
+        const island = row.kind === 'margins' ? this.host.islands.get(islandId)?.island : undefined;
+        const key = island && `${islandId}@${island.tick}`;
+        if (island && key && this.hashes.has(key)) this.hashes.set(key, this.ticks.note(island));
+      },
       // (What a session's stream is offered of the island's outcomes: a tick one of them will still change is not settled, `Bot.compare`.)
       ops: (islandId, ops) => this.outcomes.note(islandId, ops),
       events: (source, events) => {

@@ -156,6 +156,8 @@ export interface Plan {
   final?: number;
   /** On the first pass they aim so much too far, m. */
   long?: number;
+  /** They have come in before and stand with the parking brake set. */
+  again?: boolean;
 }
 
 /** Nose wheel: what full stick turns it by, rad; from there to the main wheels, m; slower than this it turns all the way, m/s. */
@@ -238,6 +240,7 @@ export class DeckPilot {
     switch (this.stage) {
       case 'start':
         this.#once('engine');
+        if (plan.again) this.#once('park');
         if (age > 4) this.#go('taxi', s);
         break;
       case 'taxi':
@@ -288,6 +291,7 @@ export class DeckPilot {
         break;
       case 'stopped':
         this.#hands({ power: 0, brake: 1 });
+        if (age > 0.5) this.#once('hook');
         if (age > 1.5) this.#once('park');
         if (age > 3) this.#once('engine');
         if (age > 4) this.#go('stands', s);

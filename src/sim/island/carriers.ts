@@ -18,6 +18,7 @@
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { CatapultModuleDef } from '@/core/contracts/machines';
+import type { PartKey } from '@/core/contracts/ids';
 import type { DeviceHit, Hold, SupportHit, SupportQuery } from '@/core/contracts/support';
 import { mat3 } from '@/core/math/mat';
 import { clamp } from '@/core/math/scalar';
@@ -39,6 +40,7 @@ import { atRest, type Burden, fallAsleep, holdOn, type Laid, landed, ride, stand
 import { moored } from '../support/moored';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
+import { partDir, partPoint } from '../vessel/geometry';
 import { findPart, findPartByKey } from '../vessel/ids';
 import { partDryMass } from '../vessel/massProps';
 import type { Probe } from '../vessel/structure';
@@ -323,17 +325,49 @@ export function devicesNear(island: IslandImpl, type: string, at: Vec3, reach: n
   return out;
 }
 
-/** Somebody on foot on a member is within `reach` of the line from `a` to `b`, between two steps. */
-export function someoneNear(island: IslandImpl, a: Vec3, b: Vec3, reach: number): boolean {
-  const way = v3.sub(b, a);
-  return island.persons.some(({ person: { mode, frame, p } }) => {
-    const on = mode === 'station' || frame.kind !== 'part' ? null : island.carrying.frames.moverOf(frame);
-    if (on === null) return false;
-    const at = partMotion(on.part, frame.kind === 'part' ? frame.joint : undefined, island.tick, 1);
-    const { r, q } = on.mover.vessel;
-    const x = v3.sub(v3.add(r, quat.rotate(q, v3.add(at.p, quat.rotate(at.q, p)))), a);
-    return v3.dist(x, v3.scale(way, clamp(v3.dot(x, way) / v3.lenSq(way), 0, 1))) <= reach;
-  });
+/** So far over or under the way something is on another deck, m. */
+const ANOTHER_DECK = 4;
+/** What is left between two craft that pass, and between a craft and somebody on foot, m. */
+const PASSES = { craft: 0.3, person: 1 } as const;
+
+/**
+ * What the craft `own` would run into on its way from `a` to `b` along the deck of `on`, `half` of its breadth to either side: somebody on
+ * foot, or another craft that stands there. Between two steps.
+ */
+export function inTheWay(island: IslandImpl, own: Vessel, on: PartKey, a: Vec3, b: Vec3, up: Vec3, half: number): 'somebody' | 'something' | null {
+  const along = v3.normalize(v3.reject(v3.sub(b, a), up));
+  const side = v3.cross(along, up);
+  const length = v3.dot(v3.sub(b, a), along);
+  /** In the plane of the deck: along the way and to its side; null = on another deck. */
+  const flat = (p: Vec3): [number, number] | null => {
+    const d = v3.sub(p, a);
+    return Math.abs(v3.dot(d, up)) > ANOTHER_DECK ? null : [v3.dot(d, along), v3.dot(d, side)];
+  };
+  for (const { person } of island.persons) {
+    const { mode, frame, p } = person;
+    const by = mode === 'station' || frame.kind !== 'part' ? null : island.carrying.frames.moverOf(frame);
+    if (by === null || frame.kind !== 'part') continue;
+    const at = partMotion(by.part, frame.joint, island.tick, 1);
+    const { r, q } = by.mover.vessel;
+    const x = flat(v3.add(r, quat.rotate(q, v3.add(at.p, quat.rotate(at.q, p)))));
+    if (x !== null && Math.hypot(x[0] - clamp(x[0], 0, length), x[1]) <= half + PASSES.person) return 'somebody';
+  }
+  for (const { vessel: v } of island.recs) {
+    if (v === own || findPart(v, on) >= 0) continue;
+    for (const p of v.parts) {
+      const { radius, yMin, yMax } = p.def.bounds;
+      const middle = flat(v3.add(v.r, quat.rotate(v.q, partPoint(p, [0, (yMin + yMax) / 2, 0]))));
+      if (middle === null) continue;
+      // (Its outline from above is no more than this to either side of the way and along it, however it is turned.)
+      const nose = quat.rotate(v.q, partDir(p, [0, 1, 0]));
+      const [l, s] = [Math.abs(v3.dot(nose, along)), Math.abs(v3.dot(nose, side))];
+      const long = (yMax - yMin) / 2;
+      const beside = Math.abs(middle[1]) - (radius * l + long * s);
+      const beyond = Math.abs(middle[0] - clamp(middle[0], 0, length)) - (long * l + radius * s);
+      if (beyond <= 0 && beside <= half + PASSES.craft) return 'something';
+    }
+  }
+  return null;
 }
 
 /** A member that goes its own way in the tick under way is followed through it. */

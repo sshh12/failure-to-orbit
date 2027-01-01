@@ -541,6 +541,42 @@ describe('a catapult', () => {
     expect(shield(island)).toBe(0);
   });
 
+  it('shoots nobody off while a wing would take somebody along, or another craft stands on the way', () => {
+    const { island } = under('hull');
+    onShuttle(island, JET, 'a');
+    flapsOut(island, 'a');
+    run(island, 1);
+    expect(press(island, 'catapult')).toBeNull();
+    power(island, 1);
+    const [from, to] = track(0);
+    const way = v3.normalize(v3.sub(to, from));
+    const wing = s.defs.parts[JET]!.bounds.radius;
+    /** Somebody comes so far to the side of the track. */
+    const beside = (who: string, off: number): void => {
+      const at = v3.addScaled(v3.lerp(from, to, 0.3), v3.cross(way, v3.unitZ()), off);
+      expect(island.applyInput(input(island.tick, { kind: 'enter', person: encodePerson(onFoot(who, at)) } as never, who))).toMatchObject({ accepted: true });
+      run(island, 0.1);
+    };
+    for (const side of [-1, 1]) {
+      beside('eve', side * wing * 0.9);
+      expect(press(island, 'launch')).toBe('Somebody is on the track');
+      expect(island.applyInput(input(island.tick, { kind: 'exit', account: 'eve' } as never, 'eve'))).toMatchObject({ accepted: true });
+    }
+    onShuttle(island, 'launched', 'parked', { off: -0.5 * v3.dist(from, to), pilot: 'bea' });
+    run(island, 0.1);
+    expect(press(island, 'launch')).toBe('Something stands on the track');
+    island.remove('parked', 'removed');
+    // Who watches from a step beyond the wings is in nobody's way, and neither is the next one on the other catapult.
+    onShuttle(island, 'launched', 'next', { catapult: 1, pilot: 'bea' });
+    beside('eve', wing + 1.5);
+    beside('ivo', -wing - 1.5);
+    const stood = island.persons.map(({ person }) => ({ ...person.p }));
+    expect(press(island, 'launch')).toBeNull();
+    run(island, 4);
+    expect(onDeck(island, 'a').y).toBeGreaterThan(to.y);
+    for (const { person } of island.persons) expect(v3.dist(person.p, stood.shift()!)).toBeLessThan(1e-3);
+  });
+
   /** It is at rest where it stands: on the deck, or, with its nose wheel on it, on the shuttle. */
   function sleeps(island: Island, id: string, on: 'deck' | 'shuttle' = 'deck'): void {
     const v = vessel(island, id);
