@@ -575,6 +575,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     plans: stores.plans,
     upNow: () => line?.orders.upNow() ?? null,
     goal: async (ask, found) => live().orders.goal(ask, found),
+    takeBack: async (found) => live().orders.takeBack(found),
     settle: async (settlement, op) => live().orders.settle(settlement, op),
   };
 

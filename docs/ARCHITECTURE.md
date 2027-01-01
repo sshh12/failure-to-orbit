@@ -168,7 +168,8 @@ is in now: `plan()` is pure and keeps nothing. So engaging again after any inter
 thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A plan is a list of
 **legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
 key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). The page asks
-both in the same words (`src/app/goalPorts.ts`) and shows only what it was told; nobody is led on a server yet. It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+both in the same words (`src/app/goalPorts.ts`) and shows only what it was told; nobody is led on a server yet. What a page has asked for is a command it can take back until it has heard
+the answer, and the ship is then at what it was at before. It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
 mission is a script of `bots/`; the engine knows neither. A launch that is given to Auto in the menu is still flown to orbit by the page's own ascent autopilot (`src/pilot`).
 
 ## 8. Whose it is

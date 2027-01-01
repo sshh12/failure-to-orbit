@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 36;
+export const WIRE_PROTOCOL_VERSION = 38;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -169,7 +169,9 @@ export interface GoalMessage {
   ask:
     | { kind: 'set'; id: GoalId | null; enter: EnterRequest | null; tasks: Task[]; after: GoalId[]; coast: 'soon' | 'live' }
     | { kind: 'preview'; enter: EnterRequest | null; tasks: Task[] }
-    | { kind: 'resume' | 'hold' | 'cancel'; id: GoalId };
+    | { kind: 'resume' | 'hold' | 'cancel'; id: GoalId }
+    /** What was asked for with that command of the same session is wanted no more: the ship goes on as if it had never been asked, also where the way had been found by then. */
+    | { kind: 'takeBack'; cmdId: number };
 }
 
 /** 22, up: documents the client does not have. */

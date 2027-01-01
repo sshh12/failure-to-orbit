@@ -50,6 +50,8 @@ interface Choice {
   answer: Way | null;
   /** Auto was pressed for something that hardly succeeds. */
   sure: boolean;
+  /** Auto was pressed, and no word came of it: it may be under way all the same. */
+  unheard?: boolean;
 }
 
 /** Frames between two looks at what there is to pick. */
@@ -289,7 +291,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (wanted !== null) return;
     const mine = (wanted = { title, takeBack: (): void => undefined });
     mine.takeBack = asks((no) => {
-      if (wanted === mine) wanted = null;
+      // (The page may be gone by now.)
+      if (wanted !== mine) return;
+      wanted = null;
       done(no);
     });
   };
@@ -303,8 +307,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
         return;
       }
       const at = record();
-      if (at !== null && at.state !== 'flying') readOf = at.id;
-      choice = { goal, title, answer: no, sure: false };
+      // (Its card would say the same. What the server still has in hand for the ship goes on.)
+      if (at !== null && (port.all === null ? at.state !== 'flying' : isOver(at))) readOf = at.id;
+      choice = { goal, title, answer: no, sure: false, unheard: no.open };
       open = true;
       draw();
     });
@@ -364,8 +369,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     else {
       if (guide !== null) endGuide();
       // (Auto keeps what it is at until there is a way to somewhere else.)
-      else if (at !== null && !(what === 'other' && (at.state === 'flying' || at.state === 'waiting'))) {
-        if (!isOver(at)) port.cancel(at.id);
+      else if (at !== null && !(what === 'other' && (at.state === 'flying' || at.state === 'waiting' || (at.state === 'held' && port.all !== null)))) {
+        // (A journey the server has in hand is called off by that name only: put away it stands in the list.)
+        if (!isOver(at) && (port.all === null || what === 'callOff')) port.cancel(at.id);
         readOf = at.id;
       }
       if (what === 'other') show(true);
@@ -597,6 +603,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       if (!flies()) letGo = null;
       const at = record();
       const plan = at === null ? null : port.plan(at.id);
+      // (Whoever put it away did so while it did not fly.)
+      if (at?.state === 'flying' && guide === null && readOf === at.id) readOf = null;
+      if (choice?.unheard && (at?.state === 'flying' || at?.state === 'waiting') && goalText(at.tasks[at.task]!.goal, s, defs) === choice.title) show(false);
       if (at !== null && plan !== null && flown?.plan !== plan) flown = { id: at.id, plan, leg: 0 };
       if (at?.state === 'flying' && flown?.id === at.id && at.leg !== null) {
         const next = flown.plan.legs.findIndex((l, i) => i >= flown!.leg && l.kind === at.leg!.kind);
@@ -612,6 +621,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       port.frame(wanted === null);
     },
     stop() {
+      wanted = null;
       practice?.stop();
       panel.dispose();
       step.root.remove();

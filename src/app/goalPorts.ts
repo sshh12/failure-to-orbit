@@ -2,6 +2,8 @@
  * WHO KEEPS THE GOALS OF A FLIGHT. In practice the page's own session flies them, and a page that is shut has none. In the shared universe
  * the server does, also while nobody looks: the page asks and is told. What picks and shows them (goalPicker.ts) asks both the same way.
  */
+import type { PlanFound } from '@/client/link';
+import type { CommandResult } from '@/core/contracts/controls';
 import type { CraftId, GoalId } from '@/core/contracts/ids';
 import type { Capabilities, FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
 import type { SimSnapshot } from '@/core/contracts/sim';
@@ -10,7 +12,7 @@ import { type FlyerView, linkedPort, stateOf } from '@/plan/flyer';
 import { type Offer, offersFor, type Target } from '@/plan/offers';
 import { isGivenUp } from '@/plan/say';
 import { capabilitiesOf } from '@/plan/state';
-import { type Planner, practiceGoals } from '@/session/practiceGoal';
+import { type Planner, type PracticeAsk, practiceGoals } from '@/session/practiceGoal';
 import type { GameScene } from './gamePart';
 import { createPlanner } from './planner';
 import type { UniverseLink } from './universeLink';
@@ -102,7 +104,7 @@ export function practicePort(g: GameScene, planner?: Planner): GoalPort | null {
     if (news.cmdId !== null) waiting.delete(news.cmdId);
     take?.(news.answer);
   }
-  const ask = (what: GoalMessage['ask'], take: (way: Way) => void): number => {
+  const ask = (what: PracticeAsk, take: (way: Way) => void): number => {
     const id = ++cmd;
     waiting.set(id, (answer) => take(wayOf(answer)));
     const said = goals.ask(what, id);
@@ -114,7 +116,7 @@ export function practicePort(g: GameScene, planner?: Planner): GoalPort | null {
     waiting.delete(id);
     queue = queue.filter((x) => x.cmd !== id);
   };
-  const flies = (what: GoalMessage['ask'], done: (no: NoWay | null) => void, back: GoalMessage['ask']): TakeBack => {
+  const flies = (what: PracticeAsk, done: (no: NoWay | null) => void, back: PracticeAsk): TakeBack => {
     const id = ask(what, (way) => done(way.ok ? null : way));
     return () => {
       forget(id);
@@ -154,11 +156,6 @@ export function practicePort(g: GameScene, planner?: Planner): GoalPort | null {
   };
 }
 
-/** Somebody waits for an answer, until they have it or want it no more. */
-interface Wish {
-  waits: boolean;
-}
-
 const LOST = noWay('The link to the server was lost. Ask again.', true);
 /** What is over is of the ship on the page for this long, ms; after that it is in the list alone. */
 const FRESH_MS = 600_000;
@@ -172,30 +169,31 @@ export function serverPort(g: GameScene, link: Pick<UniverseLink, 'orders' | 'ab
   const goals = (): readonly GoalRecord[] => orders.goals.get();
   const atWork = (ship: CraftId | null): GoalRecord | null =>
     goals().filter((r) => r.craft !== null && r.craft === ship && !isOver(r)).sort((a, b) => FIRST.indexOf(a.state) - FIRST.indexOf(b.state) || b.at - a.at)[0] ?? null;
-  /** Ships whose goal was taken back before the server had said how it calls it, with the goals it knew by then: what comes beside those is called off. */
-  let unwanted: { ship: CraftId | null; known: ReadonlySet<GoalId> }[] = [];
-  /** Goals that are to take their ship again, and no word of it yet. */
-  let resumed: { goal: GoalId; wish: Wish; done(no: null): void }[] = [];
   let mine: { vessel: string; craft: CraftId } | null = null;
   let caps: { of: string; are: Capabilities } | null = null;
 
-  const tell = (kind: 'resume' | 'hold' | 'cancel', id: GoalId): void => {
+  /** Done without a word; what is not, is said. */
+  const tell = (answer: Promise<CommandResult>): void => {
     const no = (reason: string): void => g.notify(reason, 'caution');
-    void orders.goal({ kind, id }).then(({ ok, reason }) => void (!ok && no(reason ?? 'The server does not take it.')), () => no(LOST.reason));
+    void answer.then(({ ok, reason }) => void (!ok && no(reason ?? 'The server does not take it.')), () => no(LOST.reason));
   };
-  const ask = (what: GoalMessage['ask'], take: (way: Way) => void, late?: (way: Way, goal: GoalId | null) => void): Wish => {
-    const wish: Wish = { waits: true };
-    let over = false;
-    const end = (way: Way, goal: GoalId | null = null): void => {
-      if (over) return;
-      over = true;
-      if (wish.waits) {
-        wish.waits = false;
-        take(way);
-      } else late?.(way, goal);
+  const ask = (what: GoalMessage['ask'], take: (way: Way) => void): { found: PlanFound; end(): boolean } => {
+    let waits = true;
+    /** True the first time. */
+    const end = (): boolean => {
+      const first = waits;
+      waits = false;
+      return first;
     };
-    void orders.goal(what, (answer, goal) => end(answer === null ? LOST : wayOf(answer), goal)).then(({ ok, reason }) => void (!ok && end(noWay(reason ?? LOST.reason, true))), () => end(LOST));
-    return wish;
+    const answered = (way: Way): void => void (end() && take(way));
+    const found: PlanFound = (answer) => answered(answer === null ? LOST : wayOf(answer));
+    void orders.goal(what, found).then(({ ok, reason }) => void (!ok && answered(noWay(reason ?? LOST.reason, true))), () => answered(LOST));
+    return { found, end };
+  };
+  /** (The way may be found already, and the word of it still on the line: the server sees to it that the ship is at what it was before.) */
+  const flies = (what: GoalMessage['ask'], done: (no: NoWay | null) => void): TakeBack => {
+    const { found, end } = ask(what, (way) => done(way.ok ? null : way));
+    return () => void (end() && tell(orders.takeBack(found)));
   };
   const shipOf = (s: SimSnapshot): CraftId | null => {
     const { activeVesselId } = s;
@@ -224,50 +222,15 @@ export function serverPort(g: GameScene, link: Pick<UniverseLink, 'orders' | 'ab
       return offersFor(target, { craft, body, landed, loads, heldBy, carries: loads[0] ?? null }, caps.are, defs.bodies);
     },
     look(goal, take) {
-      const wish = ask({ kind: 'preview', enter: null, tasks: [{ craft: 'mine', goal }] }, take);
-      return () => void (wish.waits = false);
+      const { end } = ask({ kind: 'preview', enter: null, tasks: [{ craft: 'mine', goal }] }, take);
+      return () => void end();
     },
-    set(goal, done) {
-      const ship = shipOf(g.snapshot());
-      const had = atWork(ship);
-      const gone = { ship, known: new Set(goals().map((r) => r.id)) };
-      const wish = ask({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, (way) => done(way.ok ? null : way), (way, id) => {
-        if (way.ok && id !== null && unwanted.includes(gone)) tell('cancel', id);
-        unwanted = unwanted.filter((x) => x !== gone);
-      });
-      return () => {
-        if (!wish.waits) return;
-        wish.waits = false;
-        // (A ship that had a goal keeps it, as it was.)
-        if (had === null) unwanted.push(gone);
-        else tell(had.state === 'flying' ? 'resume' : 'hold', had.id);
-      };
-    },
-    resume(id, done) {
-      const wish = ask({ kind: 'resume', id }, (way) => done(way.ok ? null : way));
-      resumed.push({ goal: id, wish, done });
-      return () => {
-        if (wish.waits) tell('hold', id);
-        wish.waits = false;
-      };
-    },
-    hold: (id) => tell('hold', id),
-    cancel: (id) => tell('cancel', id),
+    set: (goal, done) => flies({ kind: 'set', id: null, enter: null, tasks: [{ craft: 'mine', goal }], after: [], coast: 'soon' }, done),
+    resume: (id, done) => flies({ kind: 'resume', id }, done),
+    hold: (id) => tell(orders.goal({ kind: 'hold', id })),
+    cancel: (id) => tell(orders.goal({ kind: 'cancel', id })),
     settle: () => undefined,
-    frame() {
-      // (One that waits goes on by itself, and is answered by no way.)
-      for (const { goal, wish, done } of resumed) {
-        if (!wish.waits || goals().find((r) => r.id === goal)?.state === 'held') continue;
-        wish.waits = false;
-        done(null);
-      }
-      resumed = resumed.filter(({ wish }) => wish.waits);
-      unwanted = unwanted.filter(({ ship, known }) => {
-        const came = goals().find((r) => r.craft === ship && !known.has(r.id) && !isOver(r));
-        if (came) tell('cancel', came.id);
-        return came === undefined;
-      });
-    },
+    frame: () => undefined,
     tick: null,
     view: null,
     all: { goals, upNow: () => orders.upNow() },

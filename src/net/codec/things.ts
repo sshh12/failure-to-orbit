@@ -267,12 +267,13 @@ function goals(ids: Codec<string>): { task: Codec<Task>; goal: Codec<Goal> } {
 const asked = array(goals(said).task, MAX_TASKS);
 type Asked = GoalMessage['ask'];
 type OnGoal<K extends string> = K extends string ? { kind: K; id: GoalId } : never;
-export const goalAsk: Codec<Asked> = union<Extract<Asked, { kind: 'set' | 'preview' }> | OnGoal<'resume' | 'hold' | 'cancel'>, 'kind'>('kind', {
+export const goalAsk: Codec<Asked> = union<Extract<Asked, { kind: 'set' | 'preview' | 'takeBack' }> | OnGoal<'resume' | 'hold' | 'cancel'>, 'kind'>('kind', {
   set: { id: nullable(said), enter: nullable(enterRequest), tasks: asked, after: array(said, MAX_GOALS), coast: enumOf(['soon', 'live'] as const) },
   preview: { enter: nullable(enterRequest), tasks: asked },
   resume: { id: said },
   hold: { id: said },
   cancel: { id: said },
+  takeBack: { cmdId: uint },
 });
 
 const goalRecord: Codec<GoalRecord> = struct<GoalRecord>({

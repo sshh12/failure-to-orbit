@@ -312,7 +312,7 @@ export class ShardCore {
   private readonly inputCounts = { applied: 0, noSession: 0, noSeat: 0, acksTold: 0, droppedQueued: 0, ackedThenDropped: 0, droppedCommands: 0 };
   /** Per account, the host's number of each command the island queued for its stamp -> the client's `cmdId`, and whether it still waits for its answer (the newest). */
   private readonly hostCmds = new Map<string, Map<number, { cmdId: number; awaited: boolean }>>();
-  /** Per account, the acts its session (`token`) has given and what each was answered (null: not yet), the newest. A line that broke before the answer has them sent again, and pressed once is done once. */
+  /** Per account, the acts and goals its session (`token`) has given and what each was answered (null: not yet), the newest. A line that broke before the answer has them sent again, and pressed once is done once. */
   private readonly actsTaken = new Map<string, { token: string; answers: Map<number, ActAnswer | null> }>();
   /** Per account, the host's number of each lever sample the island took -> the client's own number of it (the newest `HOST_SEQS_KEPT`). */
   private readonly hostSeqs = new Map<string, Map<number, number>>();
@@ -987,12 +987,13 @@ export class ShardCore {
 
   /** A goal is given, held, taken up again or called off; how its plan went is told with the goals. */
   private goal(s: ShardSession, { ask, cmdId }: Extract<ClientMessage, { type: 'goal' }>): void {
+    if (this.sentAgain(s, cmdId)) return;
     const enter = ask.kind === 'set' || ask.kind === 'preview' ? ask.enter : null;
     // (A launch is judged as if its owner had asked for it themselves.)
     const no = enter === null ? null : refusalOf({ type: 'enter', reqId: 0, request: enter }, this.deps.defs, this.port.clocks);
     this.carried.add('goal');
-    this.house.asks(s);
-    this.answer(s, cmdId, no ?? this.house.ask(s.accountId, ask, cmdId));
+    const reason = no ?? this.house.ask(s.accountId, ask, { page: s.token, id: cmdId });
+    this.answerAct(s, { t: 'cmd', session: s.n, cmdId, ok: reason === null, appliedTick: null, reason, alternative: null });
     this.host.settle();
     this.dir.shipsDue(s.n);
   }
@@ -1031,12 +1032,7 @@ export class ShardCore {
     const vesselId = this.port.pilots.get(s.accountId)?.vesselId ?? '';
     if (vesselId === '' && !this.host.walks(s.accountId)) return this.answer(s, m.cmdId, 'You are not in the world yet');
     let cmds = this.hostCmds.get(s.accountId);
-    let taken = this.actsTaken.get(s.accountId);
-    if (taken?.token !== s.token) this.actsTaken.set(s.accountId, (taken = { token: s.token, answers: new Map() }));
-    const before = taken.answers.get(m.cmdId);
-    if (before !== undefined) return before === null ? undefined : this.gate.hold({ ...before, session: s.n });
-    taken.answers.set(m.cmdId, null);
-    if (taken.answers.size > HOST_SEQS_KEPT) taken.answers.delete(taken.answers.keys().next().value!);
+    if (this.sentAgain(s, m.cmdId)) return;
     this.flown(s);
     const answer = this.host.input(s.accountId, { kind: 'act', vesselId, station: m.station, action: m.action, arg: m.arg }, m.tick);
     const r = commandResultOf(m.cmdId, answer);
@@ -1051,7 +1047,21 @@ export class ShardCore {
     }
   }
 
-  /** An act is answered, and the answer kept for a session that asks again. The later word on one act is the truth. */
+  /** True: it was given before the line broke, and its answer, if there is one, goes out once more. */
+  private sentAgain(s: ShardSession, cmdId: number): boolean {
+    let taken = this.actsTaken.get(s.accountId);
+    if (taken?.token !== s.token) this.actsTaken.set(s.accountId, (taken = { token: s.token, answers: new Map() }));
+    const before = taken.answers.get(cmdId);
+    if (before !== undefined) {
+      if (before !== null) this.gate.hold({ ...before, session: s.n });
+      return true;
+    }
+    taken.answers.set(cmdId, null);
+    if (taken.answers.size > HOST_SEQS_KEPT) taken.answers.delete(taken.answers.keys().next().value!);
+    return false;
+  }
+
+  /** An act or a goal is answered, and the answer kept for a session that asks again. The later word on one is the truth. */
   private answerAct(s: ShardSession, answer: ActAnswer): void {
     const taken = this.actsTaken.get(s.accountId);
     if (taken?.token === s.token && taken.answers.has(answer.cmdId)) taken.answers.set(answer.cmdId, answer);

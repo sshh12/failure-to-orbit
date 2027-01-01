@@ -9,7 +9,7 @@ import type { GoalMessage } from '@/core/contracts/wire';
 /** `founded`: the id of the town or station it has founded. */
 export type SettledResult = CommandResult & { founded?: string };
 
-export type PlanFound = (answer: PlanAnswer | null, goal: GoalId | null) => void;
+export type PlanFound = (answer: PlanAnswer | null) => void;
 
 export interface Orders {
   /** The player's goals as the server last told them, those that are over among them for some days. (It says nothing to whoever never had one.) */
@@ -19,10 +19,12 @@ export interface Orders {
   /** The way each goal is flown by, as far as the server has told it. */
   readonly plans: Store<ReadonlyMap<GoalId, FlightPlan>>;
   /**
-   * `found`: what came of the way that was asked for, and the goal that is flown by it; null: no answer will come, for the session it was
-   * asked in is over. Where the command itself is refused it is never called.
+   * `found`: what came of the way that was asked for; null: no answer will come, for the session it was asked in is over. Where the command
+   * itself is refused it is never called.
    */
   goal(ask: GoalMessage['ask'], found?: PlanFound): Promise<CommandResult>;
+  /** Of what was asked for with this `found` and is not answered yet nothing more is wanted: the ship goes on as if it had never been asked. */
+  takeBack(found: PlanFound): Promise<CommandResult>;
   /** `settlement`: the one that is meant; null: the ask itself says. */
   settle(settlement: string | null, op: SettlementAsk): Promise<SettledResult>;
 }

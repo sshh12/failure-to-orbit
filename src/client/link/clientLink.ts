@@ -11,6 +11,7 @@ import type { CommandResult } from '@/core/contracts/controls';
 import type { ClockMessage, IslandEnterMessage, LinkState, NearOriginMessage, WireBlob } from '@/core/contracts/net';
 import type { LaunchQueueEntry, SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { EnterRequest } from '@/core/contracts/things';
+import type { PlanAnswer } from '@/core/contracts/plan';
 import type { SessionRates, View } from '@/core/contracts/view';
 import type { EnteredMessage, ManageMessage, NearSetMessage, ServerMessage, WelcomeMessage } from '@/core/contracts/wire';
 import { flyableShips } from '@/core/crews';
@@ -157,7 +158,13 @@ export class ClientLink {
       goals: this.stores.goals,
       upNow: () => (this.welcome === null ? null : this.upNow()),
       plans: this.stores.plans,
-      goal: (ask, found) => new Promise((resolve) => this.command((s) => s.goal(ask), resolve, found)),
+      goal: (ask, found) => new Promise((resolve) => this.command((s) => s.goal(ask, found !== undefined), resolve, found)),
+      takeBack: (found) => {
+        const [cmdId] = [...this.planWaits].find(([, x]) => x === found) ?? [];
+        if (cmdId === undefined) return Promise.resolve({ ok: true });
+        this.planWaits.delete(cmdId);
+        return new Promise((resolve) => this.command((s) => s.goal({ kind: 'takeBack', cmdId }), resolve));
+      },
       settle: (settlement, op) => new Promise((resolve) => this.command((s) => s.manage({ kind: 'settlement', settlement, op }), resolve)),
     };
   }
@@ -288,7 +295,6 @@ export class ClientLink {
         this.people.clear();
         this.viewing.clear();
         this.near.clear();
-        this.noPlans();
         if (m.resumed !== null) return;
         this.ownClock = null;
         this.liveClock = null;
@@ -348,14 +354,13 @@ export class ClientLink {
         this.resultWaits.delete(m.cmdId);
         if (wait) wait(result);
         else this.earlyResult = { id: m.cmdId, result };
+        // (What was taken on can still be refused: when its session is over, and when it was asked again over a new line.)
+        if (!m.ok) this.found(m.cmdId, null);
         return;
       }
       case 'goals': {
         const { plan } = m;
-        if (plan === null || plan.cmdId === null) return;
-        const found = this.planWaits.get(plan.cmdId);
-        this.planWaits.delete(plan.cmdId);
-        found?.(plan.answer, plan.goal);
+        if (plan !== null && plan.cmdId !== null) this.found(plan.cmdId, plan.answer);
         return;
       }
       case 'rateLimited':
@@ -481,7 +486,7 @@ export class ClientLink {
     this.seatWaits.clear();
     for (const [, resolve] of this.resultWaits) resolve(refused(reason));
     this.resultWaits.clear();
-    this.noPlans();
+    for (const id of [...this.planWaits.keys()]) this.found(id, null);
     this.spawnReq = null;
     this.stores.launchQueue.set(null);
   }
@@ -499,13 +504,11 @@ export class ClientLink {
     });
   }
 
-  /** What the server has taken on and said nothing of yet: its word went to a line that is gone. (A command without an answer is asked again, or refused.) */
-  private noPlans(): void {
-    for (const [id, found] of [...this.planWaits]) {
-      if (this.resultWaits.has(id)) continue;
-      this.planWaits.delete(id);
-      found(null, null);
-    }
+  /** Whoever waits for this way has it, or hears that it will not come. */
+  private found(id: number, answer: PlanAnswer | null): void {
+    const found = this.planWaits.get(id);
+    this.planWaits.delete(id);
+    found?.(answer);
   }
 
   private makeUniverse(): UniverseCommands {

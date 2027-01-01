@@ -10,7 +10,7 @@ import type { GoalRecord } from '@/core/contracts/plan';
 import type { LocalUniverse } from '@/core/contracts/session';
 import { createLocalSession } from '@/session';
 import type { Planner } from '../../../server/shard/agents';
-import { rigPlatform } from '../../net/client/harness/page';
+import { type PageLine, rigPlatform } from '../../net/client/harness/page';
 import { ShardRig } from '../../net/client/harness/shard';
 import { library, World } from '../../net/client/harness/world';
 import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
@@ -24,6 +24,9 @@ export let world: World<ShardRig>;
 let service: AccountService;
 let storage: IdentityStorage;
 let browser: Browser | null = null;
+/** What the next page opened has to its server; null: nothing between them. */
+let line: PageLine | null = null;
+export const farAway = (rttMs: number): void => void (line = { rttMs, bytesPerMs: 1000 });
 
 /** One page of the player's browser, from its opening to its being shut. */
 export class Browser {
@@ -39,7 +42,7 @@ export class Browser {
 
   constructor() {
     const { defs } = world;
-    this.link = createUniverseLink({ defs: { hash: world.server.defsHash, rules: defs.rules ?? {} }, platform: rigPlatform(world, service, null, storage), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+    this.link = createUniverseLink({ defs: { hash: world.server.defsHash, rules: defs.rules ?? {} }, platform: rigPlatform(world, service, line, storage), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
     void this.link.flightReady({ defs, terrain: flatTerrain(defs), ground: { sets: [], bakeOf: () => Promise.resolve(null) } });
     const scene = {
       deps: { defs, canvas: this.page.canvas, uiRoot: this.page.uiRoot, settings: { pilot: null, pilotWarp: true }, reportError: (m: string) => expect.unreachable(m) },
@@ -108,6 +111,15 @@ export class Browser {
     this.desk.goals!.press();
     await this.runs(0.1);
   }
+  /** The line to the server breaks, for so long, s, and whatever `happens` meanwhile: both go on. */
+  async isCutOff(seconds: number, happens?: () => Promise<void>): Promise<void> {
+    world.server.reachable = false;
+    for (const socket of (world.server as unknown as { open: Set<{ terminate(): void }> }).open) socket.terminate();
+    await happens?.();
+    await this.runs(seconds);
+    world.server.reachable = true;
+    expect(await this.runs(20, () => this.link.stores.link.get().state === 'online')).toBe(true);
+  }
   get throttle(): number {
     return this.sim.snapshot().appliedControls.throttle;
   }
@@ -139,6 +151,7 @@ export async function heights(b: Browser, km: number): Promise<void> {
 
 /** A server that nobody has played on yet. */
 export async function begins(): Promise<void> {
+  line = null;
   service = new AccountService();
   storage = memoryStorage();
   world = await World.on({ scenario: SCENARIO, defs: await library() }, (context) => new ShardRig(context, service.accounts));
@@ -185,8 +198,23 @@ export async function loadsAnew(vesselId: string): Promise<Browser> {
 }
 
 /** What the server's own pilot is at. (A test's look into the shard.) */
-const house = (): { runs: Map<string, { record: GoalRecord }>; pilot: { plan: Planner } } => (world.server.core as unknown as { house: ReturnType<typeof house> }).house;
+const house = (): { runs: Map<string, { record: GoalRecord }>; pilot: { plan: Planner }; turnFor(): boolean } => (world.server.core as unknown as { house: ReturnType<typeof house> }).house;
 export const kept = (): GoalRecord[] => [...house().runs.values()].map((r) => r.record);
+
+/** From now on every way takes the server so long, s. */
+export function takesSeconds(seconds: number): void {
+  const { pilot } = house();
+  const { plan } = pilot;
+  pilot.plan = (from, turn) => new Promise((resolve) => void world.scheduler.setTimer(seconds * 1000, () => resolve(plan(from, turn))));
+}
+
+/** Others fly as many goals as the server has room for, until what comes back is called. */
+export function noTurns(): () => void {
+  const h = house();
+  const { turnFor } = h;
+  h.turnFor = () => false;
+  return () => void (h.turnFor = turnFor);
+}
 
 /** From now on every way takes the server as long as the test wants: until what comes back is called. */
 export function takesLong(): () => Promise<void> {

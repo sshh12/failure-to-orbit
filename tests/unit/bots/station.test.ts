@@ -41,6 +41,7 @@ function serverOf(fate: (slot: string, nth: number, again: boolean) => Fate, { n
       plans: stores.plans,
       upNow: () => now * 1000,
       settle: () => Promise.resolve({ ok: true, founded: 'town' }),
+      takeBack: () => Promise.resolve({ ok: true }),
       goal: (ask) => {
         if (ask.kind === 'cancel') goals.splice(goals.findIndex((g) => g.id === ask.id), 1);
         // (Of a ship that has no way on the server says so with the plans, and has no such goal.)

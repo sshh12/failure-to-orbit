@@ -3,10 +3,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PlanAnswer, Task } from '@/core/contracts/plan';
-import { aboard, act, begins, type Browser, callOff, CARD, heights, kept, LIST, loadsAnew, on, opens, ORBIT, PANEL, picks, shuts, takesLong, world } from './ordersPage';
+import { aboard, act, begins, type Browser, callOff, CARD, farAway, heights, kept, LIST, loadsAnew, noTurns, on, opens, ORBIT, PANEL, picks, shuts, takesLong, takesSeconds, world } from './ordersPage';
 
 beforeEach(begins);
 afterEach(shuts);
+
+/** Given to Auto, and under way. */
+async function flies(b: Browser, km: number): Promise<void> {
+  await picks(b, km);
+  await b.reads(PANEL, 'Uses');
+  await b.taps(on('auto'));
+  await b.reads(CARD, /^AUTO .*Coasting/);
+}
+const goalAt = (km: number): object => ({ goal: { kind: 'orbit', pe: km * 1000, ap: km * 1000 } });
 
 describe('a goal in the shared universe', { timeout: 120_000 }, () => {
   it('is looked at first, with its odds and its steps, and nothing is flown by that', async () => {
@@ -111,15 +120,196 @@ describe('a goal in the shared universe', { timeout: 120_000 }, () => {
     expect(b.sees(CARD)).toMatch(/^AUTO .*Coasting/);
   });
 
-  it('whose way was asked for when the server went is asked for again: nobody is told that it is impossible', async () => {
+  it('leaves the ship to what it was at when its player thinks better of it, at whatever moment: also when the server had found the way and the page not heard of it', async () => {
+    farAway(150);
+    const { b } = await aboard();
+    takesSeconds(0.4);
+    /** Auto is pressed for another orbit, and the plan shut so much later, s. Whether the server had taken it up by then. */
+    const thinksBetter = async (after: number, first: () => Promise<void>): Promise<boolean> => {
+      await b.runs(1);
+      await first();
+      await heights(b, 2000);
+      await b.taps(ORBIT);
+      await b.reads(PANEL, 'Uses');
+      await b.taps(on('auto'));
+      await b.runs(after);
+      expect(b.sees(PANEL)).toContain('Working out the way');
+      const taken = kept().some(({ state, tasks: [task] }) => state !== 'waiting' && task!.goal.kind === 'orbit' && task!.goal.ap === 2_000_000);
+      await b.taps(on('close'));
+      await b.runs(3);
+      expect(b.sees(PANEL)).toBe('');
+      return taken;
+    };
+    /** At moments from the press until the answer is nearly there. */
+    const everyMoment = async (first: () => Promise<void>, then: () => void): Promise<boolean[]> => {
+      const taken: boolean[] = [];
+      for (const after of [0, 0.2, 0.42, 0.48]) {
+        taken.push(await thinksBetter(after, first));
+        then();
+      }
+      return taken;
+    };
+    // It had nothing to do.
+    expect(await everyMoment(() => b.auto(), () => expect(kept()).toEqual([]))).toContain(true);
+    // It is on its way.
+    await flies(b, 800);
+    const elsewhere = (): Promise<void> => b.taps(act('other'));
+    const before = await everyMoment(elsewhere, () => {
+      expect(kept()).toMatchObject([{ state: 'flying', tasks: [goalAt(800)] }]);
+      expect(b.sees(CARD)).toMatch(/^AUTO .*Coasting/);
+    });
+    expect([before[0], before.at(-1)]).toEqual([false, true]);
+    // Its player has it in hand.
+    await b.taps(act('takeOver'));
+    await b.reads(CARD, /^YOU /);
+    expect(
+      await everyMoment(elsewhere, () => {
+        expect(kept()).toMatchObject([{ state: 'held', heldBy: 'owner', tasks: [goalAt(800)] }]);
+        expect(b.sees(CARD)).toMatch(/^YOU /);
+      }),
+    ).toContain(true);
+    expect(b.notes).toEqual([]);
+  });
+
+  it('that waits for its turn waits on when its player has looked elsewhere and thought better of it', async () => {
+    const { b } = await aboard();
+    const turns = noTurns();
+    await picks(b, 800);
+    await b.reads(PANEL, 'Uses');
+    await b.taps(on('auto'));
+    await b.reads(CARD, /^AUTO Waits for its turn\./);
+    const goOn = takesLong();
+    await b.taps(act('other'));
+    await heights(b, 2000);
+    await b.taps(ORBIT);
+    await goOn();
+    await b.taps(on('auto'));
+    await b.taps(on('close'));
+    await goOn();
+    await b.runs(4);
+    expect(kept()).toMatchObject([{ state: 'waiting', heldBy: null, tasks: [goalAt(800)] }]);
+    turns();
+    await b.runs(4);
+    await goOn();
+    await b.reads(CARD, /^AUTO .*Coasting/);
+    expect(kept()).toMatchObject([{ state: 'flying', tasks: [goalAt(800)] }]);
+  });
+
+  it('is looked at and given though the line breaks while the way is worked out, and though it breaks before the answer is heard', async () => {
+    const { b } = await aboard();
+    const goOn = takesLong();
+    await picks(b, 800);
+    await b.isCutOff(1);
+    expect(b.sees(PANEL)).toContain('Working out the way');
+    await goOn();
+    await b.reads(PANEL, 'Uses');
+    await b.taps(on('auto'));
+    await b.isCutOff(1);
+    expect(b.sees(PANEL)).toContain('Working out the way');
+    expect(b.desk.goals!.button).toMatchObject({ label: 'Working out the way' });
+    await goOn();
+    await b.reads(CARD, /^AUTO .*Coasting/);
+    expect(b.sees(PANEL)).toBe('');
+
+    // (The answer goes to a line that is no more.)
+    await b.taps(act('other'));
+    await heights(b, 2000);
+    await b.taps(ORBIT);
+    await goOn();
+    await b.taps(on('auto'));
+    await b.isCutOff(1, goOn);
+    await b.reads(CARD, /^AUTO .*Coasting/);
+    expect(b.sees(PANEL)).toBe('');
+    expect(kept()).toMatchObject([{ state: 'flying', tasks: [goalAt(2000)] }]);
+    expect(b.notes).toEqual([]);
+  });
+
+  it('is given once though the line breaks before the page has heard that it was taken on', async () => {
+    farAway(150);
+    const { b } = await aboard();
+    takesSeconds(5);
+    await picks(b, 800);
+    await b.reads(PANEL, 'Uses');
+    await b.taps(on('auto'));
+    await b.runs(1 / 30);
+    // (The server has it, and the word of that is on the line.)
+    expect(kept()).toHaveLength(1);
+    await b.isCutOff(0.1);
+    await b.runs(0.5);
+    expect(b.sees(PANEL)).toContain('Working out the way');
+    await b.reads(CARD, /^AUTO .*Coasting/);
+    expect(b.sees(PANEL)).toBe('');
+    expect(b.notes).toEqual([]);
+  });
+
+  it('is asked for again after a line that was gone for long, where nobody flies it: what was given is flown, and its card is there', async () => {
+    const { b } = await aboard();
+    const goOn = takesLong();
+    await picks(b, 800);
+    await b.isCutOff(125, goOn);
+    await b.reads(PANEL, 'The link to the server was lost. Ask again.');
+    expect(b.sees(PANEL)).not.toContain('Not possible');
+    await b.taps(on('back'));
+    await b.taps(ORBIT);
+    await goOn();
+    await b.taps(on('auto'));
+    await b.isCutOff(125, goOn);
+    await b.reads(CARD, /^AUTO .*Coasting/);
+    expect(b.sees(PANEL)).toBe('');
+    expect(kept()).toMatchObject([{ state: 'flying', tasks: [goalAt(800)] }]);
+  });
+
+  it('is looked at and given though the server is started again while the way is worked out', async () => {
     const { b } = await aboard();
     takesLong();
-    await picks(b, 300);
+    await picks(b, 800);
     await b.runs(1);
     expect(b.sees(PANEL)).toContain('Working out the way');
     await world.server.restart(3);
-    await b.reads(PANEL, 'The link to the server was lost. Ask again.', 30);
-    expect(b.sees(PANEL)).not.toContain('Not possible');
+    await b.reads(PANEL, 'Uses', 30);
+    const goOn = takesLong();
+    await b.taps(on('auto'));
+    await b.runs(1);
+    await world.server.restart(3);
+    await goOn();
+    await b.reads(CARD, /^AUTO .*Coasting/, 30);
+    expect(b.sees(PANEL)).toBe('');
+    expect(kept()).toMatchObject([{ state: 'flying', tasks: [goalAt(800)] }]);
+  });
+
+  it('shows its steps on a page that is loaded anew, however much its player has looked at since', async () => {
+    const { b, vesselId } = await aboard();
+    await flies(b, 800);
+    await b.taps(act('other'));
+    for (let km = 900; km < 1900; km += 100) {
+      await heights(b, km);
+      await b.taps(ORBIT);
+      await b.reads(PANEL, 'Uses');
+      await b.taps(on('back'));
+    }
+    const again = await loadsAnew(vesselId);
+    await again.reads(CARD, /^AUTO .*Coasting/);
+    expect(again.sees(CARD)).toMatch(/Raise the orbit \d+ m\/s/);
+  });
+
+  it('that its player has in hand is kept when its card is put away, and while they look for somewhere else', async () => {
+    const { b, vesselId } = await aboard();
+    await flies(b, 800);
+    await b.taps(act('takeOver'));
+    await b.reads(CARD, /^YOU /);
+    await b.taps(act('other'));
+    await b.taps(on('close'));
+    expect(b.sees(CARD)).toMatch(/^YOU /);
+    await b.taps(act('drop'));
+    await b.runs(1);
+    expect(b.sees(CARD)).toBe('');
+    expect(kept()).toMatchObject([{ state: 'held', tasks: [goalAt(800)] }]);
+    await b.auto();
+    expect(b.sees(LIST)).toMatch(/Orbit Earth, 800 km\..*Call off/);
+    const again = await loadsAnew(vesselId);
+    await again.reads(CARD, /^YOU /);
+    await again.auto();
+    await again.reads(CARD, /^AUTO .*Coasting/);
   });
 
   it('asked about on a page that is loaded anew gets its own answer, and not that of the page before, which counted the same', async () => {
