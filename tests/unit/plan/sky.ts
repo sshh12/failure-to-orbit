@@ -49,6 +49,9 @@ export class Sky {
   readonly events: SimEvent[] = [];
   /** Ticks its clock is before everybody's, until a pilot goes back to that. */
   ahead = 0;
+  /** Ticks after which a craft hears what its pilot says, as over a slow line. */
+  late = 0;
+  private readonly said: { at: number; hear: () => void }[] = [];
   private seq = 0;
 
   constructor(
@@ -141,6 +144,7 @@ export class Sky {
     for (; this.island.tick < end && this.pilots.some((p) => p.end === null); this.events.push(...this.island.step().events)) {
       if (this.island.tick % 4 !== 0) continue;
       for (const pilot of this.pilots) if (pilot.end === null) this.fly(pilot);
+      while (this.said.length > 0 && this.said[0]!.at <= this.island.tick) this.said.shift()!.hear();
       each?.();
     }
   }
@@ -162,7 +166,7 @@ export class Sky {
     const state = this.state(craft);
     const wishes = flyer.step(seen({ vessel, state, caps: pilot.caps, body: this.s.system.body(this.body), station, profile, ahead: this.ahead / TICKS_PER_SECOND, craft: vessel.crafts.findIndex((c) => c.craftId === craft), others: (id) => this.craft(id), ...(this.about && { about: (reach) => this.about!(craft, reach) }) }));
     for (const wish of wishes) {
-      if (wish.kind === 'fly') this.press(vessel, station, profile, record.id, craft, wish.out);
+      if (wish.kind === 'fly') this.said.push({ at: this.island.tick + this.late, hear: () => this.press(vessel, station, profile, record.id, craft, wish.out) });
       else if (wish.kind === 'ask') {
         pilot.asked.push(wish.ask);
         flyer.told(this.books(wish.ask));

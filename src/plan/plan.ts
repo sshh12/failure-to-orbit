@@ -95,18 +95,20 @@ export function planner(legs: LegTable, ladders: LadderTable): Plan {
     if (no.length > 0) return refuse(no);
     const stretches: Stretch[] = [{ from: s0, legs: [] }];
     const books: FlightPlan['books'] = [];
+    const warnings: string[] = [];
     let s = s0;
     let caps = caps0;
     for (let i = 0; i <= MOST_LEGS; i++) {
       const draft = next(s, caps, w, goal, s0.tick);
-      if (draft === 'done') return finish(stretches, caps0, w, goal, now, books);
+      if (draft === 'done') return finish(stretches, caps0, w, goal, now, books, warnings);
       if (draft === null || i === MOST_LEGS) break;
       if ('no' in draft) return refuse([draft.no, ...(draft.missing ?? []).filter((x) => x !== draft.no)], draft.instead ?? null);
       const model = legs.get(draft.kind);
       if (model === undefined) break;
       const why = model.applies(s, caps, w);
       if (why !== null) return refuse([why]);
-      const { book, ...rest } = draft;
+      const { book, warn, ...rest } = draft;
+      if (warn !== undefined) warnings.push(warn);
       const leg: Leg = { ...rest, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} }, odds: 0 };
       const { after, need } = model.predict(s, leg, w);
       if (book) books.push({ ...book, leg: i });
@@ -118,11 +120,11 @@ export function planner(legs: LegTable, ladders: LadderTable): Plan {
     return refuse(['I find no way from here.']);
   }
 
-  function finish(stretches: Stretch[], caps: Capabilities, w: PlanWorld, goal: Goal, now: number, books: FlightPlan['books']): PlanAnswer {
+  function finish(stretches: Stretch[], caps: Capabilities, w: PlanWorld, goal: Goal, now: number, books: FlightPlan['books'], warnings: string[]): PlanAnswer {
     const { legs: weighed, odds, total, lacks } = reckon(stretches, w, caps.vehicle);
     const short = [...new Set(stretches.flatMap((x, i) => lacking(x, lacks[i]!, w)))];
     if (short.length > 0) return refuse(short);
-    const warnings = total.dv > 0 && total.reserve < NEARLY_DRY * dvLeft(stretches.at(-1)!.from) ? ['It arrives with almost nothing left to burn.'] : [];
+    if (total.dv > 0 && total.reserve < NEARLY_DRY * dvLeft(stretches.at(-1)!.from)) warnings.push('It arrives with almost nothing left to burn.');
     return { ok: true, plan: { goal, madeAt: now, from: digestOf(stretches[0]!.from), legs: weighed, total, odds, books, warnings } };
   }
 

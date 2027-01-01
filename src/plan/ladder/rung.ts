@@ -9,6 +9,8 @@ import type { Capabilities, FlightPlan, Goal, Leg, PlanState, PlanWorld, Primiti
 export type LegDraft = Omit<Leg, 'need' | 'odds'> & {
   /** The place that must be free while it is flown. */
   book?: Pick<FlightPlan['books'][number], 'place' | 'span'>;
+  /** A whole sentence for the player who starts it. */
+  warn?: string;
 };
 
 export type GoalOf<K extends Goal['kind']> = Extract<Goal, { kind: K }>;

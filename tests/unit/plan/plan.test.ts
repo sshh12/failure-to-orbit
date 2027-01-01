@@ -540,10 +540,14 @@ describe('the planner', () => {
     const circle: Goal = { kind: 'reach', at: { kind: 'point', body: 'earth', lat: 0, lon: 0 }, arrive: 'hold' };
     const [plane, both] = [{ ...rocket, air: wings, space: null, next: undefined }, { ...rocket, air: wings }];
     for (const goal of [stay, circle]) {
-      expect(why(low, plane, goal)).toBe('The autopilot cannot fly a plane yet.');
-      expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
-      expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
+      for (const caps of [plane, both]) {
+        const a = plan(low, caps, world(), goal, 0);
+        expect(a.ok && a.plan.legs[0]!.kind, a.ok ? '' : a.reason).toBe('cruise');
+      }
+      const a = plan(high, both, world(), goal, 0);
+      expect(a.ok && a.plan.legs.some((l) => l.kind === 'cruise')).toBe(false);
     }
+    expect(why(low, plane, { kind: 'meet', with: HOST, distance: 100 })).toBe('On its wings it can fly somewhere, circle and land, and nothing else.');
     // (What has no wings and falls broadside cannot climb out of the air: it comes down under its parachutes.)
     const fallen = plan(low, rocket, world(), stay, 0);
     expect(fallen.ok && fallen.plan.legs.map((l) => l.kind), fallen.ok ? '' : fallen.reason).toEqual(['configure', 'chutes']);

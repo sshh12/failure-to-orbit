@@ -57,6 +57,9 @@ const drivesBy = (vessel: Vessel, craft: number, channel: string): { of: DriveOf
         }),
   );
 
+/** It has legs or wheels that can be put away. */
+export const gearMoves = (vessel: Vessel, craft: number): boolean => legsDeployed(vessel, craft) !== null || drivesBy(vessel, craft, 'gear').length > 0;
+
 /** A drive is where it is sent to within this, of its channel. */
 const SAME = 1e-3;
 
