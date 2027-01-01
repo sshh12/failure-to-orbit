@@ -87,7 +87,7 @@ export function fakePicture(): FakePicture {
         return takesAnything({});
       },
     });
-    return { device, lost, tier: 'full', onOutOfMemory: (told: () => void) => void outOfMemory.push(told), release() {}, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as GpuHandle;
+    return { device, lost, tier: 'full', hasFeature: () => true, onOutOfMemory: (told: () => void) => void outOfMemory.push(told), release() {}, canvasFormat: 'bgra8unorm', report: { vendor: 'none', architecture: '', description: '' } } as unknown as GpuHandle;
   };
   const gpu = Promise.resolve(makeGpu());
 
@@ -119,6 +119,8 @@ export function fakePicture(): FakePicture {
       renderExact: () => Promise.reject(new Error('no exact frames here')),
       featureOrder: () => started,
       resetPerf() {},
+      passStats: () => ({ 'fake.pass': { p50: 2, p99: 3, mean: 2 } }),
+      perfSnapshot: () => ({ gpu: { p50: 5, p95: 7, p99: 8 }, counters: { draws: 120, triangles: 90_000 } }),
       isIdle: () => true,
       dispose() {
         asked.push('dispose');
@@ -170,7 +172,7 @@ export function fakePicture(): FakePicture {
         await new Promise((r) => setTimeout(r, 20));
         startedBeforeLevels = started.length;
       },
-      startGraphics: async () => ({ host: { ...host, view: () => ({ ...host.view(), preset: 'high' }), presets: ['low', 'high'] }, calibration: { runner: { scene: () => null, end() {} }, running: () => false }, frame() {}, dispose() {} }),
+      startGraphics: async () => ({ host: { ...host, view: () => ({ ...host.view(), preset: 'high' }), presets: ['low', 'high'] }, calibration: { runner: { scene: () => null, end() {} }, running: () => false }, frame() {}, trial: async (preset: string | null) => void asked.push(`preset ${preset}`), state: () => ({ preset: 'high' }), dispose() {} }),
     } as unknown as FullPicture;
     return {
       kind,
@@ -185,7 +187,7 @@ export function fakePicture(): FakePicture {
       features,
       settings: kind === 'lite' ? host : null,
       full: kind === 'full' ? full : null,
-      pace: { hz: Infinity, drawn() {}, atFloor: () => fake.tooSlow === kind, steady: () => true },
+      pace: { hz: Infinity, drawn() {}, atFloor: () => fake.tooSlow === kind, steady: () => true, now: () => ({ megapixels: 1 }), apart: () => () => undefined },
     } as unknown as Picture;
   };
   const of = (kind: GraphicsTier): PictureModule => ({ createPicture: (deps) => createPicture(kind, deps) });

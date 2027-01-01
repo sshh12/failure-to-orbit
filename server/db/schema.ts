@@ -27,6 +27,7 @@
  *                   the universe numbers an account's inputs itself, the wire speaks the client's numbers)
  *   device_ticket   by the hash of a ticket, the account an installed app may join once
  *   field_report    what a device said of itself (a fault, a measured picture), newest kept, without a name
+ *   perf_report     what a player's performance test found, newest kept, without a name; `run`: the operator's round it was sent for
  *
  * `island_jrnl` holds CHUNKS: the journal rows of one island in one transaction, packed and deflated (15.3: "a
  * journal chunk"), `seq` the first row's number and `seq_to` the last's, `build` the build that wrote them (a tail of
@@ -38,7 +39,7 @@ import type pg from 'pg';
 import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 
-export const TABLES_VERSION = 15;
+export const TABLES_VERSION = 16;
 /** `MIGRATIONS[n]`: from tables n to n + 1. */
 export const MIGRATIONS: Record<number, readonly string[]> = {};
 /** What wrote the bytes of an island: its codec and that of the vessels in it. */
@@ -86,6 +87,8 @@ const TABLES: readonly string[] = [
   `create table device_ticket (hash bytea primary key, account_id uuid not null references account(id) on delete cascade, expires timestamptz not null)`,
   `create index device_ticket_account on device_ticket (account_id)`,
   `create table field_report (id bigserial primary key, at timestamptz not null default now(), kind text not null, code text, body jsonb not null)`,
+  `create table perf_report (id bigserial primary key, at timestamptz not null default now(), code text not null unique, batch text, run text, commit text, body text not null)`,
+  `create index perf_report_run on perf_report (run) where run is not null`,
 ];
 
 /** What wrote a lobby. */

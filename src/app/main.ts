@@ -60,6 +60,7 @@ const comeBack = createComeBack(tab, () => Date.now());
 
 /** The page's last screen; `leave`: how its button reloads the page. */
 function showLast(said: LastScreen, leave: () => void = () => location.reload()): void {
+  void testing?.then((test) => test.linkedBroke(said.lines.join(' ')));
   loading.abort();
   document.getElementById('boot-splash')?.remove();
   document.getElementById('fatal-title')!.textContent = said.title;
@@ -84,6 +85,8 @@ function showLast(said: LastScreen, leave: () => void = () => location.reload())
 // program's start.
 const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
+/** A link that plays the performance test by itself (src/perf/link.ts): the page signs nobody in. */
+const testing = !direct && new URLSearchParams(location.search).has('perftest') ? import('@/perf/link') : null;
 const kept = openedFromStore();
 /** Not there yet: the game is not asked for. */
 let away = kept;
@@ -102,7 +105,7 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ me
     facts,
     link,
     // (A page that asks for an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
-    platform: askEndpoints ? (reload) => link.browserPlatform(ahead.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
+    platform: askEndpoints && !testing ? (reload) => link.browserPlatform(ahead.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
     invitedBy: settings.join,
     opensAt: settings.at,
     progress: () => ({ steps: progress.steps(), pictureFinal: !progress.active }),
@@ -119,6 +122,7 @@ async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ me
   });
   // (Beside the menu's type faces, not behind them: the line is free from here on.)
   const game = trouble === null ? serverHere.then(askForGame) : null;
+  if (trouble !== null) void testing?.then((test) => test.linkedBroke(trouble));
   return { menu: await menu, game };
 }
 
@@ -164,6 +168,7 @@ async function play(menu: MenuEntry | null, asked: Promise<AskedGame>): Promise<
   } catch (e) {
     if (!(e instanceof Error) || e.name !== 'GpuUnavailableError' || !menu?.cannotDraw(withoutPicture(reasonWords('noAdapter', gate?.browser ?? '', '', gate?.mobile === true)))) throw e;
     console.warn(`[app] no picture: ${e.message}`);
+    void testing?.then((test) => test.linkedBroke(e.message));
     loading.abort();
   }
 }
@@ -171,7 +176,20 @@ async function play(menu: MenuEntry | null, asked: Promise<AskedGame>): Promise<
 /** The game's files are kept for the next visit this long after the player has it, ms: until then the line has the ground to carry. */
 const KEEP_AFTER_MS = 5000;
 
-(bootProgress ? putMenu(bootProgress) : serverHere.then(() => ({ menu: null, game: Promise.resolve(askForGame()) })))
+/** Whether the game is asked for: a test link whose last page died sends what that one left, and loads nothing. */
+const wanted = testing?.then((test) =>
+  test.beginLinked({
+    search: location.search,
+    page: location.href,
+    endpoints: async () => (askEndpoints ? (endpointsOfPage() ?? (await fetch(ENDPOINTS_URL, { cache: 'no-cache' })).text()) : Promise.reject(new Error('no server'))),
+    storage: () => window.localStorage,
+  }),
+);
+async function begin(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry | null; game: Promise<AskedGame> | null }> {
+  return wanted === undefined || (await wanted) ? putMenu(progress) : { menu: null, game: null };
+}
+
+(bootProgress ? begin(bootProgress) : serverHere.then(() => ({ menu: null, game: Promise.resolve(askForGame()) })))
   .then(async ({ menu, game }) => {
     if (game) await play(menu, game);
     if (menu && !servedByDevServer()) {

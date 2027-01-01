@@ -49,13 +49,16 @@ export interface PictureRenderer extends Renderer {
   readonly holding: boolean;
   /** Resolves when the pipelines exist; `first`: those the title's first picture draws with, by their labels. */
   warm(options?: { first?: (label: string) => boolean }): Promise<void>;
-  exposureInfo(): { ev100: number; targetEv100: number; override: number | null };
+  /** `targetEv100`: what the meter wants; a picture whose camera or page says how bright it is follows `hint` or `override` instead. */
+  exposureInfo(): { ev100: number; targetEv100: number; override: number | null; hint?: { targetEv100: number } | null };
   setDeterministic(on: boolean): void;
   /** Hold the exposure at a value; null: metered. */
   setExposureOverride(ev100: number | null): void;
   renderExact(frames: number, frame: () => void): Promise<ExactFrame>;
   featureOrder(): string[];
   resetPerf(): void;
+  /** Every pass of the graphics card's over the last frames, ms; nothing where the browser does not time them. */
+  passStats(): Record<string, { p50: number; p99: number; mean: number }>;
   dispose(): void;
 }
 
@@ -151,6 +154,10 @@ export interface PicturePace {
   atFloor(): boolean;
   /** It keeps its pace with nothing taken away. */
   steady(): boolean;
+  /** What it draws with now, by name. */
+  now(): Record<string, number>;
+  /** Judge from here on as if nothing were known of the device; the answer puts back what was. */
+  apart(): () => void;
 }
 
 export interface Picture {
@@ -230,6 +237,15 @@ export interface PicturePart extends GamePart {
   /** The graphics profile of this adapter and the Settings screen's model; null on the direct path and on a page that pins the renderer. */
   readonly graphics: AppGraphics | null;
   readonly ballast: GpuBallast | null;
+  readonly pace: PicturePace;
+  /** The page is without a graphics card, and gets another. */
+  readonly blind: boolean;
+  /** No renderer is on its way, and none is to come by itself. */
+  readonly settled: boolean;
+  /** The page can go from one renderer to the other. */
+  readonly mayChange: boolean;
+  /** Draw with the renderer `tier` without keeping it as the player's choice. Resolves when it is on the screen. */
+  trial(tier: GraphicsTier): Promise<void>;
   /** The terrain's uploads a frame when nothing is held for them. */
   readonly uploadBudget: { readonly tiles: number; readonly ms: number };
   /** Wall time of every feature's start, ms, by id. */
@@ -302,6 +318,19 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
     get ballast() {
       return pictures.now.ballast;
     },
+    get pace() {
+      return now().pace;
+    },
+    get blind() {
+      return pictures.blind;
+    },
+    get settled() {
+      return pictures.settled;
+    },
+    get mayChange() {
+      return source.changes && pictures.best === 'full';
+    },
+    trial: (tier) => pictures.trial(tier),
     get uploadBudget() {
       return now().uploadBudget;
     },
@@ -361,7 +390,8 @@ export async function createPicturePart(g: GameCore, gpu: GpuHandle): Promise<Pi
       else stageFade.idle();
     },
     drawn(f, scriptMs) {
-      pictures.now.graphics?.frame(f.realDt);
+      // (What a test draws says nothing of the player's own hours.)
+      if (!g.performance?.running) pictures.now.graphics?.frame(f.realDt);
       // (Not the frames of a page that still loads: they say nothing of what the device can draw.)
       const { pace } = now();
       if (!pictures.blind && !loading.active) pace.drawn({ now: f.now, intervalMs: f.displayMs, leastMs: pacer.intervalMs(pace.hz), scriptMs });

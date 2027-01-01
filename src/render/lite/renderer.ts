@@ -112,6 +112,7 @@ export interface LiteRenderer extends Renderer {
   warm(options?: { first?: unknown }): Promise<void>;
   exposureInfo(): LiteExposure;
   resetPerf(): void;
+  passStats(): ReturnType<Perf['passStats']>;
   featureOrder(): string[];
   setDeterministic(on: boolean): void;
   setExposureOverride(ev100: number | null): void;
@@ -675,6 +676,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     },
     exposureInfo: () => ({ ev100: frames.eye.ev, targetEv100: frames.eye.target, exposure: frames.light.exposure, override }),
     resetPerf: () => perf.reset(),
+    passStats: () => perf.passStats(),
     featureOrder: () => features.map((x) => x.feature.id),
     setDeterministic(on) {
       deterministic = on;

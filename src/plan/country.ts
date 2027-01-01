@@ -66,7 +66,7 @@ export const onPlane = ({ east, north }: TangentFrame, radius: number, p: Vec3):
   return [v3.dot(p, east) * l, v3.dot(p, north) * l];
 };
 
-export const away = (a: Xy, b: Xy): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const away = (a: Xy, b: Xy): number => Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
 
 /** What a place is like for whoever comes through, made once from its files. `middle`: any point near it. */
 export function countryOf(body: BodyDef, middle: Vec3, sites: readonly LaunchSiteDef[], built: Built, use: Use): Country {
@@ -221,10 +221,17 @@ export class Walls {
   private readonly rings: (Xy[] | null)[];
   /** Grounds within walls that can be come to. */
   private readonly grounds: { wall: number; ring: Xy[] }[];
+  /** Walls up to this number are those of `others`. */
+  private readonly first: number;
+  readonly count: number;
 
-  constructor(walls: readonly Wall[], flat: (p: Vec3) => Xy) {
-    this.grounds = walls.flatMap(({ into }, wall) => into.map((ring) => ({ wall, ring: ring.map(flat) })));
-    this.rings = walls.map(({ solid, line }, wall) => {
+  /** `others`: these are there besides, for the one way that is asked for. `stand`: they are craft and things that stand about and may be gone tomorrow. */
+  constructor(walls: readonly Wall[], flat: (p: Vec3) => Xy, private readonly others: Walls | null = null, private readonly stand = false) {
+    const first = (this.first = others?.count ?? 0);
+    this.count = first + walls.length;
+    this.grounds = walls.flatMap(({ into }, i) => into.map((ring) => ({ wall: first + i, ring: ring.map(flat) })));
+    this.rings = walls.map(({ solid, line }, i) => {
+      const wall = first + i;
       const xy = line.map(flat);
       const ends = solid ? [...xy, xy[0]!] : xy;
       for (let i = 0; i + 1 < ends.length; i++) {
@@ -246,12 +253,21 @@ export class Walls {
 
   /** The nearest a straight stretch comes to a wall, m, or `most`. `rooms`: walls that may be passed closer than others, or, below 0, through. */
   near(a: Xy, b: Xy, most: number, rooms?: ReadonlyMap<number, number>): number {
-    let least = most;
+    return this.toOwn(a, b, this.others === null ? most : this.others.near(a, b, most, rooms), rooms);
+  }
+
+  /** The same to what only stands there. */
+  nearStanding(a: Xy, b: Xy, most: number, rooms?: ReadonlyMap<number, number>): number {
+    const least = this.others === null ? most : this.others.nearStanding(a, b, most, rooms);
+    return this.stand ? this.toOwn(a, b, least, rooms) : least;
+  }
+
+  private toOwn(a: Xy, b: Xy, least: number, rooms: ReadonlyMap<number, number> | undefined): number {
     const n = Math.max(1, Math.ceil(away(a, b) / BUCKET));
     for (let k = 0; k < n; k++) {
       const p: Xy = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
       const q: Xy = [a[0] + ((b[0] - a[0]) * (k + 1)) / n, a[1] + ((b[1] - a[1]) * (k + 1)) / n];
-      squares(p, q, Math.max(0, most - WIDEST), BUCKET, (key) => {
+      squares(p, q, Math.max(0, least - WIDEST), BUCKET, (key) => {
         for (const i of this.at.get(key) ?? []) {
           const piece = this.pieces[i]!;
           const room = rooms?.get(piece.wall);
@@ -266,7 +282,7 @@ export class Walls {
 
   /** Walls closer to a point than `most`, and how close; below 0: it is within one. */
   around(p: Xy, most: number): Map<number, number> {
-    const out = new Map<number, number>();
+    const out = this.others?.around(p, most) ?? new Map<number, number>();
     squares(p, p, Math.max(0, most - WIDEST), BUCKET, (key) => {
       for (const i of this.at.get(key) ?? []) {
         const { a, b, wall } = this.pieces[i]!;
@@ -275,14 +291,19 @@ export class Walls {
       }
     });
     this.rings.forEach((ring, wall) => {
-      if (ring && holds(ring, p)) out.set(wall, -1);
+      if (ring && holds(ring, p)) out.set(this.first + wall, -1);
     });
     return out;
   }
 
+  /** Something stands on a point. */
+  held(p: Xy): boolean {
+    return (this.stand && this.rings.some((ring) => ring !== null && holds(ring, p))) || this.others?.held(p) === true;
+  }
+
   /** The walls that let in whoever is bound for that point. */
   open(p: Xy): number[] {
-    return this.grounds.filter(({ ring }) => holds(ring, p)).map(({ wall }) => wall);
+    return [...(this.others?.open(p) ?? []), ...this.grounds.filter(({ ring }) => holds(ring, p)).map(({ wall }) => wall)];
   }
 }
 

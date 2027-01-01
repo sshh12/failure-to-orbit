@@ -157,6 +157,8 @@ export interface PlanState {
   v: Vec3;
   q: Quat;
   w: Vec3;
+  /** From `r` to its own place, by which it stands on a stand or a deck (the origin of its root part): in its axes, m. */
+  origin: Vec3;
   /** Over the local ground or sea, m. */
   alt: number;
   landed: boolean;
@@ -179,7 +181,7 @@ export interface PlanState {
    * once it has let go. It may still be joined to others. share: of what each entry of `stages` burns, the part out of its own tanks;
    * at, turned: its centre of mass and its axes, from those of the whole and in them.
    */
-  apart?: Pick<PlanState, 'dockedTo' | 'loads' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
+  apart?: Pick<PlanState, 'dockedTo' | 'loads' | 'kg' | 'stages' | 'resources' | 'origin' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
   /**
    * Of a craft with a hull where there is a sea. held: by its lines at a quay, by its anchor, or not. quay: from its port and its starboard side
    * to the nearest pier, m; Infinity: none is near.
@@ -232,7 +234,13 @@ export interface Capabilities {
     hook: boolean; launchBar: boolean; floats: boolean;
     burn: number;
   };
-  ground: null | { wheelbase: number; turnRadius: number; road: number; rough: number; grade: number; lateral: number; clearance: number; range: number };
+  ground: null | {
+    wheelbase: number; turnRadius: number; road: number; rough: number; grade: number; lateral: number; clearance: number;
+    /** m with full tanks, and what those hold, kg; null: it burns nothing. */
+    range: number; fuel: null | { id: ResourceId; kg: number };
+    /** axle: m from its own place ahead to the axle it turns about; ahead, behind: m from there to its front and its back; width: m across; over: m from the ground it stands on up to its own place. */
+    axle: number; ahead: number; behind: number; width: number; over: number;
+  };
   sea: null | { draught: number; length: number; beam: number; max: number; stop: number; turnRadius: number; sideForce: number };
   /** What is left of it when `PlanState.stages[0]` has been dropped. Absent: nothing more comes off. */
   next?: Capabilities;
@@ -307,6 +315,26 @@ export interface SeenCraft {
   ports: SeenPort[];
 }
 
+/** What stands or goes about its body, for whoever must not run into it. `box`: all of it is in there; its middle from `r` and half its sides, in the axes `q`, m. */
+export interface SeenThing {
+  r: Vec3;
+  v: Vec3;
+  q: Quat;
+  box: { at: Vec3Tuple; half: Vec3Tuple };
+  /** Somebody on their feet: nobody drives close by them. */
+  person?: true;
+}
+
+/** How a craft on wheels sets out on a way and arrives. Headings by the compass, rad. */
+export interface Turning {
+  craft: CraftId;
+  from: number;
+  /** As it is to stand there, come to straight; null: as it comes. */
+  to: number | null;
+  /** m: it is rolling, turns no shorter than this and does not go backwards; null: it stands. */
+  rolls: number | null;
+}
+
 /** What a craft that is flown by a goal is doing at another one, by the leg it flies. */
 export interface Errand {
   /** That other craft. Null: nobody can say, for its plan is still being made. */
@@ -344,8 +372,12 @@ export interface PlanWorld {
    * Along roads or taxiways, over open ground to them and off them again, or over water. All in the axes that turn with the body, the ends
    * as they were asked for. widths: of the paving at each point, m; 0: open ground. unseen: m of it over ground or water that is not in yet
    * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
+   * `as`: for what turns on wheels, as it stands or goes there. Its turns are then part of the way, which keeps to the right of a road and
+   * leads round craft that stand about; the ends are places of the axle it turns about. back: whether it goes backwards from each point to
+   * the next. rough: m by which the ground from each point to the next is off even, by its stones and hollows; 0 on a paving. loose: it gives way
+   * under a wheel there. slides: so does the stand it goes to, and on a slope: whoever stops before it slides aside when they go on.
    */
-  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
+  route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities, as?: Turning): { points: Vec3[]; widths: number[]; unseen: number; back?: boolean[]; rough?: number[]; loose?: boolean[]; slides?: boolean } | { why: string };
   /** From each of these places to the nearest thing built that is in the way of that use, or `most`, m; 0: it stands there. */
   room(use: 'taxi' | 'road' | 'sea', body: BodyId, places: readonly Vec3[], most: number): number[];
 }
@@ -363,13 +395,20 @@ export interface PlanView {
   value(name: string): number;
   /** Any craft as it is at this tick, its own among them. */
   craft(id: CraftId): SeenCraft | null;
+  /** What may be within `reach` m of it: craft, but for itself and what it is joined to, and people who sit in none. Absent: nobody looks out for it. */
+  about?(reach: number): Iterable<SeenThing>;
 }
 
-/** `no`: it leads nowhere, and why in one sentence. The first time another way is looked for, the second time the goal fails with that. */
-export type LegEnd = 'going' | 'done' | { no: string };
+/**
+ * `again`: it goes on, and a new plan is to take its place as soon as there is one. `no`: it leads nowhere, and why in one sentence. The
+ * first time another way is looked for, the second time the goal fails with that.
+ */
+export type LegEnd = 'going' | 'again' | 'done' | { no: string };
 
 export interface LegModel {
   readonly kind: string;
+  /** Begun so often for one task and still not there, it gets no further. */
+  readonly tries?: number;
   applies(s: PlanState, caps: Capabilities, w: PlanWorld): string | null;
   predict(s: PlanState, leg: Leg, w: PlanWorld, noise?: () => number): { after: PlanState; need: Leg['need'] };
   /** The 30 Hz law. Its memory is thrown away with the leg. */
@@ -383,6 +422,8 @@ export interface LegOutput {
   setPoints: SetPoint[];
   acts: { action: string; arg: ActionArg }[];
   time: TimeWish | null;
+  /** On the step card in place of the leg's own words. */
+  say?: string;
   /** What it turns to: an axis of the craft, and where that is to point. For whoever shows the way; the sticks are in `channels`. */
   aims?: { axis: Vec3Tuple; dir: Vec3Tuple };
   /** What only the books of a place can do, asked in the name of whoever gave the goal. */

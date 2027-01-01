@@ -13,6 +13,8 @@ import { atOnce } from '../../server/shard/agentHost';
 import type { PlanFrom, Planner, PlanTurn } from '../../server/shard/agents';
 import { PlannerThread } from '../../server/shard/planner';
 import { timed } from '../support/speed';
+import { countryDefs, landOf, placeOf, worldIn } from '../unit/plan/country';
+import { standing, Yard } from '../unit/plan/yard';
 import { flatTerrain, loadLibrary } from '../unit/session/fixtures';
 import { makeRig, type Rig } from '../unit/server/rig';
 
@@ -174,6 +176,17 @@ describe('the planner beside the shard', () => {
 
   it('answers as the shard would have answered itself', async () => {
     expect(await asks(shared, look('ann'), goal)).toEqual(here(state, caps, world, goal, now));
+  });
+
+  it('finds the way for a car that the shard would have found itself', async () => {
+    const country = await countryDefs();
+    const [land, port] = [landOf(country), placeOf(country)];
+    const { sky } = new Yard(country, land, 'earth', [standing(country, land, 'earth', 'jeep', { p: port.at(899, -120), heading: -2.55 })]).rest(2);
+    const where = { ...sky.world, ways: worldIn(country, { terrain: land }).ways };
+    const ask = [sky.state('car'), sky.caps('car'), where, { kind: 'reach', at: { kind: 'place', id: 'east-field' }, arrive: 'stop' }, sky.island.tick] as const;
+    const answer = await shared.plan(() => [...ask], look('ann'));
+    expect(answer).toMatchObject({ ok: true });
+    expect(answer).toEqual(here(...ask));
   });
 
   it('has no thread any more a minute after its last plan, and a new one for the next who asks', async () => {

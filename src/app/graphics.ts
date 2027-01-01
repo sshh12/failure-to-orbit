@@ -178,6 +178,8 @@ export interface AppGraphics {
   /** What the start found: the profile, its preset, the stored record, whether a calibration is due or stale. */
   readonly boot: GraphicsBoot;
   readonly calibration: AppCalibration;
+  /** Draw with a preset's values without keeping them; null: with the player's own again. */
+  trial(preset: string | null): Promise<void>;
   /** The profile the renderer has in force (read back from the render core; null before the first `setQuality`). */
   applied(): ResolutionProfile | null;
   /** The preset in force ('custom' after a change by hand) and where the record came from. */
@@ -403,6 +405,12 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
       running: () => running,
       last: () => (last ? structuredClone(last) : null),
       progress: () => [...progress],
+    },
+    async trial(preset) {
+      if (running) throw new Error('a calibration is in flight');
+      const wanted = preset === null ? gs.profile() : presetProfile(table, preset as (typeof PRESET_NAMES)[number], settings().map((s) => s.setting.id));
+      const now = quality.profile();
+      if (!now || !sameProfile(now, wanted)) await setQuality(wanted);
     },
     applied: () => quality.profile(),
     state: () => ({ preset: gs.model().preset, origin: host.origin(), stale: host.stale(), overrides: host.overrides(), calibrationDue: boot.calibrationDue, adapterKey: input().adapterKey }),

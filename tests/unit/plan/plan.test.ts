@@ -635,7 +635,7 @@ describe('what is offered for the thing one points at', () => {
 
   it('fits what rolls and what flies', () => {
     const base = caps('legs', true);
-    const car: Capabilities = { ...base, kind: 'ground', space: null, ports: [], next: undefined, ground: { wheelbase: 2, turnRadius: 5, road: 25, rough: 8, grade: 0.4, lateral: 0.6, clearance: 0.3, range: 4e5 } };
+    const car: Capabilities = { ...base, kind: 'ground', space: null, ports: [], next: undefined, ground: { wheelbase: 2, turnRadius: 5, road: 25, rough: 8, grade: 0.4, lateral: 0.6, clearance: 0.3, range: 4e5, fuel: null, axle: -1, ahead: 3, behind: 1, width: 2, over: 1 } };
     const jet: Capabilities = { ...car, kind: 'aircraft', ground: null, air: { stall: 60, rotate: 65, approach: 70, cruise: 200, max: 300, ceiling: 12e3, glide: 10, climb: 50, bank: 1, takeoff: 900, land: 1100, hook: false, launchBar: false, floats: false, burn: 1 } };
     const here = (water: boolean, slope: number): Target => ({ kind: 'point', body: 'earth', lat: 0, lon: 0, water, slope });
     expect(offers(here(false, 0.1), car)).toEqual(['Drive here']);
