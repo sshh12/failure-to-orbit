@@ -162,6 +162,8 @@ export const PHONE_CSS = /* css */ `
 .hud .ph-reads .ph-read span { font-size: max(11px, 0.78em); }
 .hud .ph-panels { display: flex; flex-direction: column; gap: calc(7 * var(--pt)); }
 .hud[data-form] .ph-panels :is(.lcol, .rcol, .tr) { display: flex; position: static; width: 100%; max-height: none; }
+/* (Who flies no craft has no stages and no tanks here either.) */
+.hud[data-form].no-craft .ph-panels .rcol { display: none; }
 .hud[data-form] .ph-panels .tr { flex-wrap: wrap; }
 .hud[data-form] .ph-panels .ptitle { font-size: max(11px, 0.78em); }
 .hud[data-form] .ph-panels :is(.ut, .sn, .meta, .dv, .full, .more, .sub, .pill, .lockline, .lbl, .warp-limit, .clock .rails) { font-size: max(11px, 0.82em); }

@@ -194,5 +194,11 @@ test('WREN looks around by thumb on a phone held upright', async ({ browser }) =
     },
   });
   await saveScreenshot(page, SHOTS, 'look-phone-ground');
+  // Under More are the words for the camera, and nothing of a craft that nobody flies.
+  const strip = (await page.getByTestId('strip').boundingBox())!;
+  await fingers.tap(3, { x: strip.x + strip.width - 20, y: strip.y + strip.height / 2 });
+  const sheet = page.locator('.hud:not(.hud-warm) .ph-sheet');
+  await expect(sheet.locator('[data-act="view.target"]')).toBeVisible();
+  await expect(sheet).not.toContainText(/stages/i, { useInnerText: true });
   expect(p.errors).toEqual([]);
 });
