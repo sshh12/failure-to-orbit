@@ -26,7 +26,7 @@ export const somebody = (id: string, more: Partial<PersonSnapshot> & Pick<Person
 export const suitsOf = (defs: DefLibrary): string[] => Object.entries(defs.gear ?? {}).flatMap(([id, { kind }]) => (kind === 'suit' ? [id] : []));
 
 /** Somebody on a part of a thing: soles (hips in a seat) and the way they look in the axes of the part. */
-export function aboard(id: string, { craft, parts, poseRoot }: StandingSnapshot, part: string, p: Three, ahead: Three, more: Partial<PersonSnapshot> = {}): PersonSnapshot {
+export function aboard(id: string, { craft, parts, poseRoot }: Pick<StandingSnapshot, 'craft' | 'parts' | 'poseRoot'>, part: string, p: Three, ahead: Three, more: Partial<PersonSnapshot> = {}): PersonSnapshot {
   const on = parts.find((x) => x.instanceId === part)!;
   const place = compose(compose(poseRoot, { p: on.localPos, q: on.localRot }), { p: vec(p), q: facing(vec(ahead)) });
   return somebody(id, { frame: { kind: 'part', craft, part }, poseRoot: place, ...more });

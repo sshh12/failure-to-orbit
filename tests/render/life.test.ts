@@ -241,6 +241,17 @@ describe.skipIf(!D)('people on a phone', () => {
     launch();
     await settle(scene);
     expect(stats.things).toBe(1);
+
+    // From so far that a craft is drawn in one piece whoever is on it is there for good, and not until its near mesh is let go.
+    const moon = sceneOf(defs, 'moon', () => GROUND);
+    const [lander] = moon.snapshot.vessels;
+    const on = { craft: lander!.crafts[0]!.id, parts: lander!.parts, poseRoot: { p: lander!.rRoot, q: lander!.q } };
+    const bob = aboard('bob', on, lander!.parts[0]!.instanceId, [4, 0, 0], [1, 0, 0]);
+    const off = lookFrom(moon, bob, [500, 0, 0], [0, 0, 0], [bob]);
+    await settle(off);
+    for (let i = 0; i < 300; i++) await s.frame(off);
+    expect(stats.whole).toBe(1);
+    expect(stats.people).toBe(1);
   }, 60_000);
 
   it('ten people on a deck are inside a frame’s cost, and where nobody is they cost nothing', async () => {
