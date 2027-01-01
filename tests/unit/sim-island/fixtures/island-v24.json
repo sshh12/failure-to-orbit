@@ -1,8 +1,8 @@
 {
- "what": "Island blobs of codec version 23 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
+ "what": "Island blobs of codec version 24 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
  "scenes": {
   "inputs": {
-   "bytes": 16092,
+   "bytes": 15940,
    "at": {
     "tick": 112588900035,
     "members": {
@@ -61,7 +61,7 @@
    }
   },
   "identity": {
-   "bytes": 3407,
+   "bytes": 3389,
    "at": {
     "tick": 112588900014,
     "members": {
@@ -87,7 +87,7 @@
    }
   },
   "seats": {
-   "bytes": 3388,
+   "bytes": 3368,
    "at": {
     "tick": 112588900017,
     "members": {
@@ -115,7 +115,7 @@
    }
   },
   "jump": {
-   "bytes": 3110,
+   "bytes": 3082,
    "at": {
     "tick": 112588904000,
     "members": {
