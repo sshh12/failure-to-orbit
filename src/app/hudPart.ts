@@ -9,10 +9,10 @@
 import type { ButtonAction } from '@/core/contracts/controls';
 import { keyHelpEntries, keyNames, type ControlNames, type UiAction } from '@/input';
 import type { Scheme } from '@/input/schemes';
-import { createDockingCard, createFriendsHud, createGuideCard, createHud, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl } from '@/ui';
+import { createDockingCard, createFriendsHud, createGuideCard, createHud, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type PlaceView } from '@/ui';
 import { TIME_RULES } from './friends';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
-import { answers, offerOf } from './handPlace';
+import { answers } from './handPlace';
 import { createFlightNotice, NO_LINK } from './linkNotice';
 import { createNameplates, type Rect } from './nameplates';
 import { createStatusLine } from './statusLine';
@@ -111,21 +111,23 @@ export function createHudPart(g: GameScene): HudPart {
   let platesClearOf: Rect[] = [];
   /** The place whose keys are on the help card. */
   let helped: Scheme = g.places.craft;
+  let placed: PlaceView | null = null;
 
   /** The instruments, the line of Use and the help card are those of where the player is. */
   const showPlace = (): void => {
-    const s = g.snapshot();
-    const seat = g.embodiment?.seat ?? null;
-    // (With nobody at any controls - the ship is lost, the flight stands still - what was read last stays.)
-    if (seat === null || seat.place.profile === null) return;
+    const { seat = null, use = null } = g.embodiment ?? {};
+    // (With nobody at any controls - the ship is lost, the map lies over whoever walks - what was read last stays.)
+    if (seat === null || seat.place.profile === null) {
+      if (placed?.use) hud.setPlace((placed = { ...placed, use: null }));
+      return;
+    }
     const { scheme } = seat.place;
-    const offer = offerOf(s);
-    hud.setPlace({
+    placed = {
       craft: seat.kind === 'craft',
       strip: scheme.strip,
-      // (The docking card says itself what the same key does.)
-      use: offer === null || (seat.kind === 'craft' && g.embodiment?.docking.card?.action) ? null : { key: thumbs.names.key('ui:use'), text: `${offer.say} ${offer.label}`.trim(), blocked: offer.blocked, hold: offer.hold > 0 },
-    });
+      use: use?.line ? { key: thumbs.names.key('ui:use'), ...use.line, hold: use.hold > 0 } : null,
+    };
+    hud.setPlace(placed);
     if (scheme === helped) return;
     helped = scheme;
     hud.setKeyHelp(keyHelpEntries(scheme, { menu: onMenuPath !== undefined, does: (act) => answers(seat, act) }));

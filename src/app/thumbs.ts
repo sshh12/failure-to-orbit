@@ -12,7 +12,7 @@ import { CONDITIONS, type HandsFrame } from '@/input/hands';
 import { glassOf, type GlassControl, type Scheme } from '@/input/schemes';
 import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { answers, offerOf } from './handPlace';
+import { answers } from './handPlace';
 import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, thumbWords, type Called, type ThumbPlace, type ThumbWords } from './thumbWords';
 
 /** What stays on the glass over the map, whose own things take the free finger. */
@@ -186,7 +186,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (mapped() && !OVER_MAP.has(c.slot)) return false;
     if (c.kind === 'dial') return showsBall && g.view?.camera.kind !== 'interior';
     if (c.act === null) return true;
-    if (c.act === 'use') return offerOf(g.snapshot()) !== null || (flies() && g.embodiment?.docking.card?.action != null);
+    if (c.act === 'use') return g.embodiment?.use?.wanted ?? false;
     if (c.act === 'auto') return flies() && g.embodiment?.assist.autopilot != null;
     // (`still` only lets go of the controls, and a ship drifts on after that: no button says that it stops.)
     return does(c.act) || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';

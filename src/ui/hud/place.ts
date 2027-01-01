@@ -1,6 +1,6 @@
 /**
  * What the HUD shows of a place that is no ship: the instruments its scheme names, and below them what Use would do and what
- * to press for it. Plain: three numbers and a line at the foot of the picture.
+ * to press for it. Plain: three numbers and a line at the foot of the picture. A ship keeps its own instruments and gets the line above them.
  */
 import { el, hiddenFlag, TextSlot, ToneSlot } from './dom';
 import { readInstruments, type InstrumentContext, type Shown } from './registry';
@@ -28,6 +28,8 @@ const READINGS = 3;
 
 export const PLACE_CSS = `
 .hud .place { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+/* A ship has its instruments there: the line stands over the speed on them. */
+.hud:not(.no-craft) .place { bottom: calc(var(--u) * 29); }
 .hud .place .pl-reads { display: flex; gap: 22px; padding: 8px 18px; }
 .hud .place .pl-read { display: flex; flex-direction: column; align-items: center; min-width: 84px; }
 .hud .place .pl-read .val { font-size: 18px; }

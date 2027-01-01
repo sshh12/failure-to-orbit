@@ -4,6 +4,7 @@
  * them in the words of the wire and shows what comes back, and never says that something flies before the session does.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
+import type { PartKey } from '@/core/contracts/ids';
 import type { FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
 import { floorOf, lowOf } from '@/plan/body';
 import { NO_RETURN } from '@/plan/flyer';
@@ -28,6 +29,8 @@ export interface GoalPicker {
   press(byKey?: boolean): void;
   /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
   readonly lever: number | null;
+  /** The docking port the card says to open now. */
+  readonly port: PartKey | null;
   /** The guide's card is put away: its lead ends. */
   putAway(): void;
   /** Another pilot has taken the ship: nothing is flown or shown any more. */
@@ -467,6 +470,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     },
     get lever() {
       return guide?.lever ?? null;
+    },
+    get port() {
+      return flies() ? null : (guide?.port ?? null);
     },
     press,
     putAway: endGuide,

@@ -41,6 +41,12 @@ test('CLARA walks to a car, sits down at its wheel and gets out by keys, and the
   const { page } = clara;
   await launch(clara, 0);
   await expect(ship(page)).toBeVisible();
+  // What F does in the couch is written clear of the instruments.
+  await expect(line(page)).toContainText('Hatch');
+  const box = async (at: ReturnType<typeof line>) => (await at.boundingBox())!;
+  const use = await box(line(page));
+  expect(use.y + use.height).toBeLessThanOrEqual((await box(page.locator('.hud .bottom .speed'))).y);
+  await saveScreenshot(page, SHOTS, 'couch-0-in-the-ship');
 
   // From her ship onto her feet.
   expect(await page.evaluate((place) => window.__test!.enter!({ kind: 'place', place }), FIELD)).toMatchObject({ ok: true });

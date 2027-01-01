@@ -5,11 +5,12 @@
  *
  * The HUD draws what these say (hudPart.ts); without this part a flight has no view and nobody at its controls.
  */
+import type { ControlProfile } from '@/core/contracts/control';
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { CameraState } from '@/core/contracts/render';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
-import { followedVesselOf } from '@/core/access/snapshotAccess';
+import { followedVesselOf, partKey } from '@/core/access/snapshotAccess';
 import { buildAudioListener, buildLodObservers, createChaseRig, createCockpitRig, createFollowRig, createMapRig, createPortRig, createStationRig, createViewManager, createWalkRig, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -23,7 +24,7 @@ import { createDocking, type Docking } from './docking';
 import { createFriends, type Friends } from './friends';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
 import { goalAssist } from './goalDesk';
-import { offerOf, type Seat } from './handPlace';
+import type { Seat } from './handPlace';
 import { handOverPresented, type StartView } from './handOverView';
 import { joinLink } from './joinLink';
 import { mixAbout } from './poseMath';
@@ -45,6 +46,17 @@ const LEVER_PRESSES: readonly ButtonAction[] = ['throttleFull', 'throttleCut'];
 /** A second press of Use this soon after the place changed was still meant for the first one, ms. */
 const SETTLED = 250;
 
+/** What a press of Use does now: the key, its line on the HUD and the control on the glass all go by this. */
+export interface UseNow {
+  /** For the HUD's line; null: a card says it, or there is nothing to tell. */
+  line: { text: string; blocked: string | null } | null;
+  /** Seconds it must be held; 0: a press. */
+  hold: number;
+  /** Something here is waiting for it. */
+  wanted: boolean;
+  press(): void;
+}
+
 export interface Embodiment extends GamePart {
   readonly controller: FlightController;
   readonly assist: FlightAssist;
@@ -59,6 +71,8 @@ export interface Embodiment extends GamePart {
   readonly pointed: MapUpdateResult;
   /** Where the hands are; null before the first frame. */
   readonly seat: Seat | null;
+  /** What Use does there; null before the first frame. */
+  readonly use: UseNow | null;
   /** A pilot of the page has the ship: the autopilot, a goal's, the test's. */
   readonly planned: boolean;
   /** Before the frame's keys are read: the place they are for. */
@@ -161,26 +175,44 @@ export function createEmbodiment(g: GameScene): Embodiment {
   let left = NaN;
   const planned = (): boolean => (assist.autopilot?.on ?? false) || pilotFlies();
 
-  /** Use: what the docking card offers, else what the place offers (sit, get up, open, take), else the next couch of a cabin one looks out of. */
-  const use = (s: SimSnapshot, now: number): void => {
-    if (now - seatedAt < SETTLED) return;
-    const flies = seat?.kind === 'craft';
-    if (flies && docking.card?.action) return docking.press();
-    const offer = offerOf(s);
-    if (offer?.blocked) return g.notify(offer.blocked, 'caution');
-    if (offer) return controller.report(offer.say, sim.act('use', { kind: 'use', key: offer.key, verb: offer.verb, item: offer.item }));
-    if (flies && views.mode === 'cockpit') {
-      const couch = cockpit.cycleSeat();
-      const vessel = s.vessels.find((v) => v.id === s.activeVesselId);
-      if (couch !== null && vessel) g.notify(`Seat: ${seatName(defs, vessel, couch)}`, 'info');
-    } else if (flies) docking.press();
-    else if (seat?.kind !== 'none') g.notify('There is nothing to use here.', 'info');
+  /** Use: what a card asks for, else what the place offers (sit, get up, open, take), else the next couch of a cabin one looks out of. */
+  const useAt = ({ kind }: Seat, s: SimSnapshot): UseNow => {
+    const flies = kind === 'craft';
+    const silent = (press: () => void, wanted = true): UseNow => ({ line: null, hold: 0, wanted, press });
+    const port = flies ? g.goalDesk?.goals?.port : null;
+    if (port) return silent(() => controller.report('Opening the port', sim.commands.armPort?.(partKey(port.craft, port.part), true) ?? { ok: false }));
+    if (flies && docking.card?.action) return silent(() => docking.press());
+    const offer = s.viewer?.offers[0];
+    if (offer) {
+      const { say, label, blocked, hold, key, verb, item } = offer;
+      return { line: { text: `${say} ${label}`.trim(), blocked }, hold, wanted: true, press: () => (blocked ? g.notify(blocked, 'caution') : controller.report(say, sim.act('use', { kind: 'use', key, verb, item }))) };
+    }
+    if (flies && views.mode === 'cockpit')
+      return silent(() => {
+        const couch = cockpit.cycleSeat();
+        const vessel = s.vessels.find((v) => v.id === s.activeVesselId);
+        if (couch !== null && vessel) g.notify(`Seat: ${seatName(defs, vessel, couch)}`, 'info');
+      }, false);
+    return silent(() => (flies ? docking.press() : kind !== 'none' && g.notify('There is nothing to use here.', 'info')), false);
   };
 
+  /** What the hands said last anywhere but at a ship's controls, and the place they were at then. */
+  let said: { of: number; profile: ControlProfile; values: number[] } | null = null;
+  /** They were at a ship's controls last. */
+  let flew = false;
   /** What the hands do anywhere but at a ship's controls. */
   const work = ({ place }: Seat, { hands: h }: GameFrame['input']): void => {
     const { profile, number } = place;
-    sim.setHands(profile && handsOf === number ? { profile: g.places.numberOf(profile), values: [...h.values] } : null);
+    if (profile && handsOf === number) {
+      // (A look is a running total from wherever the hands began to count: at each place they begin anew.)
+      if (said?.of !== number) sim.setHands(null);
+      said = { of: number, profile, values: [...h.values] };
+      sim.setHands({ profile: g.places.numberOf(profile), values: said.values });
+    } else if (said && seat?.kind === 'none') {
+      // (What was said last holds until something else is: whoever opens the map with a key down would walk on by themselves.)
+      said = { ...said, of: number, values: said.values.map((x, i) => (said!.profile.channels[i]!.rest === 'spring' ? 0 : x)) };
+      sim.setHands({ profile: g.places.numberOf(said.profile), values: said.values });
+    } else sim.setHands(null);
     for (const { action, arg } of h.acts) {
       if (action === 'use') continue;
       const name = place.scheme.modes.flatMap((m) => m.acts).find((a) => a.act === action)?.label ?? action;
@@ -253,6 +285,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
     get seat() {
       return seat;
     },
+    get use() {
+      return seat && useAt(seat, g.snapshot());
+    },
     get planned() {
       return planned();
     },
@@ -269,7 +304,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const plan = planned();
       const next = g.places.at(s, { lever: controller.throttle, planned: plan, idle });
       if (next.place.number !== seat?.place.number) seatedAt = now;
-      seat = next;
+      const { hold } = useAt(next, s);
+      seat = hold > 0 ? { ...next, place: { ...next.place, holds: { use: hold } } } : next;
       if (seat.kind === 'craft' && !plan && controller.throttle !== left) input.hands.set('throttle', controller.throttle);
       left = controller.throttle;
       return { place: seat.place, person: seat.person, pointerTaken: pointed.consumed };
@@ -281,7 +317,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
       if (h.mode !== '') handsOf = seat?.place.number ?? 0;
       if (f.inMenu) return;
       if (ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
-      if (ui.has('ui:use')) use(s, f.now);
+      // (A second press that comes as the place changes was still meant for the last one.)
+      if (ui.has('ui:use') && seat && f.now - seatedAt >= SETTLED) useAt(seat, s).press();
       if (seat?.kind === 'station' || seat?.kind === 'body') {
         if (ui.has('ui:autopilot')) g.notify('There is no autopilot for this yet.', 'info');
       } else if (h.device !== 'keys' && h.page.includes('mode.next') && h.mode === seat?.place.scheme.modes[0]?.id && !s.readouts.rcsEnabled) {
@@ -304,7 +341,9 @@ export function createEmbodiment(g: GameScene): Embodiment {
       if (camera && !g.paused && !f.held && !pilotFlies() && !f.inMenu) {
         if (seat && seat.kind !== 'craft') {
           // (The clock is everybody's.)
-          controller.update({ pressed: keys.pressed, axes: NO_AXES, lever: null }, s, sim.commands);
+          const letGo = controller.update({ pressed: keys.pressed, axes: NO_AXES, lever: null }, s, sim.commands);
+          flew &&= seat.kind === 'none';
+          if (flew && !planned()) sim.setControls(letGo);
           work(seat, keys);
         } else {
           const plan = planned();
@@ -321,6 +360,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
             translate: testAxes.translate ?? ctl.translate,
           };
           sim.setHands(null);
+          said = null;
+          flew = true;
           left = controller.throttle;
           if (!assist.takes(controls)) sim.setControls(g.goalDesk?.hands(controls) ?? controls);
         }

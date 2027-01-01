@@ -112,6 +112,8 @@ export class Guide {
   /** Tick to which there is nothing to do. */
   skip: number | null = null;
   card: GuideCardView | null = null;
+  /** The docking port it says to open now. */
+  port: PartKey | null = null;
   /** Where the nose belongs, in the axes of the ship, and the lever, 0..1; null: they may stand as they do. */
   nose: Vec3 | null = null;
   lever: number | null = null;
@@ -296,6 +298,7 @@ export class Guide {
   }
 
   private say(s: SimSnapshot): GuideCardView {
+    this.port = null;
     const stages = this.plan?.legs.map((l) => l.say.next) ?? [];
     const { leg, plan, over, wants } = this;
     const stage = Math.max(0, plan?.legs.findIndex((l) => l.kind === leg?.kind) ?? 0);
@@ -329,7 +332,10 @@ export class Guide {
     }
     if (wants.stage !== null) return card('do', 'Stage now', doing, o.keyOf({ kind: 'stage' }));
     if (wants.legs) return card('do', 'Let down the legs', 'The ship is to stand on them.', o.buttonOf('toggleLegs'));
-    if (wants.port !== null) return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:use'));
+    if (wants.port !== null) {
+      this.port = wants.port;
+      return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:use'));
+    }
     if (wants.undock !== null) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:use'));
     if (wants.thrusters !== null) return card('do', `Switch the thrusters ${wants.thrusters ? 'on' : 'off'}`, wants.thrusters ? 'They turn and slide the ship where its engines do not.' : 'The ship drifts now, and each push of theirs would change its way.', o.keyOf({ kind: 'rcsOn' }));
     if (turn !== null) {

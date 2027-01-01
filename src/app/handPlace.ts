@@ -3,7 +3,7 @@
  * its feet, each with its control profile and scheme. Pure: what the keys mean, which views there are and what the HUD reads
  * all follow from it, and nothing of it is ahead of what the session has said.
  */
-import type { ControlProfile, Driver, Offer } from '@/core/contracts/control';
+import type { ControlProfile, Driver } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { numberedProfiles, personRulesOf, profileOf } from '@/core/defs/controls';
@@ -56,9 +56,6 @@ export function answers(seat: Seat | null, act: string): boolean {
   return action !== undefined && (action.arg === 'none' || action.does === 'assist');
 }
 
-/** What Use would do now. */
-export const offerOf = (s: SimSnapshot): Offer | null => s.viewer?.offers[0] ?? null;
-
 export function createHandPlaces(defs: DefLibrary): HandPlaces {
   const common = defs.schemes![COMMON]!;
   // (The hands go by the scheme's own object: the same place has the same one in every frame.)
@@ -76,7 +73,6 @@ export function createHandPlaces(defs: DefLibrary): HandPlaces {
   const numberFor = (id: string): number => (id === was ? number : ((was = id), ++number));
 
   const groupsOf = (p: ControlProfile): number => new Set(p.channels.map((c) => c.group)).size;
-  const offered = (s: SimSnapshot): Pick<HandPlace, 'holds'> => ((hold) => (hold > 0 ? { holds: { use: hold } } : {}))(offerOf(s)?.hold ?? 0);
 
   const flown = (s: SimSnapshot, profile: ControlProfile, { lever, planned }: SeatState): Seat => {
     const has = new Set<Condition>();
@@ -98,7 +94,6 @@ export function createHandPlaces(defs: DefLibrary): HandPlaces {
         level: s.readouts.sasEnabled ? (profile.assist?.default ?? '') : (profile.assist?.levels[0] ?? ''),
         atRest: false,
         has,
-        ...offered(s),
       },
     };
   };
@@ -124,7 +119,6 @@ export function createHandPlaces(defs: DefLibrary): HandPlaces {
             level: station.level,
             atRest: false,
             has: new Set<Condition>(['gear', 'hook', 'fold']),
-            ...offered(s),
           },
         };
       }
@@ -135,7 +129,7 @@ export function createHandPlaces(defs: DefLibrary): HandPlaces {
           kind: 'body',
           person: { mode: person.mode, pitch: person.pitch },
           // (Who has sat down without controls of their own has still sat down: nothing held walks on.)
-          place: { number: numberFor(person.mode === 'station' ? 'riding along' : 'on foot'), profile, scheme: schemeOf(profile.scheme), values: profile.channels.map(() => 0), drivers: [], level: '', atRest: false, has, ...offered(s) },
+          place: { number: numberFor(person.mode === 'station' ? 'riding along' : 'on foot'), profile, scheme: schemeOf(profile.scheme), values: profile.channels.map(() => 0), drivers: [], level: '', atRest: false, has },
         };
       }
       if (!now.idle && s.activeVesselId !== null) return flown(s, craft, now);
