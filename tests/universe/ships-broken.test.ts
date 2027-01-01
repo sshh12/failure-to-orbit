@@ -9,7 +9,7 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, assemblyId, seededCraftIds } from '@/sim/vessel';
 import { armPort } from '@/sim/modules/dockingPortState';
-import { HostMessages, shipsOf } from '@/universe/messages';
+import { CensusBook, HostMessages, shipsOf } from '@/universe/messages';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, world } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
@@ -61,6 +61,9 @@ describe('a parked ship that another craft hits', () => {
     const told = textOf(feed, 'bob');
     expect(told[0]).toMatch(/^(Hers collided with His|His collided with Hers) at 60\.0 m\/s$/);
     expect(told.slice(1).sort()).toEqual([`${rg.u.callsignOf('ann')}'s Hers was destroyed in a collision`, `${rg.u.callsignOf('bob')}'s His was destroyed in a collision`].sort());
+    // Whoever looks from outside is shown what floats there as wreckage too.
+    const shown = new CensusBook(rg.u, 4, 8).snapshot(rg.earth).entries;
+    expect(shown.filter((e) => e.craftIds.includes('hers')).map((e) => e.kind)).toEqual(['debris']);
     // The pieces outlive the lifetime of a fragment.
     await rg.fly(rg.u.rules.contact.fragmentLifetime + 5);
     expect(lost(rg, 'ann')).toEqual([['Hers', 'collision']]);
