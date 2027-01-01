@@ -21,6 +21,7 @@ import { tickOfInstant, utOfTick } from '@/sim/clock';
 import { createIsland, decodeIsland, type AdvanceReport, type BodyFrames, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
 import { applyPose, applyStartResources, landedPose, statePose } from '@/sim/island/scenarioStart';
 import { placeStart, scenarioOf, warmStartSurface } from '@/sim/island/start';
+import { drivesOf, driveState, sendDrive } from '@/sim/modules/drive';
 import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
 import { controls, input, PILOT, type Setup, type Unstamped } from '../sim-island/helpers';
@@ -229,6 +230,37 @@ export function pileScene(s: Setup, height: number): RoundTripScene {
         island.add(v);
       }
       return { island, done: quietAfter(has(['touchdown'])) };
+    },
+  };
+}
+
+/**
+ * A CRAFT COMES DOWN ON ANOTHER WHILE ITS WHEELS ARE ON THEIR WAY OUT: an aircraft falls on a lander that stands on the Moon. How
+ * high it is over the lander is measured from its lowest point, and the wheels are that while they move.
+ */
+export function gearOutScene(s: Setup): RoundTripScene {
+  const pile = pileScene(s, 26);
+  return {
+    ...pile,
+    name: 'wheels on their way out over another craft',
+    ticks: 12 * TPS,
+    flight: () => {
+      const { island } = pile.flight();
+      const over = island.member('over')!.vessel;
+      const v = assembleVessel(s.defs, 'carrier-jet', { craft: { craftId: 'jet', joinedTick: 0, ids: seededCraftIds() } });
+      v.hold = null;
+      v.surface = 'none';
+      // (Level over the ground, with its belly down.)
+      applyPose(v, { bodyId: 'moon', r: v3.clone(over.r), v: v3.clone(over.v), q: quat.fromTo({ x: 0, y: 0, z: 1 }, v3.normalize(over.r)), w: v3.zero() });
+      for (const p of v.parts) {
+        for (const d of drivesOf(p.def).filter((x) => x.bears)) {
+          sendDrive(d, driveState(p, d), 0, island.tick - 60 * TPS);
+          sendDrive(d, driveState(p, d), d.rest, island.tick);
+        }
+      }
+      island.remove('over');
+      island.add(v);
+      return { island };
     },
   };
 }

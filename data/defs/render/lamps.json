@@ -1,0 +1,17 @@
+[
+  { "id": "cabin-white", "$comment": "Lamps of a room are as bright as it takes: `lux` is what its walls get on the average, `color` the light's own.", "color": [1, 0.95, 0.88], "lux": 300 },
+  { "id": "port", "$comment": "Over the door of a port, and the dim way behind it.", "color": [1, 0.72, 0.38], "lux": 60, "candela": 40, "range": 12, "halo": 0.05 },
+  { "id": "nav-white", "$comment": "Lamps with `candela` are seen from afar: `halo` is the radius of their glow up close, m; `range` how far they light anything, m.", "color": [1, 0.97, 0.9], "candela": 60, "range": 12, "halo": 0.08 },
+  { "id": "nav-red", "color": [1, 0.06, 0.03], "candela": 50, "range": 12, "halo": 0.08 },
+  { "id": "nav-green", "color": [0.05, 1, 0.35], "candela": 50, "range": 12, "halo": 0.08 },
+  { "id": "strobe", "$comment": "`blink`: seconds of a turn, the seconds of it the lamp is lit, and whether each craft has its own beat.", "color": [1, 0.98, 0.95], "candela": 1200, "range": 40, "halo": 0.15, "blink": { "period": 1.4, "on": 0.08, "own": true } },
+  { "id": "headlamp", "$comment": "`cone`: full light to the first angle from its middle, none past the second, degrees.", "color": [1, 0.95, 0.86], "candela": 20000, "range": 160, "cone": [8, 26], "halo": 0.12 },
+  { "id": "tail-red", "color": [1, 0.05, 0.02], "candela": 12, "range": 8, "halo": 0.07 },
+  { "id": "formation", "color": [0.55, 1, 0.45], "candela": 4, "range": 5, "halo": 0.1 },
+  { "id": "reheat", "color": [1, 0.55, 0.3], "candela": 9000, "range": 90, "halo": 0.5 },
+  { "id": "deck-edge", "color": [0.45, 0.65, 1], "candela": 20, "range": 10, "halo": 0.08 },
+  { "id": "glide", "color": [1, 0.5, 0.1], "candela": 4000, "range": 30, "cone": [20, 30], "halo": 0.25 },
+  { "id": "flood-amber", "color": [1, 0.72, 0.35], "candela": 6000, "range": 120, "cone": [35, 65], "halo": 0.2 },
+  { "id": "searchlight", "color": [1, 0.97, 0.92], "candela": 400000, "range": 800, "cone": [2, 6], "halo": 0.25 },
+  { "id": "work", "color": [1, 0.96, 0.88], "candela": 5000, "range": 70, "cone": [30, 60], "halo": 0.15 }
+]
