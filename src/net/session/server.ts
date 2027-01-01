@@ -393,8 +393,8 @@ export class ServerSession {
   }
 
   /** The answer to an act, a time request, whatever was managed, or an exit. */
-  commandResult(cmdId: number, ok: boolean, appliedTick: number | null, reason: string | null, alternative: Extract<ServerMessage, { type: 'commandResult' }>['alternative'] = null): void {
-    this.answer(cmdId, { type: 'commandResult', cmdId, ok, appliedTick, reason, alternative });
+  commandResult(cmdId: number, ok: boolean, appliedTick: number | null, reason: string | null, alternative: Extract<ServerMessage, { type: 'commandResult' }>['alternative'] = null, founded?: string): void {
+    this.answer(cmdId, { type: 'commandResult', cmdId, ok, appliedTick, reason, alternative, ...(founded === undefined ? {} : { founded }) });
   }
 
   /** The pilot's clock changed (the stamp windows and the margin are measured on it). */
@@ -670,14 +670,15 @@ export class ServerSession {
         if (!admitted) return this.noteDrop(m.type, 1, [m.cmdId]);
         if (this.repeat(m.cmdId)) return;
         // ARCHITECTURE 26: a stamp beyond clock(up) + roundTripAllowance is refused. A late request is re-timed
-        // by the universe, never refused for being late (6.2), so there is no lower bound here.
+        // by the universe, never refused for being late (6.2): an island at rest can stand behind any stamp and would take
+        // an old one at its word, so an act older than any lever that is still taken is for now.
         const win = this.stampWindow();
         if (!win || m.tick > win.max) {
           this.dropped.stamp++;
           this.commandResult(m.cmdId, false, null, win ? 'The request is stamped outside the time window.' : 'No clock: the request cannot be applied.');
           return;
         }
-        this.out({ kind: 'forward', message: m });
+        this.out({ kind: 'forward', message: m.type === 'act' && m.tick < win.min ? { ...m, tick: win.tick } : m });
         return;
       }
       case 'enter':

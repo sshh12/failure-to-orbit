@@ -91,6 +91,14 @@ export class Seat implements Seated {
     return s === null || p === null ? null : holdOf(p, s.controls.values);
   }
 
+  /** Where the law of the station itself points the nose: it goes before what the instruments hold it to. */
+  get steered(): Vec3 | null {
+    const s = this.station;
+    const p = this.profile;
+    const i = p?.channels.findIndex((c) => c.range === 'dir') ?? -1;
+    return i < 0 || s!.applied[i] === s!.controls.values[i] ? null : holdOf(p!, s!.applied);
+  }
+
   get hand(): { controls: ControlInputs; sasHold: Vec3 | null } {
     const s = this.station;
     const p = this.flown;
@@ -470,6 +478,8 @@ export function helmFollowsLife(island: IslandImpl, rec: Rec): void {
 export function sasHoldDirection(island: IslandImpl, rec: Rec, seat: Seat, ut: number): Vec3 | null {
   const v = rec.vessel;
   const mode = v.sas.mode;
+  const { steered } = seat;
+  if (steered !== null) return steered;
   if (mode === 'stability') return null;
   if (mode === 'maneuver' || mode === 'target' || mode === 'antiTarget' || mode === 'portAlign') return seat.sasHold;
   // (Along and against the drift to a target: only the pilot's view knows which, and sends the direction.)
@@ -504,7 +514,7 @@ function flightHold(island: IslandImpl, seat: Seat, mode: Vessel['sas']['mode'],
 
 export function updateSasHold(island: IslandImpl, rec: Rec, seat: Seat): void {
   const v = rec.vessel;
-  if (!v.sas.enabled || v.sas.mode === 'stability') {
+  if (!v.sas.enabled || (v.sas.mode === 'stability' && seat.steered === null)) {
     if (v.sas.holdDir !== null) setSasHoldDirection(v, null);
     return;
   }
@@ -517,7 +527,8 @@ export function updateSasHold(island: IslandImpl, rec: Rec, seat: Seat): void {
  * that is pushed is given none: its own push turns its velocity, and a nose that followed that would push it further.
  */
 function holdTurn(island: IslandImpl, rec: Rec, seat: Seat, dir: Vec3): Vec3 | null {
-  if (rec.orbit === null || dir === seat.sasHold) return null;
+  // (A direction that was sent, or that a law steers by, is not of the craft's own flight.)
+  if (rec.orbit === null || seat.steered !== null || seat.sasHold !== null) return null;
   const r = posOf(island, rec, island.ut);
   const v = velOf(island, rec, island.ut);
   const fall = v3.scale(r, -island.frames.gravityAt(island.bodyId, r) / v3.len(r));

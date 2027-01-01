@@ -62,8 +62,8 @@ export function handOver(p: Person, to: FrameRef, from: FrameState, into: FrameS
 export interface Neighbourhood {
   /** How far a place is outside the envelope of the craft of `ref`; 0 inside. */
   outside(ref: FrameRef, at: Vec3): number;
-  /** The nearest craft whose envelope holds the place. */
-  craftAt(ref: FrameRef, at: Vec3): FrameRef | null;
+  /** The nearest craft whose envelope holds the place, or is no farther from it than `reach`, m. */
+  craftAt(ref: FrameRef, at: Vec3, reach?: number): FrameRef | null;
   /**
    * Height over ground or sea, and whether there is air. Where the ground is not known (`SupportWorld.ground` is false: not loaded, or far
    * below) the height over the highest it can be, so never more than the truth; infinite over a body without a surface.
@@ -75,6 +75,9 @@ export interface Neighbourhood {
 const CLEAR = 5;
 /** Under this height over ground without air a person belongs to the ground, m. */
 const LOW = 300;
+
+/** So near to ground, sea or air that whoever has no floor falls there. */
+export const falling = (h: ReturnType<Neighbourhood['height']>): boolean => h.air || h.ground < LOW;
 
 /** The frame of somebody without a floor: their old craft while they are about it, then the craft they are at, else the ground or free space. */
 export function frameOfTheLoose(p: Person, near: Neighbourhood, body: string): FrameRef {

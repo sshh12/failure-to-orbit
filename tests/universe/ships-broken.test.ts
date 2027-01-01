@@ -45,7 +45,7 @@ async function pairRig(r: { x: number; y: number; z: number }, v: { x: number; y
   pair.id = assemblyId(pair.crafts[0]!.craftId, pair.crafts[1]!.craftId, rg.u.liveTick());
   Object.assign(pair.crafts[0]!, { ownerId: 'ann', name: 'Ferry' });
   Object.assign(pair.crafts[1]!, { ownerId: 'bob', name: 'Station' });
-  Object.assign(pair, { r, v, q: quat.identity(), w: v3.zero(), hold: null, surface: 'none', anchor: null });
+  Object.assign(pair, { r, v, q: quat.identity(), w: v3.zero(), hold: null, surface: 'none' });
   for (const port of [FERRY_PORT, STATION_PORT]) armPort(pair, pair.parts.findIndex((p) => p.instanceId === port), true);
   for (const a of ['ann', 'bob']) rg.u.account(a);
   rg.host.enter(pair, home, rg.u.liveTick());

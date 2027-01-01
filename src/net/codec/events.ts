@@ -59,4 +59,5 @@ export const simEvent: Codec<SimEvent> = union<SimEvent, 'type'>('type', {
   // Made by a network client for its own HUD; no server sends it. (Appended: every earlier wire code holds.)
   resynced: { ...base, size: f64, cause: enumOf(['correction', 'island'] as const) },
   flowEnded: { ...base, from: id, to: id, why: enumOf(['done', 'empty', 'full', 'burn', 'parted', 'stopped'] as const), resource: nullable(id) },
+  clampsHeld: { ...base },
 });

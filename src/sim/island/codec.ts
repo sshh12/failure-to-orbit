@@ -29,6 +29,7 @@ import type { JointDrive } from '@/core/contracts/settlement';
 import type { Vec3 } from '@/core/math/vec3';
 import { hashLibrary } from '@/core/defs/hash';
 import { TICKS_PER_SECOND } from '../clock';
+import { deckContacts } from './carriers';
 import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import type { Fixture } from '../settlement/types';
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
@@ -52,7 +53,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 18;
+export const ISLAND_CODEC_VERSION = 19;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -484,7 +485,7 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
     b.f64(c.ageTicks);
     b.f64(c.dwellTicks);
   }
-  const contacts = form === 'authoritative' ? island.pass.memory() : [];
+  const contacts = form === 'authoritative' ? island.pass.memory() : deckContacts(island);
   b.uint(contacts.length);
   for (const c of contacts) {
     wStr(b, c.a);
@@ -592,7 +593,8 @@ export type IslandForm = 'authoritative' | 'replicated';
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
  *    (`thresholdWatch()`): nothing a replica steps by (a replica's `following()` is false).
- * And of the island's own items, what the pair pass remembers of the contacts (written as none): a replica solves no contact.
+ * And of the island's own items, what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
+ * those alone in which one feels nothing of the other (`deckContacts`), and tells none.
  */
 export const AUTHORITATIVE_ONLY: { readonly thresholdWatch: boolean } = { thresholdWatch: false };
 
@@ -634,6 +636,12 @@ function wMemberItems(b: Writer, rec: Rec, form: IslandForm = 'authoritative'): 
     wOptStr(b, ev.nextBodyId);
   }
   b.bool(rec.protected);
+  b.uint(rec.laid.length);
+  for (const { on, f, m } of rec.laid) {
+    wStr(b, on);
+    wVec(b, f);
+    wVec(b, m);
+  }
 }
 
 /** What `wMember` wrote. */
@@ -655,6 +663,7 @@ interface MemberState {
   orbit: Rec['orbit'];
   railsEvent: RailsEvent | null;
   protected: boolean;
+  laid: Rec['laid'];
 }
 
 function rMember(island: IslandImpl, r: Reader, resolver: DefResolver): MemberState {
@@ -689,7 +698,9 @@ function rMemberItems(island: IslandImpl, r: Reader): Omit<MemberState, 'vessel'
     railsEvent.nextBodyId = rOptStr(r);
   }
   const prot = r.bool();
-  return { mode, attended, pilot, bornTick, revision, thresholdWatch, terrainRegime, trackHold, coastTime, forceIntegrate, nearOther, admittedFromHead, reservation, orbit, railsEvent, protected: prot };
+  const laid: Rec['laid'][number][] = [];
+  for (let n = r.uint(); n > 0; n--) laid.push({ on: rStr(r), f: rVec(r), m: rVec(r) });
+  return { mode, attended, pilot, bornTick, revision, thresholdWatch, terrainRegime, trackHold, coastTime, forceIntegrate, nearOther, admittedFromHead, reservation, orbit, railsEvent, protected: prot, laid };
 }
 
 /** Put what the codec carries of a member into its record (the vessel is set by the caller). */
@@ -708,6 +719,7 @@ function setMember(rec: Rec, m: Omit<MemberState, 'vessel'>): void {
   rec.orbit = m.orbit;
   rec.railsEvent = m.railsEvent;
   rec.protected = m.protected;
+  rec.laid = m.laid;
 }
 
 /**
@@ -726,7 +738,7 @@ export function encodeMember(island: IslandImpl, rec: Rec, form: IslandForm = 'a
 // ------------------------------------------------------------------------ the state-only outcome
 
 /** The layout of a state outcome, its second byte: raised with any change of it, and any other is refused. */
-const STATE_FORM = 3;
+const STATE_FORM = 4;
 /** The surface states in the order the form's byte counts them (the form's own list: the vessel codec's is its own). */
 const FORM_SURFACES: readonly Vessel['surface'][] = ['none', 'prelaunch', 'landed', 'splashed'];
 

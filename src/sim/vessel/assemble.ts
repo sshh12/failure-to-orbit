@@ -16,6 +16,7 @@ import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } f
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
 import { createModuleRt, createModuleState, placeModules } from '../modules';
 import { copyState } from '../modules/fields';
+import { holdHere } from '../support/hold';
 import { cloneStation } from './stationState';
 import { invalidateStructure, settleStored } from './structure';
 
@@ -120,7 +121,6 @@ export function emptyVessel(id: string, name: string, craft: CraftRuntime): Vess
     throttle: 0,
     appliedControls: { ...NEUTRAL_CONTROLS, translate: v3.zero() },
     hold: null,
-    anchor: null,
     surface: 'none',
     mp: { mass: 0, com: v3.zero(), i: [1, 1, 1, 0, 0, 0], inv: [1, 1, 1, 0, 0, 0] },
     aero: {
@@ -274,7 +274,7 @@ export function buildVehicle(defs: DefLibrary, vehicleId: string, identity: Craf
     vessel.id = assemblyId(vessel.crafts[0]!.craftId, vessel.crafts[1]!.craftId, craft.joinedTick);
   }
   if (vessel.parts.some((p) => p.modules.some((m) => m.type === 'launchClamp'))) {
-    vessel.hold = 'clamps';
+    vessel.hold = holdHere('clamps');
     vessel.surface = 'prelaunch';
   }
   vessel.helm.controlPart = defaultControlPart(vessel, 0);
@@ -387,7 +387,6 @@ export function cloneVessel(src: Vessel): Vessel {
       externalTorque: [...src.sas.externalTorque],
     },
     appliedControls: { ...src.appliedControls, translate: v3.clone(src.appliedControls.translate) },
-    anchor: src.anchor ? { rFixed: v3.clone(src.anchor.rFixed), qFixed: quat.clone(src.anchor.qFixed) } : null,
     mp: { mass: src.mp.mass, com: v3.clone(src.mp.com), i: [...src.mp.i], inv: [...src.mp.inv] },
     aero: {
       ...src.aero,

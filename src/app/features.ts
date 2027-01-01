@@ -8,6 +8,7 @@
  * after everything).
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { Vec3 } from '@/core/math/vec3';
 import type { RenderContext, RenderFeature } from '@/core/contracts/render';
 import type { TileSourceSpec } from '@/core/contracts/terrain';
 import type { TerrainAuthority } from '@/terrain';
@@ -115,16 +116,18 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   // start beside that wait - its chunks, its pipelines, its pools and workers: terrain-render's b141ea8b.)
   const terrain = createTerrainFeature(ctx, () => deps.terrain, { tileSource: deps.tileSource, readerReady: deps.readerReady, ...(deps.memory ? { memory: deps.memory } : {}) });
   const giants = createGiantsFeature({ mapsUrl: GIANT_MAPS_URL });
+  /** The ground as far as the page has it: what lies, settles or stands on it asks here. */
+  const groundHeight = (bodyId: string, dir: Vec3): number | null => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null);
   // The cockpit shows its interior through its own transparent glazing, also from outside: the vehicle must not
   // close the capsule's windows with its opaque outer panes.
-  const vessels = createVesselVisualFeature({ exteriorGlass: false });
+  const vessels = createVesselVisualFeature({ exteriorGlass: false, groundHeight });
   // A pad is flattened to its elevation across its complex (PadDef.flatRadius): every structure stands on its
   // pad's plane, the factory's default ("Integration").
   const site = createSiteFeature();
   const ocean = createOceanFeature();
   const sky = createSkyFeature({ milkyWayFaceSize: MILKY_WAY_FACE_SIZE });
   const atmosphere = createAtmosphereFeature();
-  const vfx = createVfxFeature(ctx, { groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null) });
+  const vfx = createVfxFeature(ctx, { groundHeight });
   const cockpit = createCockpitFeature(ctx, { navball: deps.navball, mfdPainter: deps.mfdPainter });
   const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot });
 

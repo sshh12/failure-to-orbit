@@ -192,6 +192,18 @@ describe('inputs and seats', () => {
     }
   });
 
+  it('a craft told to hold prograde of its drift to another holds the direction it was sent, not the one of its orbit', () => {
+    const island = islandAt(s, 'earth');
+    island.add(orbiter(s.defs, 'alpha', 7, mu, leo), { pilot: PILOT, attended: true });
+    const drift = v3.normalize({ x: 0.1, y: 1, z: 0.05 });
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'rcs', on: true } }));
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sas', on: true } }));
+    island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'prograde' } }));
+    island.applyInput(input(TICK0, { kind: 'controls', vesselId: 'alpha', controls: controls(), sasHold: drift }));
+    for (let k = 0; k < 40 * 120; k++) island.step();
+    expect(v3.angle(quat.rotate(island.member('alpha')!.vessel.q, { x: 0, y: 1, z: 0 }), drift) / DEG).toBeLessThan(0.055);
+  });
+
   for (const accounts of [
     ['bravo', 'charlie', 'alfa'],
     ['mike', 'kilo'],

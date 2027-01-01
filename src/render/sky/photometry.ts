@@ -367,19 +367,6 @@ export function scintillationVariance(airMass: number, altitude: number, scaleHe
   return s / (1 + s);
 }
 
-/**
- * Reflectance of a conservatively scattering cloud layer of optical depth tau and asymmetry g under diffuse
- * illumination (two-stream; Bohren 1987): R = (1 - g) tau / (2 + (1 - g) tau). Its diffuse transmittance is 1 - R.
- */
-export const CLOUD_ASYMMETRY = 0.85;
-export const cloudReflectance = (tau: number, g = CLOUD_ASYMMETRY): number => ((1 - g) * tau) / (2 + (1 - g) * tau);
-
-/**
- * Albedo of a cloud layer of reflectance R over ground of albedo A (adding method, both Lambertian):
- * R + (1 - R)^2 A / (1 - R A).
- */
-export const cloudOverGroundAlbedo = (r: number, a: number): number => r + ((1 - r) * (1 - r) * a) / (1 - r * a);
-
 // ------------------------------------------------------------------------------------------- spherical harmonics
 
 /** Real SH basis, order 2, in the order of 'env.sh9': Y00, Y1-1 (y), Y10 (z), Y11 (x), Y2-2 (xy), Y2-1 (yz), Y20, Y21 (xz), Y22. */

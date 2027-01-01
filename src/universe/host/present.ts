@@ -8,7 +8,9 @@ import type { FrameRef } from '@/core/contracts/frames';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import type { ReachInput } from '@/sim/assembly/types';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
+import { solesOf } from '@/sim/person/afloat';
 import { addBox, emptyBox, overlap, type Standing } from '@/sim/settlement/build';
 import { SETTLEMENT_RULES } from '@/sim/settlement/ops';
 import { pieceBox } from '@/sim/support/set';
@@ -55,6 +57,8 @@ export interface Settled {
   near(bodyId: string, at: Vec3, reach: number): readonly (Pose & { name: string; solid: Solid })[];
   /** A part of a module, or one moving piece of it; null when there is no such module. */
   frame(ref: Extract<FrameRef, { kind: 'part' }>): (Pose & { bodyId: string }) | null;
+  /** The town a module is part of, and which of its doors are shut to the air now; null when there is no such module. */
+  rooms(craft: CraftId): ReachInput | null;
 }
 
 /** An upright capsule of radius `r` about a line of length `l`, its middle `up` above the origin. */
@@ -158,7 +162,7 @@ function partAt(vessel: Vessel, ref: Extract<FrameRef, { kind: 'part' }>, { p, q
 function personAt(host: HostImpl, id: PersonId): { bodyId: string; p: Vec3; up: Vec3 } | null {
   const doc = host.u.persons.get(id)?.doc;
   const f = doc ? frameOf(host, doc.frame) : null;
-  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, doc.p)), up: quat.rotate(f.q, doc.up) } : null;
+  return doc && f ? { bodyId: f.bodyId, p: v3.add(f.p, quat.rotate(f.q, solesOf(doc))), up: quat.rotate(f.q, doc.up) } : null;
 }
 
 function personsAt(host: HostImpl, bodyId: string, at: Vec3, reach: number, everywhere: boolean, but: ReadonlySet<PersonId>): Persons[] {

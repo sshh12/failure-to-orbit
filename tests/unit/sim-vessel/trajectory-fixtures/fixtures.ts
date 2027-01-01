@@ -15,12 +15,16 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { SUPPORT_RULES } from '@/core/contracts/support';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { assembleVessel, fireNextStage, setRcsEnabled, setSasEnabled, setSasHoldDirection, setSasMode, stepVessel, type Vessel } from '@/sim/vessel';
 import { controls, DT, earthAir, makeEnv, MOON_MU, MOON_RADIUS, placeUpright, STANDARD_DENSITY, VEHICLE, type FakeEnv } from '../helpers';
 import { drain, stageScenario } from '../scenarios';
+
+/** When a vessel of the recordings falls asleep: a rule the flights were made under, not a law of motion. */
+export const REST = { ...SUPPORT_RULES, restSpeed: 0.05, restRate: 0.2 * DEG, restTime: 2 };
 
 export const FIXTURE_NAMES = ['ascent', 'staging', 'entry', 'touchdown', 'splashdown', 'lunar-ascent'] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
@@ -71,7 +75,7 @@ const sampleOf = (v: Vessel): VesselSample => ({
   w: [bits(v.w.x), bits(v.w.y), bits(v.w.z)],
   mass: bits(v.mp.mass),
   parts: v.parts.length,
-  hold: v.hold,
+  hold: v.hold?.kind ?? null,
   destroyed: v.destroyed,
 });
 
@@ -103,7 +107,7 @@ function fly(f: Flight, steps: number, every: number, samples: FixtureRun['sampl
     for (let k = 0; k < f.vessels.length; k++) {
       const v = f.vessels[k]!;
       if (v.destroyed) continue;
-      const res = stepVessel(v, f.env, k === 0 ? c : neutral, DT);
+      const res = stepVessel(v, f.env, k === 0 ? c : neutral, DT, { mode: 'authoritative', rest: REST });
       for (const e of res.events) f.events.push(`${f.step}:${e.type}`);
       f.vessels.push(...res.spawned);
     }

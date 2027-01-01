@@ -155,7 +155,6 @@ function build(cfg: Config, craft: Craft): Vessel {
   vessel.v = v3.clone(craft.v);
   vessel.hold = null;
   vessel.surface = 'none';
-  vessel.anchor = null;
   return vessel;
 }
 
