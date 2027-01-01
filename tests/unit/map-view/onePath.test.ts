@@ -167,7 +167,7 @@ describe('the path as one line', () => {
       const s = await translunar(defs);
       const home = homeBodyId(defs);
       const { map, camera, scene, texts } = look(defs, s, home, 9e8);
-      const number = (m: MapScene['markers'][number]): string | undefined => /[\d.]+ (Mm|km|m)\b/.exec(m.label[0] ?? '')?.[0];
+      const number = (m: MapScene['markers'][number]): string | undefined => /[\d.]+\s(Mm|km|m)\b/.exec(m.label[0] ?? '')?.[0];
       const behind = scene.markers.filter((m) => m.id.startsWith('current/2/') && number(m) !== undefined);
       expect(behind.length, name).toBeGreaterThan(0);
       for (const m of behind) expect(texts, `${name}: ${m.id}`).not.toContain(m.label[0]);
@@ -183,9 +183,13 @@ describe('the path as one line', () => {
     for (const { name, defs } of libraries) {
       const [home, moon] = [homeBodyId(defs), homeMoonId(defs)!];
       const sim = await makeSim(defs, 'qa-translunar', flatTerrain(defs));
-      const pe = sim.snapshot().patches.current[1]!.markers.find((m) => m.kind === 'periapsis')!;
+      const visit = sim.snapshot().patches.current[1]!;
+      const pe = visit.markers.find((m) => m.kind === 'periapsis')!;
+      const r = v3.len(pe.r);
+      // From the speed it comes by with to that of an orbit whose highest point is a few hundred km up.
+      const speed = (a: number): number => Math.sqrt(visit.conic.mu * (2 / r - 1 / a));
       const id = sim.commands.addNode(pe.ut);
-      sim.commands.setNode(id, { dv: { prograde: -850, normal: 0, radial: 0 } });
+      sim.commands.setNode(id, { dv: { prograde: speed(r + 200e3) - speed(visit.conic.a), normal: 0, radial: 0 } });
       for (let i = 0; i < 5; i++) sim.step();
       const s = sim.snapshot();
       sim.dispose();
