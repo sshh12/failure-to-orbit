@@ -14,7 +14,7 @@ import { standsAt } from '../../../tools/plan/ground';
 import { replicaAgrees, stepBoth } from '../sim-island/helpers';
 import { controls, DT, loadLibrary, makeEnv } from '../sim-vessel/helpers';
 import { craft } from './craft';
-import { flight } from './flying';
+import { flight, inAField } from './flying';
 
 const PLANE = 'utility-plane';
 const JET = 'carrier-jet';
@@ -62,6 +62,25 @@ describe('a light plane', () => {
     // And goes on up.
     f.fly(15);
     expect(f.read().height).toBeGreaterThan(50);
+  });
+
+  it('takes off from a field where its wheels hop, in little more than the run of a runway', () => {
+    const f = inAField(defs, PLANE, 0.15);
+    f.fly(4);
+    const from = f.read();
+    f.hands({ power: 1, pitch: 0.6 });
+    let hops = 0;
+    let stood = true;
+    expect(
+      f.fly(40, (s) => {
+        if (stood && !s.stands) hops++;
+        stood = s.stands;
+        return s.height > from.height + 15;
+      }),
+    ).toBe(true);
+    // (Off the ground for the first time long before it can fly.)
+    expect(hops).toBeGreaterThan(3);
+    expect(f.read().gone - from.gone).toBeLessThan(1.5 * defs.vehicles[PLANE]!.handling!['takeoffRun']!);
   });
 
   it('let go for ten minutes, flies level where it was left, on the page as on the server', () => {

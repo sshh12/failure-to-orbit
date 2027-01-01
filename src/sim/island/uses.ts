@@ -74,6 +74,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
   const near = formsOf(at, p.frame, at.formsNear(p.frame, eye, rules.reach.hand + rules.reach.slack + BEYOND));
   const [me, ground] = [at.now(p.frame), at.now({ kind: 'body', body: island.bodyId })];
   let solids = false;
+  const upset = upsetOf(island, p.account);
   const ways = new Map<string, Way | string>();
   const into = (key: PartKey, item: string): Way | string => {
     const name = `${key.craft}\n${key.part}\n${item}`;
@@ -122,7 +123,14 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         return typeof way === 'string' ? way : null;
       },
     },
-    upset: upsetOf(island, p.account),
+    upset: {
+      ...upset,
+      why: (key) => {
+        // (It looks for room about the vehicle, with the solids that are there.)
+        solids = false;
+        return upset.why(key);
+      },
+    },
     do: {
       sit: (key, item) => go(into(key, item)),
       leave: () => go(leave()),

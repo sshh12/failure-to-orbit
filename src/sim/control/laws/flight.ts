@@ -13,8 +13,12 @@ import { type AirView, flyWings, loadNow, onWheels, stallSpeed, WINGS_MEMORY, ty
 const OWN_MEMORY = ['flown', 'aloft', 'idle', 'lever'] as const;
 type Memory = Record<(typeof OWN_MEMORY)[number], number> & StickMemory & WingsMemory;
 
-/** Off the wheels for so long she flies: a wheel that hops does not, s. */
+/** Off the wheels for so long she flies: a wheel that hops does not, s. Too slow for her wings she has hopped for longer, over rough ground. */
 const FLIES_AFTER = 0.25;
+const HOPS = 1;
+/** `flown`: which she does; nought, nobody knows yet. */
+const ROLLS = 1;
+const FLIES = 2;
 /** Up to this speed the nose wheel turns as far as it is asked, m/s; faster, by what the same sideways pull leaves of it. */
 const FREE_STEER = 3;
 /** The nose wheel hands over to the rudder between these, m/s. */
@@ -158,21 +162,22 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
   const speed = Math.hypot(view.velocity.x, view.velocity.y, view.velocity.z);
   const hands: Hands = { roll: levers.asked('roll'), pitch: levers.asked('pitch'), yaw: levers.asked('yaw'), power: levers.asked('power') };
 
-  const wasAloft = m.aloft >= FLIES_AFTER;
-  if (m.flown === 0) m.aloft = touches ? 0 : BOUNCE;
-  else m.aloft = touches ? 0 : Math.min(BOUNCE, m.aloft + view.dt);
-  const aloft = m.aloft >= FLIES_AFTER;
-  if (m.flown === 0 || aloft !== wasAloft) {
+  const stall = air === null ? 0 : stallSpeed(air);
+  // (The end of a hop is no landing: she is still on her run, with the power that is asked.)
+  const flew = m.aloft >= BOUNCE;
+  m.aloft = touches ? 0 : m.flown === 0 ? BOUNCE : Math.min(BOUNCE, m.aloft + view.dt);
+  const aloft = !touches && (m.flown === FLIES || m.aloft >= (air !== null && air.speed > stall ? FLIES_AFTER : HOPS));
+  if (aloft !== (m.flown === FLIES) || m.flown === 0) {
     if (aloft) {
       const path = m.path;
       takeUp(view, m);
       // (Off the ground she goes on up the way she was asked to.)
-      if (m.flown === 1) m.path = path;
+      if (m.flown === ROLLS) m.path = path;
       m.load = air === null ? 0 : loadNow(view, air);
       m.rolling = m.busy = m.sag = 0;
     } else {
       m.heading = view.attitude.heading;
-      if (m.flown === 1 && m.path <= UPWARD) {
+      if (m.flown === FLIES && flew && m.path <= UPWARD) {
         m.idle = 1;
         m.lever = hands.power;
         m.path = 0;
@@ -180,7 +185,7 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
         state.setPoints = state.setPoints.filter((p) => !ALOFT_ONLY.includes(p.id));
       }
     }
-    m.flown = 1;
+    m.flown = aloft ? FLIES : ROLLS;
   }
   // Left where it was for a speed in the air, the lever is no order for power: she rolls out at idle until it is moved.
   if (m.idle === 1 && (m.aloft >= BOUNCE || Math.abs(hands.power - m.lever) > LEVER_MOVED || levers.driver('power') === 'plan')) m.idle = 0;
@@ -193,7 +198,6 @@ function step(state: StationState, view: AssistView, applied: number[]): void {
     levers.set('power', Math.max(0, hands.power));
   }
   const approach = view.handling['approachSpeed'];
-  const stall = air === null ? 0 : stallSpeed(air);
   let flaps = levers.asked('flaps');
   levers.set('slats', slats(air, flaps));
   if (state.level === view.profile.assist?.levels[0]) {
