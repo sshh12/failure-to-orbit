@@ -2,7 +2,7 @@
 /**
  * How long the way into the game takes, over devices and lines, as a table (tests/browser/start/grid.perf.spec.ts says what is measured).
  *
- *   npm run loading                                       all of it: seven turns of up to ten minutes, each with a stack of its own
+ *   npm run loading                                       all of it: six turns of up to ten minutes, each with a stack of its own
  *   npm run loading -- --lines=home,office --devices=desktop --times=1
  *   npm run loading -- --run=<name>                       keeps what it finds under out/loading/<name> (`run`)
  *   npm run loading -- --run=<name> --table               only prints the table of what is there
@@ -39,7 +39,7 @@ const found = (line, device) => (fs.existsSync(fileOf(line, device)) ? JSON.pars
 function table() {
   const s = (m) => m.seconds.toFixed(1);
   const row = (line, device, r, what, v) =>
-    `| ${what === 'first' ? `${device}, ${line}` : ''} | ${what} | ${s(v.title)} | ${s(v.walks)} | ${v.whole ? v.whole.seconds.toFixed(0) : v.whole === null ? 'later than 150' : '-'} | ${v.title.kilobytes.toFixed(0)}, ${v.title.requests} | ${v.walks.kilobytes.toFixed(0)}, ${v.walks.requests} | ${v.stalls.before} / ${v.stalls.after} |`;
+    `| ${what === 'first' ? `${device}, ${line}` : ''} | ${what} | ${s(v.title)} | ${s(v.walks)} | ${v.whole ? v.whole.seconds.toFixed(0) : v.whole === null ? `over ${Math.floor(v.end.seconds / 10) * 10}` : '-'} | ${v.title.kilobytes.toFixed(0)}, ${v.title.requests} | ${v.walks.kilobytes.toFixed(0)}, ${v.walks.requests} | ${v.stalls.before} / ${v.stalls.after} |`;
   const rows = LINES.flatMap((line) =>
     DEVICES.flatMap((device) => {
       const r = found(line, device);
@@ -69,7 +69,7 @@ if (!opts.table) {
   // (Over a slow line four devices take longer than a turn may.)
   const turns = some(LINES, opts.lines).flatMap((line) => {
     const devices = some(DEVICES, opts.devices);
-    const halves = line === 'office' ? [devices] : [devices.filter((d) => d.includes('phone')), devices.filter((d) => !d.includes('phone'))];
+    const halves = ['home', 'office'].includes(line) ? [devices] : [devices.filter((d) => d.includes('phone')), devices.filter((d) => !d.includes('phone'))];
     return halves.filter((h) => h.length > 0).map((h) => ({ line, devices: h }));
   });
   for (const { line, devices } of turns) {

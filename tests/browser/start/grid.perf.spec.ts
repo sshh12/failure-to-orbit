@@ -9,6 +9,7 @@
  *   LOADING_TIMES                    how often each visit is made; the middle one counts (3)
  *   LOADING_RUN                      the directory under out/loading for what was found (`run`)
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { devices, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
@@ -39,7 +40,7 @@ const DEVICES: Readonly<Record<string, Device>> = {
 };
 
 /** A picture that is not whole by then is not waited for, s. */
-const WHOLE_S = 150;
+const WHOLE_S = 90;
 /** Nothing of it has been on its way for so long, ms. */
 const QUIET_MS = 3000;
 /** Nobody may come in twice within ten seconds. */
@@ -57,6 +58,10 @@ interface Visit {
   walks: Moment;
   /** Nothing of what they see is on its way; null: not within WHOLE_S, undefined: not waited for. */
   whole?: Moment | null;
+  /** What had crossed when it was no longer waited for. */
+  end: Moment;
+  /** Other jobs on the machine's processor then (tools/dev/heavy.mjs). */
+  beside: number;
   /** The longest time without a new frame, ms: from the title until they walk, and from there on. */
   stalls: { before: number; after: number };
   files: { url: string; kilobytes: number; asked: number; first: number; done: number }[];
@@ -69,6 +74,8 @@ const among = <T>(all: Readonly<Record<string, T>>, names: string | undefined): 
 };
 const TIMES = Number(process.env.LOADING_TIMES ?? 3);
 const RUN = process.env.LOADING_RUN ?? 'run';
+
+const beside = (): number => execFileSync(process.execPath, ['tools/dev/heavy.mjs', '--status'], { encoding: 'utf8' }).split('\n').filter((l) => /^cpu\[\d+\] pid/.test(l)).length;
 
 /** The page as the device has it, over the line. */
 async function open(browser: Browser, device: Device, line: (typeof LINES)[keyof typeof LINES], context = browser.newContext({ ...device.context, serviceWorkers: 'allow' })): Promise<{ page: Page; meter: Meter }> {
@@ -126,7 +133,7 @@ async function visit({ page, meter }: { page: Page; meter: Meter }, device: Devi
   }
   const gaps = await page.evaluate(() => (window as unknown as { __gaps: [number, number][] }).__gaps);
   const longest = (since: number, until: number): number => Math.round(Math.max(0, ...gaps.filter(([at]) => at > since && at <= until).map(([, ms]) => ms)));
-  return { title, walks, whole, stalls: { before: longest(from + title.seconds * 1000, walksAt), after: longest(walksAt, Infinity) }, files };
+  return { title, walks, whole, stalls: { before: longest(from + title.seconds * 1000, walksAt), after: longest(walksAt, Infinity) }, end: now(), beside: beside(), files };
 }
 
 /** The visit whose player walks neither first nor last. */
@@ -166,7 +173,7 @@ for (const [lineName, line] of among(LINES, process.env.LOADING_LINES)) {
           }
         }
       });
-      const record = { line: lineName, device: name, first: { ...middle(first), whole: first.at(-1)!.whole }, again: { ...middle(again), whole: again.at(-1)!.whole }, all: { first: first.map(({ files: _, ...v }) => v), again: again.map(({ files: _, ...v }) => v) } };
+      const record = { line: lineName, device: name, first: { ...middle(first), whole: first.at(-1)!.whole, end: first.at(-1)!.end }, again: { ...middle(again), whole: again.at(-1)!.whole, end: again.at(-1)!.end }, all: { first: first.map(({ files: _, ...v }) => v), again: again.map(({ files: _, ...v }) => v) } };
       const dir = path.resolve('out', 'loading', RUN);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(record, null, 1));
