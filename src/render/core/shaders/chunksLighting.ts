@@ -353,6 +353,13 @@ fn shineVisibility(posRelCam: vec3f, sh: ShineLight) -> f32 {
   }
   return vis;
 }
+
+/// Lux on level ground of body 'i' under 'up' from the other bodies that shine on it, as if it had no air.
+fn shineOnGround(i: u32, up: vec3f) -> vec3f {
+  let a = frame.shine[2u * i];
+  let b = frame.shine[2u * i + 1u];
+  return a.illuminance.rgb * saturate(dot(up, a.dir.xyz)) + b.illuminance.rgb * saturate(dot(up, b.dir.xyz));
+}
 `;
 
 export const LOCAL_LIGHTS_WGSL = /* wgsl */ `
