@@ -411,7 +411,7 @@ describe('the words for thumbs', () => {
             let settled = 0;
             for (; at < 60 && settled < 2; at += 1 / 60) {
               const push = thumb !== 0 ? thumb * hard : Math.max(-1, Math.min(1, -rate / (grip * 0.3)));
-              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, at })!;
+              const now = coach({ toGo, within: Math.abs(toGo) <= LATCHES, rate, push, held: thumb !== 0, asked: true, at })!;
               told.push({ at, way: now.way });
               const heard = told.findLast((t) => t.at <= at - late)?.way ?? 0;
               if (heard !== 0 && heard !== thumb) turns++;

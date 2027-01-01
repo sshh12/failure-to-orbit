@@ -178,7 +178,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const v = d && s.vessels.find((x) => x.id === s.activeVesselId);
     const port = v && portPose(defs, v, d.ownPort);
     if (!port || quat.rotateInv(v.q, port.axis).y <= 0.9) return coach(null);
-    return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), at: clock });
+    return coach({ toGo: d.rollDeg, within: d.within.roll, rate: v.w.y / DEG, push: s.appliedControls.roll, held: touch.held('dial'), asked: /^Roll with\b/.test(g.embodiment?.docking.card?.text ?? ''), at: clock });
   };
   /** What the docking card says. */
   const nearText = (): string | null => {

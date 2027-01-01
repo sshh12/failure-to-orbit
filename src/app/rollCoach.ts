@@ -23,6 +23,8 @@ export interface RollNow {
   push: number;
   /** A thumb is on the ball. */
   held: boolean;
+  /** The docking has come to where a roll is asked for. */
+  asked: boolean;
   /** Seconds of a steady clock. */
   at: number;
 }
@@ -32,7 +34,7 @@ export interface Turn {
   way: number;
   /** It rolls, and stops by itself. */
   rolls: boolean;
-  /** The pilot is at it: from the first twist until it stands still. */
+  /** From when a twist was asked for until the ship stands still where it should: nothing else is asked for while the thumb is on its way. */
   begun: boolean;
   held: boolean;
 }
@@ -72,7 +74,7 @@ export function createRollCoach(): (now: RollNow | null) => Turn | null {
     if (way !== 0 && short * way < THERE) way = 0;
     // (From rest only: a thumb that has not lifted yet would answer an arrow that turns round, and the ship swing for good.)
     if (way === 0 && still && !now.within) way = Math.sign(short);
-    begun = way !== 0 ? held || (begun && !still) : begun && !still;
+    begun = way !== 0 ? begun || now.asked : begun && !still;
     return { way, rolls: !still, begun, held };
   };
 }
