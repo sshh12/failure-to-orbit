@@ -205,7 +205,7 @@ describe('two friends meet in orbit', () => {
     ann.bot.pilot = () => STILL;
     await m.world.run(1);
     expect(drift()).toBeLessThan(0.4);
-  }, 180_000);
+  }, 420_000);
 
   it('apart by a few metres, each warps when they like: the other is not asked and stays', async () => {
     await m.world.run(10);

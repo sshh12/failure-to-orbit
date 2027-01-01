@@ -373,6 +373,11 @@ it('a tap of Use opens the port that the guide asks for; with nothing else to do
   expect(portState(g.shown, port)!.armed).toBe(false);
 }, 180_000);
 
+it('by thumb: in the cabin of a ship in flight the button says that it lets the air out', async () => {
+  const { g } = await inOrbit(1000, false, true);
+  expect(g.says('use')).toBe('Let the air out');
+}, 120_000);
+
 it('whoever walks up to a car, far from any ship of theirs, has it in the picture before they sit down and after', async () => {
   const { g, world } = await come();
   const cars = (): string[] => {
@@ -424,7 +429,7 @@ it('by thumb: the button for the car sits them down and the pedal drives it, and
   expect(v3.dist(groundOf(g.shown, themselves(g.shown)), from)).toBeGreaterThan(0.5);
   await g.walkTo(0);
 
-  expect(g.says('use')).toBe('Use');
+  expect(g.says('use')).toBe('Drive');
   fingers.down(1, 'stick').by(1, 0, -50);
   await world.run(0.05);
   await g.touch('use');
@@ -438,7 +443,7 @@ it('by thumb: the button for the car sits them down and the pedal drives it, and
   expect(themselves(g.shown).mode).toBe('station');
   fingers.up(1);
 
-  expect([g.says('stick'), g.says('lever'), g.says('use')]).toEqual(['Drive', 'Pedal', 'Use']);
+  expect([g.says('stick'), g.says('lever'), g.says('use')]).toEqual(['Drive', 'Pedal', 'Leave']);
   const { x, y } = fingers.control('lever')!;
   const start = g.shown.vessels.find((v) => v.id === car)!.rRoot;
   fingers.down(2, { x, y: y - 85 });

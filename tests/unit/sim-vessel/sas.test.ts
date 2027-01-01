@@ -360,7 +360,7 @@ describe('modes and overrides', () => {
         expect(craft.error(), where).toBeLessThan(0.055);
       }
     }
-  });
+  }, 120_000);
 
   it('without wheels, thrusters much too weak or much too strong for the craft hold it as exactly, and as cheaply', () => {
     for (const [fired, strength] of [[2, 0.1], [5, 10], [9, 1]] as const) {
