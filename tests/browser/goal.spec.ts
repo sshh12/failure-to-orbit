@@ -53,6 +53,11 @@ async function tap(page: Page, selector: string, text?: string): Promise<void> {
   expect(over, `nothing lies over ${selector}`).toBeNull();
   await page.touchscreen.tap(at.x, at.y);
 }
+/** A tap of somebody who has read what the last one brought: one in a hurry is taken for the last one still. */
+async function tapCalmly(page: Page, selector: string): Promise<void> {
+  await page.waitForTimeout(800);
+  await tap(page, selector);
+}
 const AUTO = '.glass [data-slot="auto"]';
 
 /** What a hand would stumble over: controls of the goals lower or narrower than a fingertip, and cards that lie over controls or beyond the glass. */
@@ -106,7 +111,7 @@ test('Auto, land there: three taps, and the ship back with one', async ({ browse
   expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'plan');
 
-  await tap(page, '[data-focus="goal-auto"]');
+  await tapCalmly(page, '[data-focus="goal-auto"]');
   const step = page.getByTestId('goal-step');
   await expect(step).toContainText('AUTO');
   await expect(panel).toBeHidden();
@@ -159,12 +164,6 @@ async function onlyAuto(page: Page): Promise<void> {
   expect(foot!.width - auto!.width).toBeLessThan(40);
 }
 
-/** A tap of somebody who has read what the last one brought: one in a hurry is taken for the last one still. */
-async function tapCalmly(page: Page, selector: string): Promise<void> {
-  await page.waitForTimeout(800);
-  await tap(page, selector);
-}
-
 for (const [name, size] of [['upright', { width: 390, height: 844 }], ['across', { width: 844, height: 390 }], ['small', { width: 320, height: 480 }]] as const)
   test(`Auto, the ship back, and Auto again with two thumbs, ${name}`, async ({ browser }) => {
     test.setTimeout(300_000);
@@ -194,7 +193,7 @@ for (const [name, size] of [['upright', { width: 390, height: 844 }], ['across',
     await saveScreenshot(page, SHOTS, `${name}-yours-open`);
     await tapCalmly(page, '[data-focus="goal-step-auto"]');
     await expect(step).toContainText('AUTO');
-    await tapCalmly(page, '[data-focus="goal-step-takeOver"]');
+    await tapCalmly(page, AUTO);
     await theirs(page);
     await tapCalmly(page, '[data-focus="goal-step-drop"]');
     await expect(step).toBeHidden();
