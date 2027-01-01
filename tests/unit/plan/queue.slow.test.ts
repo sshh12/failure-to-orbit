@@ -214,3 +214,15 @@ it('a tug that leaves by a port that looks at whoever waits goes past them', () 
   expect(pilot.end).toEqual({ kind: 'done' });
   expect(least).toBeGreaterThan(100);
 }, 900_000);
+
+it('a piece that has just left its stage behind, ahead of everybody, is asked for one way to the port and not for two', () => {
+  const asks = (...others: Vessel[]): number => {
+    const sky = new Sky(s, [station(), comer('mine', 5000), ...others], 'earth', yard(() => PORTS));
+    sky.ahead = 24 * 3600 * TICKS_PER_SECOND;
+    for (const { vessel } of sky.island.members) if (vessel.id !== sky.vessel('station')!.id) vessel.v = v3.addScaled(vessel.v, v3.normalize(vessel.v), 0.3);
+    const answer = sky.plan('mine', goal('mine-load', 'one'));
+    if (!answer.ok) throw new Error(answer.reason);
+    return answer.plan.legs.reduce((sum, leg) => sum + Object.values(leg.need.kg).reduce((a, b) => a + b, 0), 0);
+  };
+  expect(asks(idle(5000, { x: 0, y: 0, z: 25 }))).toBeLessThan(1.1 * asks());
+}, 900_000);

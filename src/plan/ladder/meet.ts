@@ -61,6 +61,8 @@ const DRIFTS_SHARE = 0.25;
 const WIDE = 15;
 /** One second apart are two clocks. */
 const APART = 1;
+/** What a plan may begin with, before it goes anywhere (a stage that is left behind, room to that), takes no longer, s. */
+const SETS_OUT = 180;
 /** Room to what else floats there before it sets out, m. */
 const CLEAR = 50;
 /** An orbit to come up to another from ends this far under it, m. */
@@ -268,8 +270,8 @@ function toEverybody(scene: Scene, began: number, nth: Nth): LegDraft | null {
   if (!isAhead(scene, began)) return null;
   const distance = reached(nth);
   if (isBehindNow(scene, distance)) return home(scene);
-  // (A leg of this plan has brought it home already.)
-  if (scene.s.tick !== began) return null;
+  // (This plan has brought it to rest there: what has pushed the other since then is not undone by doing it again.)
+  if (scene.s.tick - began > SETS_OUT * TICKS_PER_SECOND) return null;
   // (Too much is left of its speed where it stands already: with a few steps more it comes to rest anew.)
   return closing(scene, { kind: 'behind', distance: waits(scene, distance, ALIKE) ? distance + STEPS : distance });
 }
