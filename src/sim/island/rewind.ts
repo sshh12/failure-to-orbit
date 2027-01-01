@@ -4,8 +4,11 @@
  *
  * That is right only while nobody else could tell the difference. What is kept of a craft is let go the moment it is touched, felt by
  * what carries it, damaged, boarded, or given anything but another sample of its levers; and what comes of the steps taken again must
- * be a motion and nothing else. NOT STATE: the host lets go of it whenever it writes the island down, so that an island read back and
- * given its journal goes back exactly where the first one did.
+ * be a motion and nothing else. So they are taken with a double of the craft: where one of them breaks it, or runs it into something,
+ * the double is thrown away, and the craft itself has never been touched.
+ *
+ * NOT STATE: the host lets go of it whenever it writes the island down, so that an island read back and given its journal goes back
+ * exactly where the first one did.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import type { Hold } from '@/core/contracts/support';
@@ -16,12 +19,12 @@ import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { PairMemory } from '../contact/memory';
 import { stepStations } from '../control/stations';
 import type { Trodden } from '../frames/track';
-import type { Vessel } from '../vessel';
+import { structureOf, type Vessel } from '../vessel';
 import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
-import { readVesselState, StateBuffer, writeVesselState } from '../vessel/state';
+import { heldUnder, readVesselState, StateBuffer, writeVesselState } from '../vessel/state';
 import type { IslandInput } from './api';
 import { beginTrack, goesWith, nominalMass, unfeeling } from './carriers';
-import { encodeMember } from './codec';
+import { encodeMember, memberVessel } from './codec';
 import { applyOne } from './inputs';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
@@ -30,7 +33,7 @@ import { envAt, sunToEnv } from './reference';
 import { emptyReport, mergeReports } from './report';
 import { changedHold } from './rest';
 import { profilesOf, seatFor, updateSasHold } from './seats';
-import { stepMember } from './step';
+import { stepIfItOnlyMoves } from './step';
 import { following, shadowFrom, shadowIs, voidShadow } from './twins';
 import { isWatched } from './watch';
 
@@ -57,6 +60,8 @@ interface Past {
   /** The build the states are of. */
   of: object;
   kept: Kept[];
+  /** What the steps are taken again with; null: it has not gone back yet. */
+  double: Vessel | null;
   /** The samples its stations were given since the first of them, each at the tick it counts from. */
   given: { tick: number; input: Sample }[];
   /** Steps taken again in the control tick `at`. */
@@ -189,6 +194,7 @@ function copyOf(rec: Rec, tick: number, state = new StateBuffer()): Kept {
 
 function putBack(island: IslandImpl, rec: Rec, { state, about: then }: Kept): void {
   const [n, r] = [state.n, state.r];
+  heldUnder(state, rec.vessel.struct);
   state.n = 0;
   state.r = 0;
   readVesselState(state, rec.vessel);
@@ -200,7 +206,7 @@ function putBack(island: IslandImpl, rec: Rec, { state, about: then }: Kept): vo
 
 function keep(t: Times, rec: Rec, tick: number, reach: number): void {
   let p = t.pasts.get(rec);
-  if (p === undefined) t.pasts.set(rec, (p = { of: rec.vessel.struct!, kept: [], given: [], steps: 0, at: NaN }));
+  if (p === undefined) t.pasts.set(rec, (p = { of: rec.vessel.struct!, kept: [], double: null, given: [], steps: 0, at: NaN }));
   // (One state a control tick, and the one before the oldest stamp.)
   const spare = p.kept.length > reach / CONTROL_TICKS ? p.kept.shift()!.state : undefined;
   p.kept.push(copyOf(rec, tick, spare));
@@ -260,8 +266,8 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
 
   const at = past.given.findIndex((g) => g.tick > input.tick);
   const given = past.given.toSpliced(at < 0 ? past.given.length : at, 0, { tick: input.tick, input });
-  const here = copyOf(rec, now);
-  const prev = { r: v3.clone(rec.prevR), v: v3.clone(rec.prevV), q: quat.clone(rec.prevQ), w: v3.clone(rec.prevW) };
+  const { vessel } = rec;
+  const untouched = { ...rec };
   const own = rec.track?.trodden() ?? null;
   const others = island.active.filter((o) => o !== rec);
   const present = new Map(others.map((o): [Rec, Was] => [o, { of: null, hold: null, at: poseOf(o.vessel), track: o.track?.trodden() ?? null }]));
@@ -269,14 +275,18 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
   const told = { outcomes: island.outcomes.get(rec), now: island.toldAtTick.has(rec) };
   const { report, carrying } = island;
   const clock = carrying.now;
-  const { hold } = rec.vessel;
+  const { hold } = vessel;
   const twin = following(island) ? island.shadows.get(rec) : undefined;
   const exact = twin !== undefined && twin.ok && shadowIs(island, rec, twin);
 
   const made: Kept[] = [];
   const said = (island.report = emptyReport());
   let well = false;
+  let arrived: Kept | null = null;
   try {
+    rec.vessel = past.double ??= memberVessel(island, encodeMember(island, rec));
+    Object.assign(rec, { prevR: v3.clone(rec.prevR), prevV: v3.clone(rec.prevV), prevQ: quat.clone(rec.prevQ), prevW: v3.clone(rec.prevW) });
+    const build = structureOf(rec.vessel);
     putBack(island, rec, from);
     well = ways.every((m, k) => {
       const tick = from.tick + k;
@@ -290,20 +300,22 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
     });
     putAt(others, present);
     well &&= said.events.length + said.ops.length + said.arrivals.length + said.departures.length + (said.strikes?.length ?? 0) === 0;
-    well &&= rec.vessel.struct === past.of && rec.laid.length === 0 && (rec.vessel.hold === null || hold !== null) && clearOf(island, rec, others);
+    well &&= rec.vessel.struct === build && rec.laid.length === 0 && (rec.vessel.hold === null || hold !== null) && clearOf(island, rec, others);
+    if (well) arrived = copyOf(rec, now);
   } finally {
     island.tick = now;
     island.report = report;
     carrying.now = clock;
     putAt(others, present);
-    if (!well) {
-      putBack(island, rec, here);
-      v3.copyTo(rec.prevR, prev.r);
-      v3.copyTo(rec.prevV, prev.v);
-      Object.assign(rec.prevQ, prev.q);
-      v3.copyTo(rec.prevW, prev.w);
+    rec.vessel = vessel;
+    if (arrived !== null) putBack(island, rec, arrived);
+    else {
+      Object.assign(rec, untouched);
       if (own !== null) rec.track!.again(own);
+      sunToEnv(island, rec);
     }
+    // (The pieces of a double that broke.)
+    island.late.clear();
     island.pass.forget();
     island.pass.remember(memory);
     if (told.outcomes === undefined) island.outcomes.delete(rec);
@@ -312,21 +324,21 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
     island.walks.anew();
     island.around?.look();
   }
-  if (!well) return false;
+  if (arrived === null) return false;
   // (What was said at this very tick before the late word came is still to count for the next step.)
   for (const g of given) if (g.tick === now) applyOne(island, g.input);
   past.given = given;
   past.kept.splice(start + 1, Infinity, ...made);
   mergeReports(island.carried, said);
-  if (hold !== null && rec.vessel.hold === null) changedHold(island, rec, 'awake');
-  if (exact && rec.vessel.hold === null) shadowFrom(island, rec, encodeMember(island, rec)).touch = twin.touch;
+  if (hold !== null && vessel.hold === null) changedHold(island, rec, 'awake');
+  if (exact && vessel.hold === null) shadowFrom(island, rec, encodeMember(island, rec)).touch = twin.touch;
   else if (twin !== undefined) voidShadow(island, rec);
   return true;
 }
 
 const poseOf = ({ r, v, q, w }: Vessel): NonNullable<Was['at']> => ({ r: v3.clone(r), v: v3.clone(v), q: quat.clone(q), w: v3.clone(w) });
 
-/** One tick of `rec`, as the island would have stepped it (./step.ts), with the samples that count from it. False: it met something. */
+/** One tick of `rec`, as the island would have stepped it (./step.ts), with the samples that count from it. False: it met something, or broke. */
 function stepAgain(island: IslandImpl, rec: Rec, tick: number, given: Past['given']): boolean {
   island.tick = tick;
   const ut = island.ut;
@@ -340,9 +352,9 @@ function stepAgain(island: IslandImpl, rec: Rec, tick: number, given: Past['give
   if (seat) updateSasHold(island, rec, seat);
   beginTrack(island, rec);
   island.midStep = true;
-  const born: Rec[] = [];
+  let moved = false;
   try {
-    stepMember(island, rec, ut, utOfTick(tick + 1), PHYSICS_DT, born);
+    moved = stepIfItOnlyMoves(island, rec, ut, utOfTick(tick + 1), PHYSICS_DT);
   } finally {
     island.midStep = false;
   }
@@ -350,7 +362,7 @@ function stepAgain(island: IslandImpl, rec: Rec, tick: number, given: Past['give
   island.pass.settle(tick);
   island.tick = tick + 1;
   rec.vessel.age = (tick + 1 - rec.bornTick) / TICKS_PER_SECOND;
-  return !met && born.length === 0 && !rec.removed && rec.mode !== 'rails';
+  return moved && !met && rec.mode !== 'rails';
 }
 
 const pose = newRelPose();

@@ -1,12 +1,12 @@
 /** A driver's late input: the car goes as if it had come in time, or as if nothing could be done about it, and nothing between. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { stepsOf } from '@/core/controls/bind';
 import { controlProfiles } from '@/sim/control/stations';
 import type { InputReceipt, Island } from '@/sim/island';
-import { box, DECK, DECK_TOP, floatingHull, hullOf, seenFrom, yardSetup } from '../docking/stacks';
+import { box, type BoxKind, DECK, DECK_TOP, floatingHull, hullOf, seenFrom, yardSetup } from '../docking/stacks';
 import { form } from '../support/scene';
 import { Driver, onDeck } from '../sim-modules/roads';
 import { input, loadLibrary, PILOT, type Setup } from './helpers';
@@ -16,10 +16,12 @@ beforeAll(async () => {
   lib = await loadLibrary();
 });
 
-const ship = (mass = 1e8): Setup => {
+/** A hull with a deck to drive on. */
+const decked = (mass: number): BoxKind => {
   const [x, y, z] = DECK;
-  return yardSetup(lib, { hull: { ...hullOf(mass), part: { form: form({ solids: [{ kind: 'box', at: [0, 0, DECK_TOP - z / 2], size: [x, y, z], surface: 'deck-nonskid' }] }) } } });
+  return { ...hullOf(mass), part: { form: form({ solids: [{ kind: 'box', at: [0, 0, DECK_TOP - z / 2], size: [x, y, z], surface: 'deck-nonskid' }] }) } };
 };
+const ship = (mass = 1e8): Setup => yardSetup(lib, { hull: decked(mass) });
 
 interface Word {
   /** Ticks into the drive. */
@@ -139,5 +141,79 @@ describe('what a driver did comes late over the net', () => {
     twin.run(59);
     expect(late.receipts[0]!.appliedTick).toBe(twin.receipts[0]!.appliedTick);
     expect(late.place).toEqual(twin.place);
+  });
+});
+
+describe('what came late would have run the car into something', () => {
+  /** How far before the middle of the car its nose ends, and the rack it carries there, m. */
+  const NOSE = 2;
+  const LATE = 56;
+  interface Yard {
+    /** What the car bears without breaking, m/s; absent: what a jeep does. */
+    car?: number;
+    /** A rack before the nose that breaks at the least touch. */
+    rack?: boolean;
+    /** What the screen across the deck bears, m/s. */
+    screen: number;
+  }
+
+  /** A jeep at speed on a ship with a screen across her deck, `wall` along it; null: none. The driver brakes, and did not: that word comes late, in time, or as said now. */
+  function run({ car, rack = false, screen }: Yard, wall: number | null, word: 'late' | 'inTime' | 'now') {
+    const size: BoxKind['size'] = [30, 4, 10];
+    const jeep = lib.parts['jeep']!;
+    const kinds: Record<string, BoxKind> = {
+      hull: decked(1e8),
+      screen: { mass: 1000, size, part: { crashTolerance: screen, joint: { maxAccelG: 1e9 } as PartDef['joint'] } },
+      rack: { mass: 5, size: [1, 0.2, 0.2], part: { crashTolerance: 0.1, joint: { maxAccelG: 1e9 } as PartDef['joint'] } },
+    };
+    const base: DefLibrary = { ...lib, parts: { ...lib.parts, jeep: { ...jeep, ...(car !== undefined && { crashTolerance: car }) } } };
+    const s = yardSetup(base, kinds);
+    const on = (vehicle: string, part: string, position: BoxKind['size']): void => {
+      const v = s.defs.vehicles[vehicle]!;
+      (s.defs.vehicles as Record<string, unknown>)[vehicle] = { ...v, parts: [...v.parts, { id: part, def: part, parent: v.parts[0]!.id, position, stageGroup: v.parts[0]!.stageGroup }] };
+    };
+    if (wall !== null) on('hull', 'screen', [0, wall + size[1] / 2, DECK_TOP + size[2] / 2]);
+    if (rack) on('jeep', 'rack', [0, NOSE + 0.4, 0.9]);
+    const island = floatingHull(s, 3);
+    island.recordOps = true;
+    const hull = island.member('hull')!.vessel;
+    const it = onDeck(s, hull, DECK_TOP, 'jeep', 0, -60);
+    it.v = v3.add(it.v, quat.rotate(hull.q, { x: 0, y: 25, z: 0 }));
+    island.add(it);
+    new Driver(s, island).sit().hands({ drive: 0 });
+    for (let i = 0; i < 40; i++) island.step();
+    const { number, def } = controlProfiles(lib).get('road')!;
+    const at = island.tick;
+    const say = (tick: number, drive: number, seq: number): InputReceipt =>
+      island.applyInput({ ...input(tick, { kind: 'controls', station: 1, controls: { profile: number, values: def.channels.map((c) => (c.id === 'drive' ? stepsOf(c, drive) : 0)) } }, PILOT), seq });
+    say(at, -1, 1e6);
+    if (word === 'inTime') say(at, 1, 1e6 + 1);
+    const events: string[] = [];
+    for (let i = 0; i < LATE; i++) for (const e of island.step().events) events.push(e.type);
+    const receipt = word === 'inTime' ? null : say(word === 'late' ? at : island.tick, 1, 1e6 + 1);
+    const parts = (id: string): number => island.member(id)?.vessel.parts.length ?? 0;
+    return { island, events, receipt, at, parts };
+  }
+
+  it.each<[string, Yard, { car: number; hull: number }, { car: number; hull: number }]>([
+    ['it would have been wrecked', { screen: 1e6 }, { car: 1, hull: 2 }, { car: 0, hull: 2 }],
+    ['it would have lost what it carries before its nose', { car: 1e6, rack: true, screen: 1e6 }, { car: 2, hull: 2 }, { car: 1, hull: 2 }],
+    ['it would have broken the screen', { car: 1e6, screen: 1e-5 }, { car: 1, hull: 2 }, { car: 1, hull: 1 }],
+  ])('%s: nothing of that has happened, and the word counts from when it comes', (_, yard, whole, struck) => {
+    const [slow, fast] = (['now', 'late'] as const).map((w) => seenFrom(run(yard, null, w).island, 'hull', 'car').y) as [number, number];
+    expect(fast - slow).toBeGreaterThan(0.5);
+    const wall = (slow + fast) / 2 + NOSE + (yard.rack ? 0.5 : 0);
+
+    const inTime = run(yard, wall, 'inTime');
+    expect({ car: inTime.parts('car'), hull: inTime.parts('hull') }).toEqual(struck);
+
+    const [now, late] = [run(yard, wall, 'now'), run(yard, wall, 'late')];
+    expect(late.events).toEqual([]);
+    expect(late.receipt).toEqual({ appliedTick: late.at + LATE, accepted: true });
+    expect({ car: late.parts('car'), hull: late.parts('hull') }).toEqual(whole);
+    expect(late.island.seatOf(PILOT)?.vesselId).toBe('car');
+    expect(Buffer.compare(late.island.encode(), now.island.encode())).toBe(0);
+    for (let i = 0; i < 120; i++) expect(late.island.step()).toEqual(now.island.step());
+    expect(late.island.hash()).toBe(now.island.hash());
   });
 });

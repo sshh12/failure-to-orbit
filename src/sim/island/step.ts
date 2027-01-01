@@ -14,7 +14,7 @@ import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
-import { afterCollisions, blast, queueBlast } from './breakage';
+import { afterCollisions, blast, type Collided, queueBlast } from './breakage';
 import { asCarrier, blowsOnDecks, carriersFirst, carryAll, carryAlong, layTracks, leftBehind, lone, meetAll, stood, toldWith } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
@@ -282,8 +282,8 @@ export function withChannels(island: IslandImpl, rec: Rec, extra?: Partial<StepO
   return channel === null ? extra : { ...extra, channel };
 }
 
-/** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
-export function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
+/** A member's own step: how it has moved, what broke in it, and what its blows leave to do to others. Nobody but the member is changed by it. */
+function moveMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number): { pre: PreStep; res: StepResult; struck: (Collided | null)[] } {
   if (leftBehind(island, rec)) wakeNow(island, rec);
   const pre = preStep(island, rec, ut0);
   // (What is held meets nothing.)
@@ -294,11 +294,27 @@ export function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: num
   carryAlong(island, rec);
   if (pre.hold === null) stood(island, rec, floor?.(0) ?? null);
   if (floor !== null && island.mode === 'authoritative') restGroup(island, [rec], [pre], [near], floor);
-  const struck = [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)];
+  return { pre, res, struck: [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)] };
+}
+
+/** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
+export function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
+  const { pre, res, struck } = moveMember(island, rec, ut0, utNew, dt);
   const incomplete = postStep(island, rec, pre, res, ut0, utNew, dt, born);
   if (rec.mode === 'rails') rec.track?.end(island.tick, rec.vessel);
   for (const s of struck) if (s !== null) afterCollisions(island, s);
   return incomplete;
+}
+
+/**
+ * The same step, where only a motion will do. False: more came of it than that, and it ends there, before anything of it reaches the
+ * island. What it did to the vessel itself is the caller's to throw away.
+ */
+export function stepIfItOnlyMoves(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number): boolean {
+  const { pre, res, struck } = moveMember(island, rec, ut0, utNew, dt);
+  if (res.events.length + res.spawned.length + (res.records?.length ?? 0) > 0 || struck.some((s) => s !== null) || rec.vessel.destroyed) return false;
+  postStep(island, rec, pre, res, ut0, utNew, dt, []);
+  return true;
 }
 
 /** What follows a member's step: events, new vessels, a destroyed vessel, the state machine, the terrain accounting. */

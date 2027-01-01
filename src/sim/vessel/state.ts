@@ -142,6 +142,11 @@ export class StateBuffer {
   }
 }
 
+/** The unit at the buffer's start goes to another vessel of the shape, whose structure `struct` was built in the same state: that vessel keeps it. */
+export function heldUnder(b: StateBuffer, struct: Vessel['struct']): void {
+  b.refs[0] = struct;
+}
+
 /** A layout that does not read as it was written: a fault of this module or a copy given to a vessel of another shape. */
 export class VesselStateError extends Error {}
 
