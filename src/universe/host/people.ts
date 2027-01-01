@@ -13,18 +13,20 @@ export const walked = (h: HostedIsland, input: IslandInput): boolean =>
 
 /** The deeds of an advance: rows of the journal, and told with the inputs the island took. */
 export function deedsDone(host: HostImpl, h: HostedIsland, report: AdvanceReport, taken: Parameters<NonNullable<HostListener['inputTaken']>>[]): void {
-  // (They are done: the island carries nothing for its next advance because of them.)
-  const { carries } = h;
-  for (const deed of report.deeds ?? []) {
-    writeRow(host, h, 'input', h.island.tick, deed);
-    taken.push([h.id, deed, { appliedTick: h.island.tick, accepted: true }]);
-    const here = deed.kind === 'person' ? h.island.person(deed.account) : null;
-    if (here !== null) host.u.holder.personAt(h.id, here.person, h.island.tick, true, epochOf(host, h.id));
-  }
-  h.carries = carries;
-  // (A thing at home has no levers and no doors that move: it is a ship of the island before anybody is at them.)
-  for (const { op, account } of (report.deeds ?? []).flatMap((d) => (d.kind === 'person' ? [d] : []))) {
-    if (op.op === 'station' && host.u.carriers.of(op.key.craft) === null) takeUp(host, h, op.key.craft, account, null);
+  if (report.deeds !== undefined) {
+    // (They are done: the island carries nothing for its next advance because of them.)
+    const { carries } = h;
+    for (const deed of report.deeds) {
+      writeRow(host, h, 'input', h.island.tick, deed);
+      taken.push([h.id, deed, { appliedTick: h.island.tick, accepted: true }]);
+      const here = deed.kind === 'person' ? h.island.person(deed.account) : null;
+      if (here !== null) host.u.holder.personAt(h.id, here.person, h.island.tick, true, epochOf(host, h.id));
+    }
+    h.carries = carries;
+    // (A thing at home has no levers and no doors that move: it is a ship of the island before anybody is at them.)
+    for (const { op, account } of report.deeds.flatMap((d) => (d.kind === 'person' ? [d] : []))) {
+      if (op.op === 'station' && host.u.carriers.of(op.key.craft) === null) takeUp(host, h, op.key.craft, account, null);
+    }
   }
   for (const joint of report.atHome ?? []) {
     takeUp(host, h, joint.key.craft, joint.accountId, () => {
@@ -32,6 +34,7 @@ export function deedsDone(host: HostImpl, h: HostedIsland, report: AdvanceReport
       if (receipt.report) absorb(host, h, receipt.report);
     });
   }
+  if (h.island.persons.length === 0) return;
   seatsAgree(host, h);
   for (const { person } of h.island.persons) host.u.holder.personAt(h.id, person, h.island.tick, false, epochOf(host, h.id));
 }

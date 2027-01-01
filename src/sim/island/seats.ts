@@ -292,10 +292,20 @@ function listens(def: PartDef): boolean {
   return known;
 }
 
+const heard = new WeakMap<object, boolean>();
+/** Some part of a vessel does. Kept by its structure: it has another as soon as a part is not where it was. */
+function anyListens({ struct, parts }: Vessel): boolean {
+  let known = struct === null ? undefined : heard.get(struct as object);
+  if (known !== undefined) return known;
+  known = parts.some((p) => listens(p.def));
+  if (struct !== null) heard.set(struct as object, known);
+  return known;
+}
+
 /** Where the channels of a member's stations stand for its modules; null = none of them listens. */
 export function channelsOf(island: IslandImpl, rec: Rec): ChannelSource | null {
   const v = rec.vessel;
-  if (!v.parts.some((p) => listens(p.def))) return null;
+  if (!anyListens(v)) return null;
   return channelsAt(v, profilesOf(island), seatFor(island, rec)?.station ?? null, (channel) => leverOf(v, channel));
 }
 

@@ -291,12 +291,13 @@ function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt
   // (What is held meets nothing.)
   const near = rec.mode === 'rails' || pre.hold !== null ? null : meetAll(island, rec, pre.env);
   const { floor, options } = lone(island, rec, near);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, pre.hold !== null ? undefined : { ...asCarrier(island, rec), ...options })));
+  const carrying = pre.hold !== null ? undefined : asCarrier(island, rec);
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, carrying === undefined || options === undefined ? carrying : { ...carrying, ...options })));
   rec.track?.end(island.tick, rec.vessel);
   carryAlong(island, rec);
   if (pre.hold === null) stood(island, rec, floor?.(0) ?? null);
   if (floor !== null && island.mode === 'authoritative') restGroup(island, [rec], [pre], [near], floor);
-  const struck = [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)];
+  const struck = near === null ? [] : [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)];
   const incomplete = postStep(island, rec, pre, res, ut0, utNew, dt, born);
   if (rec.mode === 'rails') rec.track?.end(island.tick, rec.vessel);
   for (const s of struck) if (s !== null) afterCollisions(island, s);

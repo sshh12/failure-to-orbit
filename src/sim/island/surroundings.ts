@@ -79,6 +79,35 @@ export interface Own {
   tick: number;
 }
 
+/** What is beside a part is listed when it is asked for: most who look for a part want that one alone. */
+const found = (part: PartRuntime, at: Pose, of: Pick<Found, 'rec' | 'settlement' | 'home'>, all: () => Found['beside']): Found => {
+  let beside: Found['beside'] | null = null;
+  const { rec, settlement, home } = of;
+  return { part, at, rec, settlement, home, get beside() { return (beside ??= all()); } };
+};
+const poseOf = ({ pos, rot }: PartRuntime): Pose => ({ p: pos, q: rot });
+const listed = (parts: readonly PartRuntime[]): Found['beside'] => parts.map((part) => ({ part, at: poseOf(part) }));
+
+/** The frame of what stands still on a member, where that is at the island's tick. */
+export const aboard = (island: IslandImpl, rec: Rec, at: Pose): FrameState => carried(thingOf(island, rec), asMotion(still(at)));
+function thingOf(island: IslandImpl, rec: Rec): FrameState {
+  fresh(island, rec);
+  const { r, q, v, w } = rec.vessel;
+  return { o: r, r: q, v, w };
+}
+
+/** The pull of the island's body at a place in the island's axes, at a tick; where the axes fall with the point the island is told about, what is left of it. */
+export function pullAt(island: IslandImpl, at: Vec3, tick: number): Vec3 {
+  const { mu } = island.frames.info(island.bodyId);
+  const pull = (r: Vec3): Vec3 => {
+    const l = v3.len(r);
+    return v3.scale(r, -mu / (l * l * l));
+  };
+  if (island.reference === null) return pull(at);
+  const from = refAt(island, utOfTick(tick)).r;
+  return v3.sub(pull(v3.add(at, from)), pull(from));
+}
+
 const still = (at: Pose): FrameState => ({ o: at.p, r: at.q, v: v3.zero(), w: v3.zero() });
 const asMotion = (s: FrameState): { p: Vec3; q: Quat; v: Vec3; w: Vec3 } => ({ p: s.o, q: s.r, v: s.v, w: s.w });
 const nameOf = (f: FrameRef): string => (f.kind === 'part' ? `${f.craft}\n${f.part}\n${f.joint ?? ''}` : `${f.kind}\n${f.body}`);
@@ -121,10 +150,13 @@ export class Surroundings implements PersonWorld {
 
   /** Everything as it stands at the island's tick. */
   begin(): void {
-    const { island } = this;
     this.look();
-    this.surfaces = surfacesOf(island);
-    this.ground = groundOn(island, island.bodyId);
+    this.solid();
+  }
+
+  /** What is solid about `people`, when it is known already where things are. */
+  solid(): void {
+    const { island } = this;
     this.step.begin(utOfTick(island.tick) - 1 / TICKS_PER_SECOND, this.ground, this.standsNear());
   }
 
@@ -133,6 +165,8 @@ export class Surroundings implements PersonWorld {
     const { island } = this;
     this.tick = island.tick;
     this.body = island.bodyId;
+    this.surfaces = surfacesOf(island);
+    this.ground = groundOn(island, island.bodyId);
     this.states.clear();
     this.parts.clear();
     this.crafts.clear();
@@ -267,23 +301,25 @@ export class Surroundings implements PersonWorld {
       const { vessel } = rec;
       const i = findPart(vessel, key);
       if (i < 0) return null;
-      const all = vessel.parts.filter((p) => p.craft === vessel.parts[i]!.craft).map((part) => ({ part, at: { p: part.pos, q: part.rot } }));
       const part = vessel.parts[i]!;
-      return { part, at: { p: part.pos, q: part.rot }, rec, beside: all, settlement: null, home: null };
+      return found(part, poseOf(part), { rec, settlement: null, home: null }, () => listed(vessel.parts.filter((p) => p.craft === part.craft)));
     }
     for (const solid of this.solids) {
       for (const { module } of solid.blocks) {
         if (module.craft !== key.craft) continue;
         const set = module.sets.find((s) => s.part === key.part);
         if (set === undefined) return null;
-        return { part: set.of, at: { p: set.p, q: set.q }, rec: null, beside: module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })), settlement: { solid, module, craft: module.craft }, home: null };
+        return found(set.of, { p: set.p, q: set.q }, { rec: null, settlement: { solid, module, craft: module.craft }, home: null }, () => module.sets.map((s) => ({ part: s.of, at: { p: s.p, q: s.q } })));
       }
     }
     const built = this.homeAt(key.craft, this.tick) === null ? null : this.island.deps.homes!.built(key.craft);
-    const i = built === null ? -1 : built.parts.findIndex((p) => p.instanceId === key.part);
-    if (i < 0) return null;
-    const all = built!.parts.map((part) => ({ part, at: { p: part.pos, q: part.rot } }));
-    return { ...all[i]!, rec: null, beside: all, settlement: null, home: key.craft };
+    const part = built?.parts.find((p) => p.instanceId === key.part);
+    return part === undefined ? null : found(part, poseOf(part), { rec: null, settlement: null, home: key.craft }, () => listed(built!.parts));
+  }
+
+  /** Where a part, or a joint of it, is at a tick in the axes of its craft's thing. What its modules say is asked for a joint alone. */
+  private poseAt(f: Found, joint: string | undefined, tick: number): Pose {
+    return joint === undefined ? f.at : jointAt(f.part, f.at, joint, this.channels(f, f.part, tick));
   }
 
   private channels(f: Found, part: PartRuntime, tick: number): PartChannels | null {
@@ -293,11 +329,7 @@ export class Surroundings implements PersonWorld {
 
   /** What the part's craft rides: the vessel, the module on its body, or the thing at home. */
   private thingAt(f: Found): FrameState {
-    if (f.rec !== null) {
-      fresh(this.island, f.rec);
-      const { r, q, v, w } = f.rec.vessel;
-      return { o: r, r: q, v, w };
-    }
+    if (f.rec !== null) return thingOf(this.island, f.rec);
     if (f.home !== null) return this.homeAt(f.home, this.tick)!;
     const { p, q } = f.settlement!.module;
     return carried(this.now({ kind: 'body', body: this.island.bodyId })!, { p, q, v: v3.zero(), w: v3.zero() });
@@ -306,10 +338,10 @@ export class Surroundings implements PersonWorld {
   private partAt(ref: Extract<FrameRef, { kind: 'part' }>): FrameState | null {
     const f = this.find(ref);
     if (f === null || !hasJoint(f.part, ref.joint)) return null;
-    const at = (tick: number): Pose => jointAt(f.part, f.at, ref.joint, this.channels(f, f.part, tick));
-    const here = at(this.tick);
-    const moves = ref.joint !== undefined && (f.settlement === null ? underWay(f.part, this.tick) : true);
-    const m = moves ? stateOfPoses(at(this.tick - LOOK), here, at(this.tick + LOOK), LOOK / TICKS_PER_SECOND) : still(here);
+    const { joint } = ref;
+    const here = this.poseAt(f, joint, this.tick);
+    const moves = joint !== undefined && (f.settlement === null ? underWay(f.part, this.tick) : true);
+    const m = moves ? stateOfPoses(this.poseAt(f, joint, this.tick - LOOK), here, this.poseAt(f, joint, this.tick + LOOK), LOOK / TICKS_PER_SECOND) : still(here);
     return carried(this.thingAt(f), asMotion(m));
   }
 
@@ -317,6 +349,7 @@ export class Surroundings implements PersonWorld {
 
   private standsNear(): Stand[] {
     const { island } = this;
+    if (this.people.length === 0) return this.solids.map(standing);
     const at = this.people.flatMap((p) => {
       const f = this.now(p.frame);
       return f === null ? [] : [placeIn(f, p.p)];
@@ -387,16 +420,7 @@ export class Surroundings implements PersonWorld {
   // ------------------------------------------------------------------------------------------------------ what else they ask
 
   gravity(at: Vec3, sub: number): Vec3 {
-    const { island } = this;
-    const { mu } = island.frames.info(this.body);
-    const pull = (r: Vec3): Vec3 => {
-      const l = v3.len(r);
-      return v3.scale(r, -mu / (l * l * l));
-    };
-    if (island.reference === null) return pull(at);
-    // The axes fall with the point the island is told about.
-    const from = refAt(island, utOfTick(sub < 0 && this.own !== null ? this.own.tick : this.tick)).r;
-    return v3.sub(pull(v3.add(at, from)), pull(from));
+    return pullAt(this.island, at, sub < 0 && this.own !== null ? this.own.tick : this.tick);
   }
 
   gear(id: string): GearDef | null {
@@ -419,14 +443,17 @@ export class Surroundings implements PersonWorld {
 
   thing(key: PartKey): { form: FormDef | null; channels: PartChannels | null } | null {
     const f = this.find(key);
-    return f === null ? null : { form: f.part.def.form ?? null, channels: this.channels(f, f.part, this.tick) };
+    if (f === null) return null;
+    const channels = (): PartChannels | null => this.channelsNow(f);
+    // (Who sits asks for the form, thirty times a second.)
+    return { form: f.part.def.form ?? null, get channels() { return channels(); } };
   }
 
   room(ref: FrameRef, at: Vec3): { up: Vec3 | null } | null {
     if (ref.kind !== 'part') return null;
     const f = this.find(ref);
     if (f === null) return null;
-    const mine = jointAt(f.part, f.at, ref.joint, this.channels(f, f.part, this.tick));
+    const mine = this.poseAt(f, ref.joint, this.tick);
     const x = v3.add(mine.p, quat.rotate(mine.q, at));
     const upOf = (up: Vec3, of: Pose): Vec3 => v3.normalize(quat.rotateInv(mine.q, quat.rotate(of.q, up)));
     for (const b of [f, ...f.beside]) {
