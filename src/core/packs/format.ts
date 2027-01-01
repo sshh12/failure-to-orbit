@@ -28,16 +28,16 @@ export const MID_TRIANGLES = 5000;
 export const FAR_TRIANGLES = 300;
 
 /** What a pack may weigh on the wire (brotli), bytes. */
-export const PACK_LIMITS: Readonly<Record<PackKind, number>> = { kit: 500_000, place: 1_000_000, look: 600_000, far: 500_000 };
+export const PACK_LIMITS: Readonly<Record<PackKind, number>> = { kit: 500_000, ground: 120_000, place: 1_000_000, look: 600_000, far: 500_000 };
 
 /**
- * 'kit': materials, their maps, stars. 'place:<id>': the ground and what stands round a place. 'look:<id>': one thing at levels 1 to 3,
+ * 'kit': materials, their maps, stars. 'ground:<id>': the heights round a place alone, to stand on. 'place:<id>': the ground and what stands round a place. 'look:<id>': one thing at levels 1 to 3,
  * or what stands round a pad ('look:structures:<site>/<pad>'). 'far': level 3 of every part and vehicle.
  */
-export type PackKind = 'kit' | 'place' | 'look' | 'far';
+export type PackKind = 'kit' | 'ground' | 'place' | 'look' | 'far';
 export const kindOf = (of: string): PackKind => {
   const kind = of.split(':', 1)[0]!;
-  if (kind === 'kit' || kind === 'place' || kind === 'look' || kind === 'far') return kind;
+  if (kind === 'kit' || kind === 'ground' || kind === 'place' || kind === 'look' || kind === 'far') return kind;
   throw new Error(`pack: "${of}" is no kind of pack`);
 };
 
@@ -142,6 +142,8 @@ export interface RingsEntry extends EntryBase {
   half: number;
   /** Surface classes, by the numbers in the rings. */
   classes: string[];
+  /** So far from the middle, m, the heights were found to be those of the ground itself, to FIRM_WITHIN. Absent: they are for looking at. */
+  firm?: number;
 }
 
 export interface StandEntry extends EntryBase {

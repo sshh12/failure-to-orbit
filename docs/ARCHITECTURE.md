@@ -362,6 +362,16 @@ scene takes the menu over with its first frame, and a flight comes aboard the li
 behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
 journey is loaded in the same way before one gets there (W5).
 
+**Nobody waits for the planet to move.** Round every pad and every place people come in at, the heights of the ground are a small pack of
+their own (`ground:<place>`, 35 to 65 kB) from the page's own server. `src/terrain/region.ts` lays them over the height authority of a page
+that a server tells where it stands: a seat, or somebody on foot, waits for that pack alone, and the tiles take over when they are in. It is
+believed as far from the middle as the bake found it to be the ground itself, to 5 cm (120 to 400 m round a pad, 16 to 50 m on open ground), and
+over the deep sea; further out one waits for tiles, and somebody on foot is where the server has them. Practice, where the page decides itself, has the
+tiles alone. Nor does anybody wait for the picture: who has pressed is in after a moment, and the planet is drawn when its files come.
+
+`/?at=<place>` opens the game for a place: the first press on the title leads there. `UniverseCommands.enter` carries somebody in on foot, and
+a page whose session ended asks to be let in where they were (`{kind: 'last'}`).
+
 ## 14. Tests
 
 | Suite | Command | When |

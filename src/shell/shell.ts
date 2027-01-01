@@ -52,7 +52,7 @@ import * as M from './screensMore';
 import { grantedRequest } from './pads';
 import { newStart, startScreen, startTitle } from './startScreen';
 import { createSpawnFlow, padIsBooked, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
-import type { FlightEnd, ShellDeps, ShellSession } from './types';
+import type { ComesIn, FlightEnd, ShellDeps, ShellSession } from './types';
 
 /** The HUD's text refresh rate: live text on the menu changes at most this often (frontend-ux 4.11). */
 const TEXT_HZ = 10;
@@ -104,6 +104,8 @@ export interface Shell {
   handOver(): void;
   /** Straight into a ship of the player's, from the title too (the page was loaded anew under its flight). False while the menu cannot. */
   takeUp(vesselId: string, name: string): boolean;
+  /** The same for a player who was on foot. */
+  comeIn(to: ComesIn): boolean;
   /** The reverse transit is back at the menu. */
   left(): void;
   openFlightMenu(): void;
@@ -274,6 +276,9 @@ export function createShell(deps: ShellDeps): Shell {
   let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
+  /** Where the page was opened for, until the player is on the way there or does something else. */
+  let opensAt = deps.opensAt ?? null;
+  let namedFor = false;
   let modal: OpenModal | null = null;
   /**
    * The seat that waits for the player to go to it, the seconds the rules still hold the craft on the pad, and
@@ -328,6 +333,8 @@ export function createShell(deps: ShellDeps): Shell {
     if (tab !== undefined && tab !== 'play') machine.send({ type: 'tab', tab });
     dirty = true;
     byScreen = true;
+    // (Who is on the way to a place is not shown the hub for a frame, and its pictures are not loaded.)
+    leadOn();
     if (screenName(machine.state()) !== shown) render();
   };
 
@@ -804,6 +811,29 @@ export function createShell(deps: ShellDeps): Shell {
       secondary: { text: 'Keep my place' },
     });
   };
+  const comeIn = (to: ComesIn): void => {
+    opensAt = null;
+    resumeName = to.name;
+    transitRequest = null;
+    deps.intent({ kind: 'comeIn', place: to.place, name: to.name });
+    send({ type: 'comeIn' });
+  };
+  /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
+  const leadOn = (): void => {
+    const st = machine.state();
+    if (opensAt === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
+    // (A launch, a pad that waits, a ship: what the player does goes first.)
+    if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
+      opensAt = null;
+      return;
+    }
+    if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
+    if (!needsIdentity(deps.identity, identityFlow)) comeIn(opensAt);
+    else if (!namedFor) {
+      namedFor = true;
+      send({ type: 'overlay', overlay: 'identity' });
+    } else if (st.overlay !== 'identity') opensAt = null;
+  };
   const leaveRequest = (): void => {
     void flow()
       .cancel()
@@ -1048,7 +1078,8 @@ export function createShell(deps: ShellDeps): Shell {
             // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
             if (created) {
               codeOffered = false;
-              enterLive();
+              if (opensAt !== null) send({ type: 'back' });
+              else enterLive();
               setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
             } else send({ type: 'back' });
           });
@@ -2181,6 +2212,8 @@ export function createShell(deps: ShellDeps): Shell {
         return notice('flightEnded', 'The connection was lost in flight', [`It was gone for longer than the ${span(rules.disconnect.reconnectGrace)} your flight is carried for. The throttle closed and ${name} flew on unattended: nobody staged or opened a parachute.`, 'Look for it in My Ships.', ...said], 'warn');
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+      case 'notLetIn':
+        return notice('flightEnded', `You cannot go to ${name} now`, said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'practiceLost':
         return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
@@ -2207,6 +2240,7 @@ export function createShell(deps: ShellDeps): Shell {
         if (padReady.left <= 0) lapsePad();
       }
       // The ready pad's card, then a notice that waits: whenever no card is open and the menu is in view.
+      leadOn();
       if (!modal && (padReady !== null || notices.length > 0 || newCode !== null || offerCode)) offerCards();
       textClock += realDt;
       if (textClock >= 1 / TEXT_HZ) {
@@ -2250,6 +2284,13 @@ export function createShell(deps: ShellDeps): Shell {
       const st = machine.state();
       if (st.main !== 'hub' || st.lock !== null || modal) return false;
       resume(vesselId, name);
+      return true;
+    },
+    comeIn(to) {
+      if (machine.state().main === 'title' && deps.boot().mayClick) begin();
+      const st = machine.state();
+      if (st.main !== 'hub' || st.lock !== null || modal) return false;
+      comeIn(to);
       return true;
     },
     left() {

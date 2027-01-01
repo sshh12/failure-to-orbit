@@ -240,13 +240,19 @@ export interface FlightEnd {
    * 'rolledBack' the craft stayed on its pad past the longest stay (or past the disconnect grace) and went back to
    * the hangar; 'takenOver' the account attached from another tab or device; 'destroyed' the vessel is gone;
    * 'sessionLost' the session was lost past the reconnect grace while flying; 'resumeRefused' a resume was refused;
-   * 'practiceLost' the page had to be loaded anew under a practice flight.
+   * 'notLetIn' the player could not come in at a place; 'practiceLost' the page had to be loaded anew under a practice flight.
    */
-  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'practiceLost';
+  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'notLetIn' | 'practiceLost';
   /** The craft's name as the snapshot had it (a player's string). */
   craftName: string | null;
   /** The server's own words, when it gave any. */
   reason: string | null;
+}
+
+/** Where somebody comes into the world; `place` null: where they were. `name` is what players read. */
+export interface ComesIn {
+  place: string | null;
+  name: string;
 }
 
 /** What the shell asks of its host. */
@@ -275,6 +281,8 @@ export type ShellIntent =
   /** The transit is called off (refused, queued, or back while a gate held): the camera rises back to the menu. */
   | { kind: 'riseBack'; reason: string | null }
   | { kind: 'resume'; vesselId: string }
+  /** Into the world on foot: at a place, or (null) where the player's person is. */
+  | ({ kind: 'comeIn' } & ComesIn)
   /** Leave the flight: the reverse transit; the host calls `Shell.left()` when the camera is back at the menu. */
   | { kind: 'leave' }
   /** The player's explicit choice on the capture control (fullscreen and keyboard lock are opt-in). */
@@ -325,6 +333,8 @@ export interface ShellDeps {
   identity: IdentityHost | null;
   /** Friends by link: whose link the page was opened with (their callsign), the player's own link, and the clipboard. */
   friends?: { join: string | null; link(callsign: string): string; copy(text: string): Promise<void> };
+  /** The place the page was opened for: the player's first press leads there. */
+  opensAt?: ComesIn;
   /** The player's crews: the page's own panel, over the menu. Absent: there are none here. */
   crews?: { open(): void };
   /** Take the account back from the tab or device that flies it (the link says 'takenOver'). Absent: the page cannot. */
