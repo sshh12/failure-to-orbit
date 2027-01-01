@@ -256,13 +256,14 @@ real time at any rate of the clock (`src/sim/person/presence.ts`): nobody walks 
 are drawn a moment in the past, on the deck as it is drawn now, so their feet do not slide. Of whoever is in a room that no open door leads
 out of, only those aboard are told. One's own body on foot is said whole, once a second, against what the page foresaw.
 
-**A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
-no autopilot of the page steers by it. It tries again after half a second, one and two while the seat is held, and then ever less often. When the link is back the picture goes to
-the island the server sends, backwards too if the server's clock stood. The server meanwhile releases an absent pilot's stick; a ship whose
-attitude hold is off is held where it points. Its engines are shut as soon as it stays out of the air without them for as long as the seat
-is held, so a climb goes on until its pilot can find it still up there, and a burn in orbit does not run on. A clock of their own above 1x
-stands while they are alone on it. Nobody else's time stops with theirs. All of it goes by whose hands are on the levers, not by the link: a
-second page takes the session over and opens in its menu, and the ship is an absent pilot's until that page goes back to it.
+**A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and no
+autopilot of the page steers by it. It tries again after half a second, one and two while the seat is held, and then ever less often. When
+the link is back the picture goes to the island the server sends, backwards too if the server's clock stood. The server meanwhile releases
+an absent pilot's stick; a ship whose attitude hold is off is held where it points. Its engines are shut as soon as it stays out of the air
+without them for as long as the seat is held, so a climb goes on until its pilot can find it still up there, and a burn in orbit does not
+run on. A clock of their own above 1x stands while they are alone on it. Nobody else's time stops with theirs. All of it goes by whose hands
+are on the levers, not by the link: a second page takes the session over and opens in its menu, and the ship is an absent pilot's until that
+page goes back to it.
 
 **A hidden page** (a locked phone, another tab) makes no frame. It lets go of the stick in that moment, its throttle stays where it is, and
 it says so: the server sends it what happens and nothing of what there is to see. After a minute it closes its line itself, so that a page
@@ -369,6 +370,16 @@ no simulation and no definitions: one signs in, sees ships, places and friends, 
 scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
 behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
 journey is loaded in the same way before one gets there (W5).
+
+**Nobody waits for the planet to move.** Round every pad and every place people come in at, the heights of the ground are a small pack of
+their own (`ground:<place>`, 35 to 65 kB) from the page's own server. `src/terrain/region.ts` lays them over the height authority of a page
+that a server tells where it stands: a seat, or somebody on foot, waits for that pack alone, and the tiles take over when they are in. It is
+believed as far from the middle as the bake found it to be the ground itself, to 5 cm (120 to 400 m round a pad, 16 to 50 m on open ground), and
+over the deep sea; further out one waits for tiles, and somebody on foot is where the server has them. Practice, where the page decides itself, has the
+tiles alone. Nor does anybody wait for the picture: who has pressed is in after a moment, and the planet is drawn when its files come.
+
+`/?at=<place>` opens the game for a place: the first press on the title leads there. `UniverseCommands.enter` carries somebody in on foot, and
+a page whose session ended asks to be let in where they were (`{kind: 'last'}`).
 
 ## 14. Tests
 

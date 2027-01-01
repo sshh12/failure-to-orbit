@@ -391,7 +391,7 @@ describe('a page that is put away and taken out again', () => {
   it('a server that was started again meanwhile has them where they were', async () => {
     const { world, page, who } = await begin();
     await afoot(page);
-    page.link.fly({ vesselId: '', name: 'them' });
+    page.link.fly({ vesselId: null, name: 'Quay' });
     await page.runs(3);
     const stood = there(world, who);
     page.puts(true);

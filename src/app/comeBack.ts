@@ -5,8 +5,10 @@
  * more: the button then leads to the menu.
  */
 
-/** What the page was flying when it stopped: a ship of the shared universe, a practice flight, or nothing. */
-export type FlightBefore = { vesselId: string; name: string } | 'practice' | null;
+import type { InUniverse } from './universeLink';
+
+/** What the page was flying when it stopped: a ship of the shared universe, or nothing but the player on their feet there (`vesselId` null), a practice flight, or nothing. */
+export type FlightBefore = InUniverse | 'practice' | null;
 
 /** The last screen of a page: what happened, what became of the flight, and the one button that helps. */
 export interface LastScreen {
@@ -62,7 +64,8 @@ export function createComeBack(tab: Pick<Storage, 'getItem' | 'setItem'> | null,
 const kept = (flight: FlightBefore, seatFor: string | null): string[] => {
   if (flight === 'practice') return ['A practice flight is not kept.'];
   if (flight === null) return [];
-  const { name } = flight;
+  const { name, vesselId } = flight;
+  if (vesselId === null) return [];
   if (seatFor === null) return [`${name} is not lost: the server flies it on. You find it under My Ships.`];
   return [`${name} is not lost: the server flies it on as you left it. Your seat is kept for ${seatFor}; after that its engines are shut down and it flies on without you.`];
 };
@@ -77,7 +80,7 @@ export function stoppedScreen(why: 'graphics' | 'fault', flight: FlightBefore, a
         ? 'The browser lost the graphics card. If loading the page again does not help, close every window of the browser and open it again.'
         : (limit ?? 'Something in the game went wrong. Loading the page again puts it right most of the time.'),
       ...kept(flight, seatFor),
-      ...(ship && !allowed ? [`The page opens in the menu this time: you find ${ship.name} under My Ships.`] : []),
+      ...(ship && ship.vesselId !== null && !allowed ? [`The page opens in the menu this time: you find ${ship.name} under My Ships.`] : []),
     ],
     button: ship && allowed ? `Go back to ${ship.name}` : 'Reload the page',
   };

@@ -17,6 +17,8 @@ export interface MenuLibrary {
   sites: Readonly<Record<string, LaunchSiteDef>>;
   /** `<site>/<pad>` of every pad with nothing built on it: there is only its place to show. */
   bare: readonly string[];
+  /** The places anyone may come in at: id -> what players call it. */
+  places: Readonly<Record<string, string>>;
   bodies: Readonly<Record<string, Pick<BodyDef, 'id' | 'name' | 'radius'>>>;
   /** The texts and maps of the menu's own screens. */
   sections: Readonly<Record<string, unknown>>;
@@ -32,6 +34,7 @@ export function menuLibraryOf(defs: DefLibrary): MenuLibrary {
   return {
     vehicles: mapValues(defs.vehicles, ({ id, name, cockpit, crew }) => ({ id, name, crew, cockpit: cockpit ?? null })),
     shown: presentableVehicleIds(defs),
+    places: Object.fromEntries(Object.values(defs.world?.places ?? {}).filter((p) => p.for === 'anyone').map((p) => [p.id, p.name])),
     sites: mapValues(defs.sites, ({ id, name, bodyId, location, pads }) => ({
       id,
       name,

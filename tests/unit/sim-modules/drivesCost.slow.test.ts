@@ -1,12 +1,13 @@
 /** While a lift is under way its ship looks thirty times a second who is in the way, and a full deck stands around it. */
-import { expect, it } from 'vitest';
+import { expect } from 'vitest';
 import { driveFor } from '@/sim/modules/drive';
 import { holdHere } from '@/sim/support/hold';
 import { box, yardSetup } from '../docking/stacks';
 import { input, islandAt, loadLibrary } from '../sim-island/helpers';
 import { onDeck, onLegs } from './decks';
+import { timed } from '../../support/speed';
 
-it('two lifts of a carrier with fourteen jets on deck cost it less than 0.4 ms a tick', async () => {
+timed('two lifts of a carrier with fourteen jets on deck cost it less than 0.4 ms a tick', async () => {
   const s = yardSetup(await loadLibrary(), { jet: onLegs(15_750, [5, 7, 1.5]) });
   const island = islandAt(s, 'earth');
   const ship = box(s, 'earth', 'fleet-carrier', 'ship', 0);

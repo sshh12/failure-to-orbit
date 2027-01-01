@@ -22,6 +22,7 @@ import { startWorker } from '@/core/pageWorker';
 import { createInputSystem, installUnloadGuard } from '@/input';
 import { createPerformance } from '@/perf/game';
 import { createSession, rehearse, type SessionOptions } from '@/session';
+import { createRegionHeights } from '@/terrain/region';
 import { shouldGuardUnload } from '@/shell';
 import { afterJobs } from './afterJobs';
 import { createEmbodiment } from './embodiment';
@@ -36,6 +37,7 @@ import { createHudPart } from './hudPart';
 import { createPicturePart } from './picture';
 import { createBegin } from './start/begin';
 import { createGameSound } from './start/gameSound';
+import { createFirmGround } from './start/firmGround';
 import { createGround } from './start/ground';
 import { taskTurn } from './taskTurn';
 import { createFrameTimings } from './timing';
@@ -104,11 +106,14 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   if (deps.menu) {
     g.terrain = await ground;
     g.heights = createHomeHeights(g.terrain, g.homeBodies, reportError);
-    g.begin?.groundIn(g.terrain, g.heights);
+    // (The page's own sessions decide themselves where the ground is: they have the authority as it is.)
+    const region = createRegionHeights(g.terrain, defs);
+    g.footing = region.terrain;
+    g.begin?.groundIn(g.terrain, g.heights, createFirmGround(defs, region));
     void link
       ?.flightReady({
         defs,
-        terrain: g.terrain,
+        terrain: g.footing,
         ground: { sets: g.homeBodies.map((id) => defs.bodies[id]!.terrain!.tileset), bakeOf: (set) => deps.delivery.bakeOf(set) },
         planner: () => workerProvider(startWorker((Worker) => new Worker(new URL('../client/planning/worker.ts', import.meta.url), { type: 'module' })), planBodiesOf(defs)),
       })
@@ -151,6 +156,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
   const { audio } = sound;
   const scene: GameScene = Object.assign(g, {
     terrain,
+    footing: g.footing ?? terrain,
     gpu,
     home,
     sim,
