@@ -32,8 +32,8 @@ export interface DrawnPeople {
   draws: number;
   triangles: number;
   people: number;
-  /** Where the chest of everybody but oneself is in the picture, shares of its width and height, and how much of its height is a metre there. */
-  at: { id: string; x: number; y: number; metre: number }[];
+  /** Where the chest of everybody but oneself is in the picture, shares of its width and height, and how much of its height is a metre there; `shade`: where on the ground its shadow falls, of who stands on it. */
+  at: { id: string; x: number; y: number; metre: number; shade: { x: number; y: number } | null }[];
 }
 
 /** `packs`: name -> address of the packs looks come from; null: they are made on the page. */
@@ -98,11 +98,16 @@ export async function open(packs: Record<string, string> | null): Promise<{ draw
       }
       out.people = stats.people;
       const { camera, snapshot } = last!, tan = Math.tan(camera.fovY / 2);
-      for (const { id: person, own, mode, poseRoot } of snapshot.people!) {
+      const star = snapshot.bodies.find((b) => b.id === snapshot.starId)!;
+      for (const { id: person, own, mode, poseRoot, frame: on } of snapshot.people!) {
         if (own) continue;
-        const chest = quat.rotateInv(camera.qViewToRoot, v3.sub(v3.addScaled(poseRoot.p, quat.rotate(poseRoot.q, v3.unitZ()), mode === 'station' || mode === 'float' ? 0.3 : 1.25), camera.positionRoot));
-        const metre = 1 / (-chest.z * tan * 2);
-        out.at.push({ id: person, x: 0.5 + (chest.x * metre * height) / width, y: 0.5 - chest.y * metre, metre });
+        const up = quat.rotate(poseRoot.q, v3.unitZ()), high = mode === 'station' || mode === 'float' ? 0.3 : 1.25;
+        const inPicture = (p: Vec3): { x: number; y: number; metre: number } => {
+          const seen = quat.rotateInv(camera.qViewToRoot, v3.sub(p, camera.positionRoot)), metre = 1 / (-seen.z * tan * 2);
+          return { x: 0.5 + (seen.x * metre * height) / width, y: 0.5 - seen.y * metre, metre };
+        };
+        const chest = v3.addScaled(poseRoot.p, up, high), light = v3.normalize(v3.sub(star.rRoot, chest)), rises = v3.dot(light, up);
+        out.at.push({ id: person, ...inPicture(chest), shade: on.kind === 'body' && rises > 0.1 ? inPicture(v3.addScaled(chest, light, -high / rises)) : null });
       }
       return out;
     },

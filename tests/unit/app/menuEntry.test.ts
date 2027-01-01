@@ -324,6 +324,27 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(game.leaveSeat).toHaveBeenCalled();
   });
 
+  it('whoever is here for the first time chooses a callsign on the way to looking around, and then looks around', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await until(world, () => menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    await reads('Choose a callsign');
+    // (Turned back from, nothing is opened; asked for again, it is.)
+    page.key('Escape');
+    await until(world, () => false, 1, { each: () => page.frame(33) }).catch(() => undefined);
+    expect(menu.waiting).toBeNull();
+    page.press('look-around');
+    await reads('Choose a callsign');
+    page.type('callsign', 'heron-2');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await reads('Fly as HERON-2');
+    page.press('callsign-confirm');
+    await until(world, () => menu.waiting === 'way' && world.server.gateway!.stats.watching === 1, 10, { each: () => page.frame(33) });
+    await reads('Opening the view');
+  });
+
   it('the menu over the picture tells whoever only looks on that they do, and speaks of no craft of theirs', async () => {
     const menu = await open({ trouble: null, platform: listed });
     await signIn(menu, 'heron-1');
