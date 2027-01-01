@@ -10,6 +10,8 @@
     { "act": "set:bells=0", "key": "KeyX", "pad": "south", "touch": "main", "icon": "stop", "label": "Stop" },
     { "act": "set:rudder=0", "key": "KeyC", "pad": "east", "touch": "rudder.centre", "icon": "centre", "label": "Midship" },
     { "act": "heading", "key": "KeyT", "pad": "north", "touch": "left2", "icon": "steady", "label": "Heading" },
+    { "act": "cruise", "key": "KeyI", "touch": "sheet", "icon": "cruise", "label": "Cruise" },
+    { "act": "anchor", "key": "KeyJ", "touch": "sheet", "icon": "anchor", "label": "Anchor" },
     { "act": "assist", "key": "KeyR", "touch": "steady", "icon": "steady", "label": "Steady" },
     { "act": "auto", "key": "F4", "pad": "dpadUp", "touch": "auto", "icon": "auto", "label": "Auto" },
     { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "sheet", "icon": "lamp", "label": "Lamp" },

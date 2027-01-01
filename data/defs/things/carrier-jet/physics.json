@@ -2,7 +2,7 @@
   "$comment": "Empty and dry. The strut and its tyre share the give of a leg: each spring here is the strut alone. The gear hangs down while its channel is 1, so its drive takes 1 less the control. The rate of a joint with a curve is in the unit of its channel: the gear is in in five seconds. The nozzle is that of an engine of its class, standing, at full dry power: throat 264 square inches, exit 1.32 times that (NASA TM 4538, table 4).",
   "name": "Skua",
   "dryMass": 10810,
-  "comOffset": [0, 0, 0],
+  "comOffset": [0, 0.15, 0],
   "inertiaShape": { "kind": "tensor", "i": [157643, 20476, 171295], "yz": 1928 },
   "resources": [
     { "resource": "JetFuel", "capacity": 2463, "tankBottomY": 0.1, "tankHeight": 1.6 },

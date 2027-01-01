@@ -299,6 +299,15 @@ export function channelsOf(island: IslandImpl, rec: Rec): ChannelSource | null {
   return channelsAt(v, profilesOf(island), seatFor(island, rec)?.station ?? null, (channel) => leverOf(v, channel));
 }
 
+/** The same as they stand now, for whoever asks when the member itself has been stepped, or taken apart. */
+export function channelsNow(island: IslandImpl, rec: Rec): ChannelSource | null {
+  const of = channelsOf(island, rec);
+  if (of === null) return null;
+  const said = new Map<string, number>();
+  for (const p of rec.vessel.parts) for (const m of p.def.modules) for (const { channel } of Object.values(m.bind ?? {})) said.set(`${p.craft}\n${channel}`, of(p, channel));
+  return (p, channel) => said.get(`${p.craft}\n${channel}`) ?? 0;
+}
+
 /** Some account has a seat in the member's vessel, or walks in it. */
 export function seated(island: IslandImpl, rec: Rec): boolean {
   for (const seat of island.seats.values()) if (seat.vesselId === rec.vessel.id) return true;

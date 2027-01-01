@@ -29,6 +29,7 @@ import type { IslandImpl } from './island';
 import { around, bodyProfile, carryOut, type Somebody, somebody, swing, takeHold } from './persons';
 import { emptyReport } from './report';
 import type { Surroundings } from './surroundings';
+import { upsetOf } from './upset';
 
 /** What a hand can touch is no farther from the eye than this beyond its reach: the form it is of, m. */
 const BEYOND = 0.5;
@@ -73,6 +74,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
   const near = formsOf(at, p.frame, at.formsNear(p.frame, eye, rules.reach.hand + rules.reach.slack + BEYOND));
   const [me, ground] = [at.now(p.frame), at.now({ kind: 'body', body: island.bodyId })];
   let solids = false;
+  const upset = upsetOf(island, p.account);
   const ways = new Map<string, Way | string>();
   const into = (key: PartKey, item: string): Way | string => {
     const name = `${key.craft}\n${key.part}\n${item}`;
@@ -121,8 +123,14 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         return typeof way === 'string' ? way : null;
       },
     },
-    // (Nothing in an island turns a vehicle over yet.)
-    upset: null,
+    upset: {
+      ...upset,
+      why: (key) => {
+        // (It looks for room about the vehicle, with the solids that are there.)
+        solids = false;
+        return upset.why(key);
+      },
+    },
     do: {
       sit: (key, item) => go(into(key, item)),
       leave: () => go(leave()),
@@ -131,7 +139,7 @@ function reachOf(island: IslandImpl, s: Somebody): UseContext {
         takeHold(island, s, partFrame(key, on), (q) => {
           const form = at.thing(key)!.form!;
           if (ladderOf(form, item) !== null) onLadder(q, form, key, item, along, rules);
-          else onRail(q, key, item, along);
+          else onRail(q, form, key, item, along, rules);
         }),
       letGo: () => letGo(p),
       joint: (key, joint, to) => {

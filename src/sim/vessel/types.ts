@@ -118,8 +118,6 @@ export interface StationRuntime extends StationState {
   still: number[];
   /** Seconds left in which a second press takes over from a plan that asks for one. */
   warned: number;
-  /** Somebody sits there. */
-  manned: boolean;
 }
 
 export interface PartRuntime {

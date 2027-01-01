@@ -3,6 +3,7 @@
  */
 import type { SimEvent } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
+import { atRest } from '../support/hold';
 import { structureOf, type Vessel } from '../vessel';
 import { eventPartId } from '../vessel/ids';
 import { POSE_CORRECTION_MAX_ANGLE, POSE_CORRECTION_MAX_DISTANCE, POSE_CORRECTION_MAX_RATE, POSE_CORRECTION_MAX_SPEED, type ThresholdOutcome } from './api';
@@ -44,8 +45,8 @@ export function thresholdOutcomes(events: readonly SimEvent[], pre: PreStep, v: 
     if (e.type === 'partDestroyed' || e.type === 'jointBroken' || e.type === 'crewLost' || e.type === 'chuteFailed' || e.type === 'touchdown' || e.type === 'splash') seen.add(e.type);
   }
   if (v.surface === 'splashed' && pre.surface !== 'splashed') seen.add('splashed');
-  if (v.hold?.kind === 'asleep' && pre.hold?.kind !== 'asleep') seen.add('asleep');
-  if (pre.hold?.kind === 'asleep' && v.hold?.kind !== 'asleep') seen.add('awake');
+  if (atRest(v.hold) && !atRest(pre.hold)) seen.add('asleep');
+  if (atRest(pre.hold) && !atRest(v.hold)) seen.add('awake');
   return OUTCOME_ORDER.filter((o) => seen.has(o));
 }
 
