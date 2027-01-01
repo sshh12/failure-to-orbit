@@ -547,7 +547,6 @@ export class NearSet extends FarSet {
   /** A vessel left the pilot's island as the replica held it (`Departure`, reason 'left'): its structure is known and it stays in view where it was until a sample names it. */
   know(vessel: Vessel, bodyId: string, tick: number, nowMs: number): void {
     vessel.hold = null;
-    vessel.anchor = null;
     let t = this.things.get(vessel.id);
     if (t === undefined || t.seeded) {
       const { mu, spin } = this.o.frames.info(bodyId);

@@ -117,6 +117,7 @@ import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { NearView, type NearAttitude, type NearOptions, type NearTier } from './near';
 import { standsUntil } from './pads';
+import { Crowd, PeopleView, type PeopleOptions, type PeopleTier } from './peopleOut';
 import { personId, personOf, seatsIn } from './persons';
 import { TPS, type Craft, type Effect, type PilotRec, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
@@ -1583,6 +1584,8 @@ interface StreamFeed {
   slowCursor: number;
   /** What it looks at beside its island, and what it was told of that. */
   near: NearView;
+  /** Whom it sees, and what it was told of them. */
+  people: PeopleView;
   /** Feed lines not yet taken. */
   lines: FeedLine[];
   /** The acknowledgements not yet told, in the order the inputs came, EACH WITH THE NUMBER OF THE BATCH THAT HOLDS ITS JOURNAL ROW (`take`). */
@@ -1677,6 +1680,7 @@ export class IslandStream implements HostListener {
     this.told = options.told;
     this.structures = new Structures(host.u.defs, (id) => host.heldAs(id));
     this.interests = new Interests(host, this.structures);
+    this.crowd = new Crowd(host, this.interests);
     host.taps.push(this);
   }
 
@@ -1701,14 +1705,16 @@ export class IslandStream implements HostListener {
     return this.port.pilots.get(who)?.kind === 'session';
   }
 
-  /** What there is to see, gathered once for every session of a pass. */
+  /** What there is to see, and who, gathered once for every session of a pass. */
   private readonly interests: Interests;
+  private readonly crowd: Crowd;
 
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
     if (!f) {
       const frames = new FrameTable(() => this.port.up);
-      this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames, fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, near: new NearView(this.host, this.interests, frames, accountId), lines: [], acks: [], dropped: [], outcomes: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
+      const near = new NearView(this.host, this.interests, frames, accountId);
+      this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), frames, fastAt: new Map(), slowFields: new Map(), slowSent: new Map(), slowCursor: 0, near, people: new PeopleView(this.host, this.crowd, near, frames, accountId), lines: [], acks: [], dropped: [], outcomes: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
     }
     return f;
   }
@@ -1843,6 +1849,7 @@ export class IslandStream implements HostListener {
   inputTaken(islandId: string, input: IslandInput, receipt: InputReceipt): void {
     if (!receipt.accepted) return;
     const h = this.host.islands.get(islandId);
+    if (h && input.kind === 'person') for (const f of this.feeds.values()) f.people.act(personId(input.account), h.island.tick, input.op);
     if (!h || !carriedByInput(h.island, input)) return;
     const l = this.log(islandId);
     const tick = Math.max(input.tick, h.island.tick);
@@ -2417,6 +2424,21 @@ export class IslandStream implements HostListener {
   /** What is said of the surroundings of what the session looks at (./near.ts): what is about it and not in the island the session is sent. */
   near(accountId: string, o: NearOptions): NearTier {
     return this.feed(accountId).near.take(this.islandOf(accountId), o);
+  }
+
+  /** What is said of the people about (./peopleOut.ts). */
+  people(accountId: string, o: PeopleOptions): PeopleTier {
+    return this.feed(accountId).people.take(o);
+  }
+
+  /** Something befell somebody the session sees, and it was not told yet. */
+  peopleWait(accountId: string): boolean {
+    return this.feeds.get(accountId)?.people.waits ?? false;
+  }
+
+  /** The session's page begins anew and knows nobody. */
+  meetsAnew(accountId: string): void {
+    this.feed(accountId).people.clear();
   }
 
   /** What the session looks at while nobody of its own is awake; somebody who is sees what surrounds them. */

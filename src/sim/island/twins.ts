@@ -17,7 +17,7 @@ import type { SeatCommand } from '../control/words';
 import type { IslandInput, ReferenceOrbit } from './api';
 import { encodeMember, memberVessel } from './codec';
 import { takeIssuedIds } from './divisions';
-import { alone, meet } from './fixtures';
+import { burdenOf, lone, meetAll } from './carriers';
 import type { IslandImpl } from './island';
 import { byId, fresh, newRec, type Rec } from './members';
 import { envAt, refreshSun } from './reference';
@@ -144,7 +144,7 @@ export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
     // (The hold direction is the helm's, made at the head of a step from the member's own state: the replica's from its own.)
     const seat = follow ? s.seat : seatFor(island, rec);
     if (seat) updateSasHold(island, s.rec, seat);
-    const res = stepVessel(twin, env, follow && s.controls !== null ? s.controls : controlsOf(island, rec), dt, { mode: 'predict', records: true, ...alone(island, s.rec, meet(island, s.rec, env, TWIN)) });
+    const res = stepVessel(twin, env, follow && s.controls !== null ? s.controls : controlsOf(island, rec), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...burdenOf(island, rec), ...lone(island, s.rec, meetAll(island, s.rec, env, TWIN)).options });
     twin.age = (island.tick + 1 - s.rec.bornTick) / TICKS_PER_SECOND;
     s.tick = island.tick + 1;
     if (twin.id !== s.id || twin.destroyed || (!follow && (twin.hold !== null || res.spawned.length > 0))) s.ok = false;
@@ -159,7 +159,7 @@ export function stepShadows(island: IslandImpl, ut0: number, dt: number): void {
         const t = shadowOf(island, child, piece, island.tick, rec);
         const pieceEnv = envAt(island, t.rec, ut0);
         if (island.tick % SUN_SAMPLE_TICKS === 0) refreshSun(island, t.rec, ut0);
-        const r2 = stepVessel(piece, pieceEnv, controlsOf(island, child), dt, { mode: 'predict', records: true, ...alone(island, t.rec, meet(island, t.rec, pieceEnv, TWIN)) });
+        const r2 = stepVessel(piece, pieceEnv, controlsOf(island, child), dt, { mode: 'predict', records: true, rest: island.deps.rules.support, ...lone(island, t.rec, meetAll(island, t.rec, pieceEnv, TWIN)).options });
         piece.age = 1 / TICKS_PER_SECOND;
         t.tick = island.tick + 1;
         if (r2.spawned.length > 0 || piece.id !== t.id || piece.destroyed || piece.hold !== null) t.ok = false;

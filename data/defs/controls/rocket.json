@@ -32,4 +32,4 @@
     { "id": "near", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "near" } }
   ],
   "assist": { "law": "attitude", "levels": ["direct", "hold", "velocity"], "default": "hold",
-    "params": { "slideFar": 1.0, "slideNear": 0.2, "farAt": 50, "tilt": 0.52, "tiltLow": 0.35, "lowAt": 20, "across": 5, "sink": 3 } } }
+    "params": { "slideFar": 1.0, "slideNear": 0.12, "farAt": 50, "tilt": 0.52, "tiltLow": 0.35, "lowAt": 20, "across": 5, "sink": 3, "hoverUnder": 500 } } }

@@ -16,6 +16,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { assembleVessel, stateHash, stepVessel, structureOf, type Vessel } from '@/sim/vessel';
+import { REST } from './trajectory-fixtures/fixtures';
 import { controls, DT, EARTH_MU, EARTH_RADIUS, makeEnv, MOON_MU, MOON_RADIUS, type FakeEnv } from './helpers';
 
 /** The Moon with a plane rising toward +X at `deg` (0: flat). */
@@ -97,7 +98,7 @@ export interface Flight {
 
 /**
  * Fly the set from `v` for `seconds` with neutral controls (every piece stepped in the tick it was made, as `runAll`);
- * `digest`: hash the lander's state at every tick.
+ * `digest`: hash the lander's state at every tick, asleep when it was in the recordings.
  */
 export function fly(env: FakeEnv, v: Vessel, seconds: number, digest: boolean): Flight {
   const neutral = controls();
@@ -113,7 +114,7 @@ export function fly(env: FakeEnv, v: Vessel, seconds: number, digest: boolean): 
     for (let k = 0; k < set.length; k++) {
       const w = set[k]!;
       if (w.destroyed) continue;
-      const res = stepVessel(w, env, neutral, DT);
+      const res = stepVessel(w, env, neutral, DT, digest ? { mode: 'authoritative', rest: REST } : undefined);
       for (const e of res.events) if (e.type !== 'rcsPulse') events.push({ tick, e });
       for (const s of res.spawned) {
         set.push(s);
@@ -124,8 +125,8 @@ export function fly(env: FakeEnv, v: Vessel, seconds: number, digest: boolean): 
     for (let k = 0; k < set.length; k++) {
       const w = set[k]!;
       if (w.destroyed || w.parts.length === 0) continue;
-      if (asleepAt[k]! < 0 && w.hold === 'asleep') asleepAt[k] = tick;
-      if (asleepAt[k]! >= 0 && w.hold !== 'asleep') asleepAt[k] = -1;
+      if (asleepAt[k]! < 0 && w.hold?.kind === 'asleep') asleepAt[k] = tick;
+      if (asleepAt[k]! >= 0 && w.hold?.kind !== 'asleep') asleepAt[k] = -1;
       const low = lowestOfParts(env, w);
       for (let p = 0; p < low.length; p++) {
         if (low[p]! < deepest) {

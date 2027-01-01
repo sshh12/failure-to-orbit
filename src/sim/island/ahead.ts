@@ -91,6 +91,7 @@ export class StationsAhead {
       abort: never,
       undock: never,
       controlPoint: never,
+      cannot: () => null,
     };
     const handler = actionOf(def.does);
     if (handler.check(ctx, def, input.arg) !== null || handler.run(ctx, def, input.arg) !== null) return false;

@@ -62,22 +62,28 @@ const nextNavballMode = (s: SimSnapshot): NavballMode => {
 /** True for actions the flight controller turns into PlayerCommands / lever changes. */
 export const isControllerAction = (a: ButtonAction): boolean => CONTROLLER_ACTIONS.has(a) || a.startsWith('sas:');
 
+const PENDING_KEPT = 64;
+
 export function createFlightController(opts: FlightControllerOptions = {}): FlightController {
   const rate = opts.throttleRate ?? THROTTLE_RATE;
   let throttle = 0;
   let synced = false;
 
-  /** Commands on their way to a server: its refusal arrives later, as an event. */
+  /** Commands given to a server, the newest: its refusal arrives later, as an event, and can follow a yes (it was queued, and nothing came of it). */
   const pending = new Map<number, string>();
   const report = (what: string, r: CommandResult): void => {
     if (!r.ok) opts.notify?.(r.reason ?? `${what} refused`);
-    else if (r.pending && r.cmdId !== undefined) pending.set(r.cmdId, what);
+    else if (r.pending && r.cmdId !== undefined) {
+      pending.set(r.cmdId, what);
+      if (pending.size > PENDING_KEPT) pending.delete(pending.keys().next().value!);
+    }
   };
   const answered = (snapshot: SimSnapshot): void => {
     if (pending.size === 0) return;
     for (const e of snapshot.events) {
       if (e.type !== 'commandResult' || !pending.has(e.cmdId)) continue;
-      if (!e.ok) opts.notify?.(e.reason ?? `${pending.get(e.cmdId)} refused`);
+      if (e.ok) continue;
+      opts.notify?.(e.reason ?? `${pending.get(e.cmdId)} refused`);
       pending.delete(e.cmdId);
     }
   };

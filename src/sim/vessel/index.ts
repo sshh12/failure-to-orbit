@@ -2,7 +2,7 @@
  * Vessel dynamics package: everything the world orchestrator (src/sim/world) integrates.
  * Call order and semantics are documented in docs/handoff/sim-vessel.md.
  */
-export type { HoldKind, MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, CommandRuntime, CarriedState, ProbeState } from './types';
+export type { MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, CommandRuntime, CarriedState, ProbeState } from './types';
 export { canonIdent, defaultRooted, identStated, originOf, parseSoloId, rootedOf, setRooted, soloIdFor, soloIdOf, type PartOrigin } from './ident';
 export { G_DOSE_LIMIT, STAGE_LOCKOUT } from './types';
 export { assembleVessel, vesselPartSnapshots, setModuleStateForLab, splitForStage } from './public';
@@ -77,7 +77,8 @@ export { vesselClearance, vesselClearanceDetail, type ClearanceResult } from './
 export { drivingWords } from '../modules';
 export { ispAt, thrustAt, throttleTarget } from '../modules/engine';
 export { chuteEnvelope, inflationAt } from '../modules/parachute';
-export { putHeld, stepVessel, rideBody, holdOnGround } from '../dynamics/integrator';
+export { putHeld, stepVessel, holdOnGround } from '../dynamics/integrator';
+export { beside, fallAsleep, holdHere, holdOn, landed, letGo, rideBody, standsAt, type HoldKind } from '../support/hold';
 export { stepVesselReduced, type ReducedStepResult } from '../dynamics/reduced';
 export { convectiveFlux, radiativeFlux, stagnationFlux } from '../dynamics/thermal';
 export { setSasEnabled, setSasMode, setSasHoldDirection } from '../control/sas';

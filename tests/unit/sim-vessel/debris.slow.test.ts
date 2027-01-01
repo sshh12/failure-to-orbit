@@ -68,7 +68,7 @@ function drop(v: Vessel, env: FakeEnv, attitude: { x: number; y: number; z: numb
     out.events.push(...res.events);
     expect(res.spawned).toHaveLength(0);
     out.lowest = Math.min(out.lowest, altitude(v, env) + reach);
-    if (v.hold === 'asleep') {
+    if (v.hold?.kind === 'asleep') {
       out.rest = true;
       break;
     }
@@ -176,7 +176,7 @@ describe('single-part fragments meet the ground', () => {
     panel.v = { x: 0.5, y: 0, z: 0 };
     const res = run(panel, env, 120, controls());
     expect(res.events.some((e) => e.type === 'touchdown')).toBe(true);
-    expect(panel.destroyed || panel.hold === 'asleep' || panel.contact.anyContact).toBe(true);
+    expect(panel.destroyed || panel.hold?.kind === 'asleep' || panel.contact.anyContact).toBe(true);
     expect(altitude(panel, env)).toBeGreaterThan(-structureOf(panel).boundingRadius);
   });
 
@@ -272,7 +272,7 @@ describe('break-up debris', () => {
     expect(events.filter((e) => e.type === 'partDestroyed' && e.cause === 'impact').length).toBeGreaterThanOrEqual(1);
     const log: string[] = [];
     for (const d of debris) {
-      const state = d.destroyed ? 'destroyed' : `alt ${altitude(d, env).toFixed(1)} m, ${v3.len(d.v).toFixed(1)} m/s, hold ${d.hold}`;
+      const state = d.destroyed ? 'destroyed' : `alt ${altitude(d, env).toFixed(1)} m, ${v3.len(d.v).toFixed(1)} m/s, hold ${d.hold?.kind}`;
       log.push(`${d.id.replace('meridian-lunar~', '')}: ${state}; lowest point ${(lowest.get(d.id) ?? NaN).toFixed(2)} m; speed when created ${(fastest.get(d.id) ?? NaN).toFixed(0)} m/s`);
       // No fragment was ever entirely below the surface, and none is still falling after ten minutes.
       if (lowest.has(d.id)) expect(lowest.get(d.id)!, d.id).toBeGreaterThan(0);

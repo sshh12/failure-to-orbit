@@ -4,6 +4,7 @@ import type { PartKey } from '@/core/contracts/ids';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import type { Profile } from '../control/stations';
+import { eyeOf } from '../person/afloat';
 import { handsOf, newHands } from '../person/hands';
 import { facing } from '../person/heading';
 import { AT_A_DOOR, awayFrom, type Beside, opensTo, sentOpen, waitsFor } from '../person/zones';
@@ -49,7 +50,7 @@ export function tendDoors(island: IslandImpl, at: Surroundings, profile: Profile
   const { doorways, tick } = island;
   for (const { person: p } of island.persons) {
     if (p.mode === 'station' || p.body.hurt >= 1) continue;
-    const eye = v3.addScaled(p.p, p.up, rules.size.eye);
+    const eye = eyeOf(p, rules);
     const keys = at.formsNear(p.frame, eye, AT_A_DOOR + 1, opens);
     if (keys.length === 0) continue;
     const doors = formsOf(at, p.frame, keys);

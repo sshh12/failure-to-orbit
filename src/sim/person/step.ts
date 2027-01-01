@@ -5,30 +5,45 @@
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
 import { sameFrame } from '@/core/form/frame';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { goAfloat, HIPS, onFeet, turnBody, turnUpTo } from './afloat';
 import { fly, frameOfTheLoose, handOver, placeIn, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
 import { down, fallDown } from './modes/down';
+import { float, frameAfloat } from './modes/float';
 import { ladder } from './modes/ladder';
 import { path } from './modes/path';
 import { FORESIGHT, stand } from './modes/stand';
 import { station } from './modes/station';
-import { GROUND, newNear, NOTHING, surround, type Size, type Walker } from './mover';
+import { swim, waterOver } from './modes/swim';
+import { GROUND, lower, newFloor, newNear, NOTHING, SOLE, soles, surround, type Size, type Walker } from './mover';
 import type { BodyInput, Carried, PersonEvents, PersonWorld, Stride } from './stride';
 import { sinCos, TURN, type SinCos } from './turns';
 
 /** What each mode does with a step: those who move by themselves, and those who are carried. */
-const MODES: Partial<Record<PersonMode, (s: Stride) => void>> = { stand, air, down };
+const MODES: Partial<Record<PersonMode, (s: Stride) => void>> = { stand, air, down, float, swim };
 const CARRIED: Partial<Record<PersonMode, (c: Carried) => void>> = { ladder, path, station };
 
 /** Felt weights under this are counted as this when a sideways share is taken, m/s^2. */
 const LIGHT = 0.05;
 const G = 9.80665;
+/** Degrees/s with which a floating body rolls. */
+const ROLL = 60;
+/** Magnets in the soles: how near a floor they hold to must be, m, and what they pull with, m/s^2. */
+const HOLDS = 0.4;
+const MAGNET = 1.6;
+/** Speed of a walk in them, m/s. */
+const BOOTED = 0.8;
+/** Whoever is in a hull has a floor of it this near under them, m, however high the sea stands outside. */
+const HOLD = 2.5;
 
 const near = newNear();
+const sole = newFloor();
 const sc: SinCos = { s: 0, c: 1 };
-const cosOfDegrees = (deg: number): number => sinCos(Math.round((deg / 360) * TURN), sc).c;
+const stepsFor = (deg: number): number => Math.round((deg / 360) * TURN);
+const cosOfDegrees = (deg: number): number => sinCos(stepsFor(deg), sc).c;
 
 /**
  * `presence`: the clock runs faster than people do, so they walk in a frame that stands still while they step, under the weight the
@@ -36,7 +51,8 @@ const cosOfDegrees = (deg: number): number => sinCos(Math.round((deg / 360) * TU
  */
 export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rules: PersonRules, dt: number, presence = false): PersonEvents {
   const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false, frameLost: false };
-  if (p.mode !== 'float') look(p, input.turn, input.tilt);
+  if (p.mode === 'float') turnBody(p, input.turn, input.tilt, stepsFor(input.roll * ROLL * dt));
+  else look(p, input.turn, input.tilt);
   if (p.timers.hurt > 0) {
     p.timers.hurt = Math.max(0, p.timers.hurt - dt);
     if (p.timers.hurt === 0) p.body.hurt = 0;
@@ -54,29 +70,33 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
   }
 
   const g = meanGravity(p, f0, world, dt);
-  const pull = v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
+  // (Whoever is in free space falls with it: its axes do not, and nothing of what they show is weight.)
+  let pull = p.frame.kind === 'orbit' ? v3.zero() : v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
 
-  sway(p, pull, rules, dt);
+  if (p.mode !== 'float') sway(p, pull, rules, dt);
   const carry = CARRIED[p.mode];
   if (carry) {
     carry({ p, input, world, rules, dt, pull, out });
     return out;
   }
+  const magnet = p.body.boots && LOOSE.has(p.mode) ? magnetUnder(p, world, rules, f1) : null;
+  if (magnet) pull = v3.add(pull, magnet);
+  const felt = v3.len(pull);
+  if (felt < rules.weight.letGo && p.mode !== 'float' && LOOSE.has(p.mode)) goAfloat(p);
   if (p.mode === 'stand' && tipped(p, pull, rules, dt)) fallDown(p);
   const room = world.room(p.frame, p.p);
-  setUp(p, upright(p, pull, room?.up ?? null, rules, dt));
+  if (p.mode !== 'float') setUp(p, upright(p, pull, room?.up ?? null, rules, dt));
+  else if (felt > rules.weight.stand) turnUpTo(p, upright(p, pull, room?.up ?? null, rules, dt));
 
   const mode = MODES[p.mode];
   if (mode) {
     const suit = p.body.suit === null ? null : (world.gear(p.body.suit) as SuitDef | null);
-    const size: Size = {
-      r: suit?.r ?? rules.size.r,
-      h: suit?.h ?? rules.size.h,
-      step: suit?.step ?? rules.size.step,
-      snap: rules.speed.snap,
-      walkable: cosOfDegrees(suit?.slope ?? rules.size.slope),
-    };
-    const axes = uprightIn(p.frame, p.up);
+    const walkable = cosOfDegrees(suit?.slope ?? rules.size.slope);
+    const ball = p.mode === 'float' ? (suit?.afloat ?? rules.size.afloat) : 0;
+    const size: Size = ball > 0 ? { r: ball, h: 2 * ball, step: 0, snap: 0, walkable } : sizeOf(suit, rules, walkable);
+    const axes = ball > 0 ? { right: quat.rotate(p.q!, v3.unitX()), ahead: quat.rotate(p.q!, v3.unitY()), up: quat.rotate(p.q!, v3.unitZ()) } : uprightIn(p.frame, p.up);
+    // The lowest point of them, from where the step is counted: the soles, or that of the ball about the hips.
+    const foot = v3.addScaled(p.p, axes.up, -ball);
     const inAxes = (a: Vec3): Vec3 => ({ x: v3.dot(axes.right, a), y: v3.dot(axes.ahead, a), z: v3.dot(axes.up, a) });
     const inFrame = (a: Vec3): Vec3 => ({
       x: axes.right.x * a.x + axes.ahead.x * a.y + axes.up.x * a.z,
@@ -85,10 +105,13 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
     });
     const margin = (Math.sqrt(v3.lenSq(p.v)) + rules.speed.jump) * dt + 0.1;
     const land = p.frame.kind === 'body' ? f1 : world.frames.at({ kind: 'body', body: world.body }, 4);
-    const low = p.mode === 'stand' ? Math.max(rules.speed.snap, rules.edge.drop) : 0;
-    const wide = p.mode === 'stand' ? Math.max(size.r + margin, rules.sway.rail + size.r, FORESIGHT) : size.r + margin;
-    surround(near, world.support, p.frame, p.p, axes, wide, -low - margin, size.h + margin, f1, land);
-    if (p.frame.kind === 'body' && !near.ground.known && world.height(p.frame, p.p).ground <= margin) {
+    // (A ship's floors under the line of the water are dry.)
+    const aboard = room !== null && p.mode !== 'float' && world.height(p.frame, p.p).ground < HOLD;
+    const low = aboard ? HOLD : p.mode === 'stand' ? Math.max(rules.speed.snap, rules.edge.drop) : 0;
+    const about = ball > 0 ? Math.max(margin, rules.float.near) : margin;
+    const wide = p.mode === 'stand' ? Math.max(size.r + margin, rules.sway.rail + size.r, FORESIGHT) : size.r + about;
+    surround(near, world.support, p.frame, foot, axes, wide, -low - about, size.h + about, f1, land);
+    if (p.frame.kind === 'body' && !near.ground.known && world.height(p.frame, foot).ground <= margin) {
       // Ground that is not here yet could be met in this step. Standing still a moment is better than a fall through it.
       out.waits = true;
       return out;
@@ -96,12 +119,18 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
 
     const v = inAxes(p.v);
     const w: Walker = { x: 0, y: 0, z: 0, vx: v.x, vy: v.y, vz: v.z, grounded: false, floor: NOTHING, nx: 0, ny: 0, nz: 1, blow: 0 };
+    if (p.mode !== 'float' && p.mode !== 'swim' && waterOver(near) > rules.swim.depth && !(aboard && lower(near, 0, 0, size.step + SOLE, SOLE, size.step + HOLD, sole) && sole.piece !== GROUND)) {
+      p.mode = 'swim';
+      p.timers.water = rules.rescue.after;
+      w.blow = Math.max(0, -v.z);
+    }
     const a = inAxes(pull);
     const weight = Math.max(0, -a.z);
     const light = weight < rules.low.below;
     const pace = suit
       ? { walk: suit.speed.walk, run: suit.speed.run, sprint: suit.speed.run, jump: suit.speed.jump }
       : { walk: light ? rules.low.walk : rules.speed.walk, run: light ? rules.low.run : rules.speed.run, sprint: light ? rules.low.run : rules.speed.sprint, jump: rules.speed.jump };
+    if (magnet) pace.walk = pace.run = pace.sprint = Math.min(pace.walk, BOOTED);
     const tool = p.body.tool === null ? null : world.gear(p.body.tool);
     const mayRun = !input.duck && p.timers.hurt <= 0 && p.k <= rules.sway.lean && (tool === null || tool.kind !== 'tool' || tool.runs);
     const push = Math.sqrt(input.moveX * input.moveX + input.moveY * input.moveY);
@@ -122,21 +151,39 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
         const from = inFrame({ x: w.vx, y: w.vy, z: w.vz });
         const to = fly(p.p, from, f0, f1, g, dt);
         const mean = v3.scale(v3.sub(to.p, p.p), 1 / dt);
-        return { first: inAxes(v3.sub(mean, from)), second: inAxes(v3.sub(to.v, mean)) };
+        const half = v3.scale(magnet ?? v3.zero(), dt / 2);
+        return { first: inAxes(v3.add(v3.sub(mean, from), half)), second: inAxes(v3.add(v3.sub(to.v, mean), half)) };
       },
     });
 
     p.p = v3.add(p.p, inFrame(w));
     p.v = inFrame({ x: w.vx, y: w.vy, z: w.vz });
-    out.blow = w.floor === GROUND && near.ground.water > 0 ? w.blow / rules.fall.waterTimes : w.blow;
+    out.blow = p.mode === 'swim' || (w.floor === GROUND && near.ground.water > 0) ? w.blow / rules.fall.waterTimes : w.blow;
     if (w.grounded) out.surface = w.floor === GROUND ? near.ground.surface : near.source[w.floor]!.surface;
 
     const to = w.grounded
       ? w.floor === GROUND ? { kind: 'body' as const, body: world.body } : near.source[w.floor]!.frame
-      : world.room(p.frame, p.p) ? p.frame : frameOfTheLoose(p, world, world.body);
+      : p.mode === 'swim' ? { kind: 'body' as const, body: world.body } : ball > 0 ? frameAfloat(p, world, world.body) : world.room(p.frame, p.p) ? p.frame : frameOfTheLoose(p, world, world.body);
     if (changeTo(p, to, f1, world)) out.crossed = true;
   }
   return out;
+}
+
+/** Modes in which nothing but a floor holds a person: without weight they float. */
+const LOOSE: ReadonlySet<PersonMode> = new Set<PersonMode>(['stand', 'air', 'down', 'float']);
+
+const sizeOf = (suit: SuitDef | null, { size, speed }: PersonRules, walkable: number): Size => ({ r: suit?.r ?? size.r, h: suit?.h ?? size.h, step: suit?.step ?? size.step, snap: speed.snap, walkable });
+
+/** What magnets in the soles add to the weight: towards the floor they hold to, if one is under them. */
+function magnetUnder(p: Person, world: PersonWorld, rules: PersonRules, f1: FrameState): Vec3 | null {
+  const size = sizeOf(null, rules, 0);
+  const axes = uprightIn(p.frame, p.up);
+  const feet = p.q === null ? p.p : v3.addScaled(p.p, p.up, -HIPS);
+  surround(near, world.support, p.frame, feet, axes, 0.5, -HOLDS - 0.1, size.step + 0.1, f1, null);
+  near.ground.known = false;
+  if (!soles(near, size, 0, 0, 0, HOLDS, sole) || world.surfaces[near.source[sole.piece]!.surface]?.magnetic !== true) return null;
+  const { right, ahead, up } = axes;
+  return v3.scale(v3.add(v3.add(v3.scale(right, sole.nx), v3.scale(ahead, sole.ny)), v3.scale(up, sole.nz)), -MAGNET);
 }
 
 /** Mean over the step of what gravity does to somebody carried on at their speed. */
@@ -164,13 +211,13 @@ function orphan(p: Person, last: FrameState | null, world: PersonWorld, dt: numb
     out.frameLost = true;
     return out;
   }
+  onFeet(p);
   handOver(p, body, last, b0);
   const to = fly(p.p, p.v, b0, b1, meanGravity(p, b0, world, dt), dt);
   p.p = to.p;
   p.v = to.v;
   p.mode = 'air';
   p.hold = null;
-  p.q = null;
   changeTo(p, frameOfTheLoose(p, world, world.body), b1, world);
   out.crossed = true;
   return out;

@@ -4,8 +4,10 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { computeRailsEvent, finalHeight, orbitOf, railsStateAt } from '@/sim/island';
 import { anyEngineBurning } from '@/sim/modules/engine';
+import { standsAt } from '@/sim/support/hold';
 import type { HostImpl } from '../host';
 import { clearOfPad, threatensPad } from '../pads';
+import type { PortVessel } from '../port';
 import { type Effect, TPS } from '../records';
 import { byId, type HostedIsland } from './api';
 import { drain, settle } from './effects';
@@ -17,6 +19,32 @@ import { farObject } from './world';
 export function localFrame(up: Vec3): Quat {
   const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, up));
   return quat.fromBasis(east, v3.cross(up, east), up);
+}
+
+/** What is done with a vehicle on its pad. `armed`: the lever of whoever steers it is up; `burning`: its engines run, or it has left the mount. */
+function doneOnPad(host: HostImpl, { island }: HostedIsland, row: PortVessel): { armed: boolean; burning: boolean } {
+  const { pilot, vessel } = island.member(row.id)!;
+  return {
+    armed: host.u.pilotsAboard(row.id).some((p) => p.principal === pilot && (island.seatOf(pilot)?.controls.throttle ?? 0) > 0),
+    burning: row.liftoffTick !== null || anyEngineBurning(vessel),
+  };
+}
+
+/**
+ * The tick by which the range has to look at an island that could rest; null: no launch counts in it, and none begins or ends.
+ * (A craft that the clamps hold stands as still with its throttle open as with it closed: nothing else of the island tells.)
+ */
+export function rangeLookDue(host: HostImpl, h: HostedIsland): number | null {
+  if (!host.padDuties) return null;
+  let due: number | null = null;
+  for (const id of host.u.islands.get(h.id)?.vessels ?? []) {
+    const row = host.u.vessels.get(id);
+    if (!row || row.pad === null || !h.island.member(id)) continue;
+    const { armed, burning } = doneOnPad(host, h, row);
+    const at = host.u.padLookDue(id, h.island.tick, armed || burning);
+    if (at !== null && (due === null || at < due)) due = at;
+  }
+  return due;
 }
 
 /** A vehicle that has cleared its pad says so; one below the range-safety altitude is judged by its instantaneous impact point. */
@@ -42,8 +70,7 @@ export function keepRange(host: HostImpl, h: HostedIsland, lookedAt: number): vo
     // this instant with its body, AND NO LONGER A THREAT TO THE PAD (`threatensPad`). (About another body than its pad's it has
     // left the pad by any measure.)
     if (row.pad !== null) {
-      const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.principal)?.controls.throttle ?? 0) > 0);
-      const burning = row.liftoffTick !== null || anyEngineBurning(island.member(id)!.vessel);
+      const { armed, burning } = doneOnPad(host, h, row);
       if (armed || burning || u.padCounting(id)) u.padAction(id, island.tick, armed, burning, second);
       const pad = u.padPoints().get(row.pad);
       const at = pad && pad.bodyId === island.bodyId ? v3.scale(quat.rotate(host.frames.orientAt(island.bodyId, island.ut), dirFromLatLon(pad.latitude, pad.longitude)), body.radius + pad.altitude) : null;
@@ -92,14 +119,15 @@ export function tow(host: HostImpl, e: Extract<Effect, { kind: 'towed' }>): void
   // (A vessel the host has not built is built where its row says it stands.)
   const at = farObject(host, e.vesselId);
   const v = at?.object.vessel;
-  if (at && v && v.hold !== null) {
+  const h = v ? standsAt(v) : null;
+  if (at && v && h !== null) {
     at.far.sync(at.object, e.tick);
     const from = dirFromLatLon(e.from.latitude, e.from.longitude);
     const to = dirFromLatLon(e.to.latitude, e.to.longitude);
     // The pile keeps its height over the ground, its lean and its compass heading, and everything in it its place.
     const turn = quat.mul(localFrame(to), quat.conj(localFrame(from)));
-    const about = v3.addScaled(v.anchor!.rFixed, from, -groundRadius(host, at.object.bodyId, from));
-    v.anchor = { rFixed: v3.addScaled(quat.rotate(turn, about), to, groundRadius(host, at.object.bodyId, to)), qFixed: quat.normalize(quat.mul(turn, v.anchor!.qFixed)) };
+    const about = v3.addScaled(h.p, from, -groundRadius(host, at.object.bodyId, from));
+    v.hold = { ...h, p: v3.addScaled(quat.rotate(turn, about), to, groundRadius(host, at.object.bodyId, to)), q: quat.normalize(quat.mul(turn, h.q)) };
     at.far.sync(at.object, e.tick);
     const s = rowState(host, v, at.object.bodyId, v.r, v.v, e.tick, host.u.vessels.get(e.vesselId)?.foot ?? NOTHING);
     host.u.towSettled(e.vesselId, e.tick, s.r, s.foot);

@@ -125,7 +125,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -184,7 +184,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -243,7 +243,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -302,7 +302,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -361,7 +361,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -420,7 +420,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -479,7 +479,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -538,7 +538,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -597,7 +597,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -656,7 +656,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -715,7 +715,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -774,7 +774,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -833,7 +833,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -892,7 +892,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -951,7 +951,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1010,7 +1010,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1069,7 +1069,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1128,7 +1128,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1187,7 +1187,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1246,7 +1246,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1305,7 +1305,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1364,7 +1364,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1423,7 +1423,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1482,7 +1482,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1541,7 +1541,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1600,7 +1600,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1659,7 +1659,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1718,7 +1718,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1777,7 +1777,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1836,7 +1836,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1895,7 +1895,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -1954,7 +1954,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2013,7 +2013,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2072,7 +2072,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2131,7 +2131,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2190,7 +2190,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2249,7 +2249,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2308,7 +2308,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2367,7 +2367,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2426,7 +2426,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2485,7 +2485,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2544,7 +2544,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2603,7 +2603,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2662,7 +2662,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2721,7 +2721,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2780,7 +2780,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2839,7 +2839,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2898,7 +2898,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -2957,7 +2957,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3016,7 +3016,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3075,7 +3075,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3134,7 +3134,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3193,7 +3193,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3252,7 +3252,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3311,7 +3311,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3370,7 +3370,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3429,7 +3429,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3488,7 +3488,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3547,7 +3547,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3606,7 +3606,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3665,7 +3665,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3724,7 +3724,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3783,7 +3783,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]
@@ -3842,7 +3842,7 @@
        ],
        "mass": "40d7700000000000",
        "parts": 4,
-       "hold": "ground",
+       "hold": "fixed",
        "destroyed": false
       }
      ]

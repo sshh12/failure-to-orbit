@@ -21,29 +21,31 @@ export interface AudioListener {
   mode: ViewMode;
   /** Branch on this, not on `mode`: 'interior' = cabin mix, 'external' and 'map' = outside listener. */
   kind: ViewKind;
-  /** Vessel the listener is inside (cockpit) or null for an external camera. */
+  /** Vessel the listener is inside (cockpit, cabin), or null: outside, or in a room of a thing that stands (`kind` is 'interior' then). */
   insideVesselId: string | null;
   /**
    * Vessel an EXTERNAL rig rigidly follows (the chase rig, a later EVA third-person rig tethered to the ship):
    * the listener hears a faint structure-borne share of that vessel's sources, faded with its distance from
    * the vessel. `null` for a free or ground-fixed camera, for an interior listener (`insideVesselId` says
-   * which hull it is coupled to) and for the map. Producers derive it from `CameraState.focusVesselId` of an
+   * which hull it is coupled to) and for the map over a vessel in view. Producers derive it from `CameraState.focusVesselId` of an
    * 'external' camera (src/camera/listener.ts); the audio engine never guesses attachment from distance.
    */
   attachedVesselId: string | null;
   /**
    * Listener position in the VES frame of THE VESSEL THE VIEW FOLLOWS (`SimSnapshot.followedVesselId`: the
    * craft the viewer sits in, and equally one that is only watched - a craft that was left, a piece of debris),
-   * m (external cameras: where the chase camera is). With nothing in view (the menu's universe with nobody in
-   * it, a spectator) there is no such frame: the listener is the camera itself in ROOT axes, attached to
-   * nothing, in no air. A presentation-only vessel (`VesselSnapshot.presentation`) is never the vessel heard.
-   * For `kind: 'map'` the audio engine ignores position, orientation and `ambientPressure`: a map camera is
-   * 100 km or more away in vacuum, so the engine places a map listener where the last outside flight camera
-   * of the followed vessel was (with that camera's attachment), in that vessel's air; before any outside
-   * camera was seen it uses the stand-in position of the audio mix data. Producers need no special case.
+   * m (external cameras: where the chase camera is). A presentation-only vessel (`VesselSnapshot.presentation`)
+   * is never the vessel heard. WITH NO VESSEL IN VIEW (somebody on foot, a watcher, the menu) there is no such
+   * frame: position, forward and up are told in ROOT, and the vessel somebody is aboard is `insideVesselId` or
+   * `attachedVesselId`. While somebody on foot has the map open these are of their own head: they hear on where they stand.
+   * For `kind: 'map'` with a vessel in view the audio engine ignores position, orientation and
+   * `ambientPressure`: a map camera is 100 km or more away in vacuum, so the engine places a map listener where
+   * the last outside flight camera of the followed vessel was (with that camera's attachment), in that vessel's
+   * air; before any outside camera was seen it uses the stand-in position of the audio mix data. Producers need
+   * no special case.
    */
   positionVes: Vec3;
-  /** Listener forward and up in VES axes (for panning). */
+  /** Listener forward and up in the axes of `positionVes` (for panning). */
   forwardVes: Vec3;
   upVes: Vec3;
   /**

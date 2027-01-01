@@ -784,17 +784,19 @@ describe('without weight', () => {
   it('somebody at rest in a coasting ship is there after ten minutes', () => {
     const w = orbit();
     const p = newPerson({ frame: SHIP, mode: 'air' });
+    run(w, p, {}, DT);
+    const at = v3.clone(p.p);
     run(w, p, {}, 600);
-    expect(v3.len(p.p)).toBeLessThan(0.01);
+    expect(v3.dist(p.p, at)).toBeLessThan(0.01);
     expect(p.frame).toEqual(SHIP);
   });
   it('the floor lets go of the feet, and a wall in the way stops a drifting body', () => {
     const w = orbit();
-    const p = newPerson({ frame: SHIP, p: v3.new(0, 0, -2.9), v: v3.new(0, 0, 0.5) });
+    const p = newPerson({ frame: SHIP, p: v3.new(0, 0, -2.9), v: v3.new(0, 0, 2) });
     run(w, p, {}, 1);
-    expect(p.mode).toBe('air');
+    expect(p.mode).toBe('float');
     run(w, p, {}, 12);
-    expect(p.p.z + 1.8).toBeLessThan(2.91);
+    expect(p.p.z + RULES.size.afloat).toBeLessThan(2.91);
     expect(Math.abs(p.v.z)).toBeLessThan(0.02);
   });
 });
