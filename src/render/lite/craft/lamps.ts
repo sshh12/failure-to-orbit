@@ -7,6 +7,7 @@ import type { FrameContext } from '@/core/contracts/render';
 import { quat, v3, type Vec3 } from '@/core/math';
 import { bodyStrips } from '@/terrain/earthworks';
 import { exposureFromEv100 } from '../../shared/exposure';
+import type { Lamp } from '../../shared/lamps';
 import { LAMP_FLOATS, LAMP_RANGE_M, lampsLit, lampsOf, lampStrips, type LampRow } from '../../terrain/lampRows';
 
 /** Radius of a far lamp's glow, px, and of a near one's, m. */
@@ -78,4 +79,20 @@ export class LiteLamps {
     }
     return count;
   }
+}
+
+/** The glow by which a lamp of a thing is seen, from as far as it is bright enough: a lamp that faces one way from before it. */
+export function glowOfLamps(frame: FrameContext, { at, dir, cone, intensity, halo }: Lamp, sprite: (row: ArrayLike<number>) => void): void {
+  if (halo === 0) return;
+  const forward = quat.rotate(frame.camera.qViewToRoot, { x: 0, y: 0, z: -1 });
+  const far = Math.max(v3.len(at), 0.1);
+  if (v3.dot(at, forward) <= 0 || (dir && -v3.dot(at, dir) < far * Math.cos(cone[1]))) return;
+  const pixel = (2 * Math.tan(frame.camera.fovY / 2)) / frame.renderSize[1];
+  const radius = Math.max(halo, GLOW_PIXELS * pixel * far);
+  const colour = Math.max(...intensity);
+  const level = Math.min(frame.exposure / (PROFILE * radius * radius), BRIGHTEST / colour);
+  if (colour * level < FAINTEST) return;
+  // (A little before the glass it shines through.)
+  const near = 1 - Math.min(0.5, halo / far);
+  sprite([at.x * near, at.y * near, at.z * near, radius * near, ...intensity, level, 2, 0, 0, 0]);
 }
