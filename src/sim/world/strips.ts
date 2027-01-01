@@ -31,6 +31,8 @@ export interface PartStrip extends Strip {
 
 export interface GroundStrip extends Strip {
   site: string;
+  /** What it was made for: who drives keeps off what others land on and taxi along. */
+  way: 'runway' | 'taxiway' | 'road';
   /** false: laid on the ground as it is, whose height is to be asked; the axis is at the level of its pad or site. */
   levelled: boolean;
 }
@@ -61,12 +63,12 @@ export function stripsOfSite(body: BodyDef, site: LaunchSiteDef): GroundStrip[] 
     const plane = tangentFrame(latLonToDir(latDeg * DEG, lonDeg * DEG));
     for (const w of works ?? []) {
       const kind = w.markings?.kind;
-      const role = kind === 'runway' ? 'landing' : kind === 'taxiway' || kind === 'road' ? 'lane' : null;
-      if (role === null) continue;
+      if (kind !== 'runway' && kind !== 'taxiway' && kind !== 'road') continue;
+      const role = kind === 'runway' ? 'landing' : 'lane';
       const line = lineOf(w);
       const axis = line.map(({ x, y, h }) => v3.scale(overPlane(plane, body.radius, x, y), body.radius + (h === null || datum === null ? level + (h ?? 0) : datum + h)));
       const down = role === 'landing' ? { aim: Math.min(ON_GROUND.aim, lengthOf(axis) / 4), glide: ON_GROUND.glideDeg * DEG } : { aim: 0, glide: 0 };
-      out.push({ id: prefix + w.id, role, axis, width: w.width, ...down, site: site.id, levelled: datum !== null && line[0]!.h !== null });
+      out.push({ id: prefix + w.id, role, axis, width: w.width, ...down, site: site.id, way: kind, levelled: datum !== null && line[0]!.h !== null });
     }
   };
   const { padElevation, latDeg, lonDeg } = site.location;
@@ -152,7 +154,7 @@ export function pointAt(axis: readonly Vec3[], s: number): { p: Vec3; ahead: Vec
 }
 
 /** The part of a line between two distances along it, both ends in it. */
-function cut(axis: readonly Vec3[], from: number, to: number): Vec3[] {
+export function cut(axis: readonly Vec3[], from: number, to: number): Vec3[] {
   const out = [pointAt(axis, from).p];
   let s = 0;
   for (let i = 1; i + 1 < axis.length; i++) {
@@ -173,14 +175,18 @@ function apart(p: Vec3, q: Vec3, up: Vec3): number | null {
   return Math.abs(v3.dot(d, up)) < HEADROOM ? v3.len(v3.reject(d, up)) : null;
 }
 
-/** The place of a line nearest to a point, seen from above, and metres along the line to it. */
-function nearestOn(axis: readonly Vec3[], p: Vec3, up: Upward): { distance: number; at: number } | null {
+/** The place of a line nearest to a point, seen from above, and metres along the line to it. What is further off than `most` may be left out. */
+function nearestOn(axis: readonly Vec3[], p: Vec3, up: Upward, most = Infinity): { distance: number; at: number } | null {
   let best: { distance: number; at: number } | null = null;
   const n = up(p);
   let s = 0;
   for (let i = 0; i + 1 < axis.length; i++) {
     const leg = v3.sub(axis[i + 1]!, axis[i]!);
     const l = v3.len(leg);
+    if (v3.dist(p, axis[i]!) - l > most + HEADROOM) {
+      s += l;
+      continue;
+    }
     const flat = v3.reject(leg, n);
     const t = Math.min(1, Math.max(0, v3.dot(v3.sub(p, axis[i]!), flat) / v3.lenSq(flat)));
     const distance = apart(p, v3.addScaled(axis[i]!, leg, t), n);
@@ -190,16 +196,40 @@ function nearestOn(axis: readonly Vec3[], p: Vec3, up: Upward): { distance: numb
   return best;
 }
 
+/** A ball that holds a line. */
+function ballOf(axis: readonly Vec3[]): { middle: Vec3; radius: number } {
+  const middle = v3.scale(axis.reduce(v3.add), 1 / axis.length);
+  return { middle, radius: Math.max(...axis.map((p) => v3.dist(p, middle))) };
+}
+
+/** The pieces of a line that come near a ball, by number and metres along: of a road along a whole coast only a few come near a yard. */
+function piecesNear(axis: readonly Vec3[], { middle, radius }: { middle: Vec3; radius: number }): { k: number; s: number }[] {
+  const out: { k: number; s: number }[] = [];
+  let s = 0;
+  for (let k = 0; k + 1 < axis.length; k++) {
+    const l = v3.dist(axis[k]!, axis[k + 1]!);
+    if (v3.dist(axis[k]!, middle) <= l + radius + HEADROOM) out.push({ k, s });
+    s += l;
+  }
+  return out;
+}
+
 /** Where two lines cross, seen from above: metres along each. */
 function crossings(a: readonly Vec3[], b: readonly Vec3[], up: Upward): [number, number][] {
   const out: [number, number][] = [];
+  const pieces = piecesNear(b, ballOf(a));
+  if (pieces.length === 0) return out;
+  const ball = ballOf(b);
   let sa = 0;
   for (let i = 0; i + 1 < a.length; i++) {
     const u = v3.sub(a[i + 1]!, a[i]!);
     const lu = v3.len(u);
+    if (v3.dist(a[i]!, ball.middle) > lu + ball.radius + HEADROOM) {
+      sa += lu;
+      continue;
+    }
     const n = up(a[i]!);
-    let sb = 0;
-    for (let k = 0; k + 1 < b.length; k++) {
+    for (const { k, s: sb } of pieces) {
       const v = v3.sub(b[k + 1]!, b[k]!);
       const lv = v3.len(v);
       const w = v3.sub(b[k]!, a[i]!);
@@ -209,7 +239,6 @@ function crossings(a: readonly Vec3[], b: readonly Vec3[], up: Upward): [number,
         const t = v3.dot(v3.cross(w, u), n) / turn;
         if (Math.abs(turn) > 1e-6 * lu * lv && s >= 0 && s <= 1 && t >= 0 && t <= 1 && apart(v3.addScaled(a[i]!, u, s), v3.addScaled(b[k]!, v, t), n) !== null) out.push([sa + s * lu, sb + t * lv]);
       }
-      sb += lv;
     }
     sa += lu;
   }
@@ -238,6 +267,7 @@ export interface LaneNet {
 export function joinLanes(strips: readonly Strip[], up: Upward): LaneNet {
   const lanes = strips.filter((s) => s.role === 'lane');
   const lengths = lanes.map((l) => lengthOf(l.axis));
+  const balls = lanes.map((l) => ballOf(l.axis));
   /** Of every lane: metres along it where something meets it. */
   const stops = lengths.map((l) => [0, l]);
   const links: { a: number; sa: number; b: number; sb: number }[] = [];
@@ -255,10 +285,13 @@ export function joinLanes(strips: readonly Strip[], up: Upward): LaneNet {
     for (let b = 0; b < lanes.length; b++) {
       if (a === b) continue;
       const lb = lanes[b]!;
+      const [ba, bb] = [balls[a]!, balls[b]!];
+      if (v3.dist(ba.middle, bb.middle) > ba.radius + bb.radius + lb.width / 2 + HEADROOM) continue;
       if (b > a) for (const [sa, sb] of crossings(la.axis, lb.axis, up)) link(a, sa, b, sb);
       for (const s of [0, lengths[a]!]) {
-        const on = nearestOn(lb.axis, s === 0 ? la.axis[0]! : la.axis[la.axis.length - 1]!, up);
-        if (on && on.distance <= Math.max(SAME, lb.width / 2)) link(a, s, b, on.at);
+        const paving = Math.max(SAME, lb.width / 2);
+        const on = nearestOn(lb.axis, s === 0 ? la.axis[0]! : la.axis[la.axis.length - 1]!, up, paving);
+        if (on && on.distance <= paving) link(a, s, b, on.at);
       }
     }
   }

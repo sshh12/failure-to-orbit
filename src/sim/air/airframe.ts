@@ -65,6 +65,14 @@ const GROUND_LEAST = 0.03;
 const FLAP_HOLDS = 0.17;
 /** Share of a slender body's volume that is turned with the flow. */
 const TURNED = 0.85;
+/**
+ * A plate tumbles about its own span as long as its edges are slower than this share of the wind: its wake turns with it. What it turns
+ * faster is braked by the drag of its two halves, over density, area, chord^2, rate and half its drag coefficient: in a wind across it
+ * (times that wind), and in still air (times chord and rate).
+ */
+const TUMBLES_AT = 0.7;
+const TURNING_IN_WIND = 1 / 6;
+const TURNING_STILL = 1 / 32;
 
 const smooth = (a: number, b: number, x: number): number => {
   if (x <= a) return 0;
@@ -101,7 +109,7 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
   let dy = 0;
   let dz = 0;
 
-  const wings = frame.wings;
+  const { wings, loose } = frame;
   if (circulation.length < wings.length) circulation = new Float64Array(wings.length);
   for (let g = 0; g < wings.length; g++) {
     const wing = wings[g]!;
@@ -190,6 +198,35 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
         const along = ax * ccx + ay * ccy + az * ccz;
         const normal = ax * nx + ay * ny + az * nz;
         const v2 = along * along + normal * normal;
+        if (loose) {
+          // A wing that flies along its span throws the air aside where it grows wider, and so is turned across the wind. (Where the
+          // wind crosses the chord the lift slope holds the share of the tips.)
+          const beside = ax * p.sx + ay * p.sy + az * p.sz;
+          const wider = p.wider[beside > 0 ? 0 : 1];
+          const b2 = beside * beside;
+          if (wider > 0 && b2 > 0) {
+            const over = ax * wing.fx + ay * wing.fy + az * wing.fz;
+            const thrown = (0.25 * Math.PI * rho * wider * Math.abs(beside) * b2) / (b2 + over * over);
+            // At mid chord, by the speed there.
+            const middle = 0.25 * p.chord;
+            const x = lx - middle * ccx;
+            const y = ly - middle * ccy;
+            const z = lz - middle * ccz;
+            const rx = y * nz - z * ny;
+            const ry = z * nx - x * nz;
+            const rz = x * ny - y * nx;
+            const f = -thrown * (normal - middle * (wx * (ccy * nz - ccz * ny) + wy * (ccz * nx - ccx * nz) + wz * (ccx * ny - ccy * nx)));
+            fx += f * nx;
+            fy += f * ny;
+            fz += f * nz;
+            tx += f * rx;
+            ty += f * ry;
+            tz += f * rz;
+            dx += 0.5 * thrown * rx * rx;
+            dy += 0.5 * thrown * ry * ry;
+            dz += 0.5 * thrown * rz * rz;
+          }
+        }
         if (v2 < 1e-6) continue;
         const v = Math.sqrt(v2);
         const al = Math.atan2(-normal, along) + turned;
@@ -246,6 +283,21 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
         dx += brake * rx * rx;
         dy += brake * ry * ry;
         dz += brake * rz * rz;
+        const sx = ccy * nz - ccz * ny;
+        const sy = ccz * nx - ccx * nz;
+        const sz = ccx * ny - ccy * nx;
+        const turning = wx * sx + wy * sy + wz * sz;
+        const excess = Math.abs(turning) - (2 * TUMBLES_AT * v) / p.chord;
+        if (excess > 0) {
+          const held = half * flat * p.area * p.chord * p.chord * (TURNING_IN_WIND * apart * Math.abs(normal) + TURNING_STILL * p.chord * Math.abs(turning));
+          const slows = turning > 0 ? -held * excess : held * excess;
+          tx += slows * sx;
+          ty += slows * sy;
+          tz += slows * sz;
+          dx += 0.5 * held * sx * sx;
+          dy += 0.5 * held * sy * sy;
+          dz += 0.5 * held * sz * sz;
+        }
         circ += sense * v * cl * p.area;
       }
     }
@@ -282,6 +334,22 @@ export function airframeForces(frame: Airframe, air: AirMotion, controls: Float6
     tx += ly * pz - lz * py + turn * (sy * p.az - sz * p.ay);
     ty += lz * px - lx * pz + turn * (sz * p.ax - sx * p.az);
     tz += lx * py - ly * px + turn * (sx * p.ay - sy * p.ax);
+  }
+
+  if (loose && frame.discs.every((_, i) => slip[i] === 0)) {
+    // Still air gives nothing its speed: what the formulas put in, a wing that flies by itself is braked by. (A propeller's wind does.)
+    const given = fx * vx + fy * vy + fz * vz + tx * wx + ty * wy + tz * wz;
+    if (given > 0) {
+      const brake = given / (wx * wx + wy * wy + wz * wz);
+      if (Number.isFinite(brake)) {
+        tx -= brake * wx;
+        ty -= brake * wy;
+        tz -= brake * wz;
+        dx += 0.5 * brake;
+        dy += 0.5 * brake;
+        dz += 0.5 * brake;
+      }
+    }
   }
 
   out[0] = fx;

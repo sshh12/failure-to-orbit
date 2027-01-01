@@ -215,26 +215,33 @@ export function surfaceAltitudeEntryTime(system: BodySystem, o: Orbit, altitude:
   const a = range.max;
   const c = range.min;
   const L = periapsisSpeed(o.mu, o.conic.p, o.conic.e) * (1 + (a * (a * a - c * c)) / (2 * c * c * c));
-  // The search runs while the vessel is inside the outer shell: from now (if it is) or from its next way in,
-  // to its way out; a closed orbit that never leaves the shell is searched for one revolution.
-  let t = radialState(o, tFrom).r < outer ? tFrom : nextRadiusCrossing(o, outer, -1, tFrom);
-  if (t === null) return null;
-  const tOut = nextRadiusCrossing(o, outer, 1, t);
-  const tEnd = o.period !== null ? Math.min(tOut ?? Infinity, t + o.period) : tOut;
-  if (tEnd === null) return null;
-  let gt = g(t);
-  // below already: followed until it is above (its way down is behind it), then searched on
-  let above = gt > 0;
-  while (t < tEnd) {
-    const tn = Math.min(t + Math.max(Math.abs(gt) / L, SURFACE_SHELL_MIN_STEP), tEnd);
-    const gn = g(tn);
-    if (above && gn <= 0) return brentRoot(g, t, tn, EVENT_TIME_TOLERANCE, gt, gn);
-    if (gn > 0) above = true;
-    t = tn;
-    gt = gn;
-  }
-  // a closed orbit that left the shell comes back the same way one revolution later: the entry, if any, was found
-  return null;
+  // One passage inside the outer shell: from `from` to the way out, or one revolution of a closed orbit that never leaves it.
+  const passage = (from: number, entering: boolean): number | null => {
+    const tOut = nextRadiusCrossing(o, outer, 1, from);
+    const tEnd = o.period !== null ? Math.min(tOut ?? Infinity, from + o.period) : tOut;
+    if (tEnd === null) return null;
+    let t = from;
+    let gt = g(t);
+    // Over the equator the shell and the altitude touch: there the way into the one is the way below the other.
+    if (entering && gt <= 0) return t;
+    // below already: followed until it is above (its way down is behind it), then searched on
+    let above = gt > 0;
+    while (t < tEnd) {
+      const tn = Math.min(t + Math.max(Math.abs(gt) / L, SURFACE_SHELL_MIN_STEP), tEnd);
+      const gn = g(tn);
+      if (above && gn <= 0) return brentRoot(g, t, tn, EVENT_TIME_TOLERANCE, gt, gn);
+      if (gn > 0) above = true;
+      t = tn;
+      gt = gn;
+    }
+    return null;
+  };
+  // Inside the shell now, on the way out of it perhaps: then a closed orbit has its entry on its next way in. That one repeats
+  // from revolution to revolution, so what it does not have it never has.
+  const now = radialState(o, tFrom).r < outer ? passage(tFrom, false) : null;
+  if (now !== null) return now;
+  const tIn = nextRadiusCrossing(o, outer, -1, tFrom);
+  return tIn === null ? null : passage(tIn, true);
 }
 
 /**

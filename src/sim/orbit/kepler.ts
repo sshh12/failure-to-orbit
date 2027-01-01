@@ -308,31 +308,27 @@ function initialChi(o: Orbit, dt: number): number {
   return (sm * dt) / r0;
 }
 
-/** Bisection on the monotonic Kepler function (fallback when Laguerre-Conway does not converge). */
-function bisectChi(o: Orbit, dt: number, guess: number): number {
-  let lo = guess;
-  let hi = guess;
-  let step = Math.max(Math.abs(guess), Math.sqrt(o.r0m) * 1e-3, 1e-12);
-  if (keplerF(o, dt, guess) > 0) {
-    lo = guess - step;
-    while (keplerF(o, dt, lo) > 0) {
-      step *= 2;
-      lo = guess - step;
-    }
-  } else {
-    hi = guess + step;
-    while (keplerF(o, dt, hi) < 0) {
-      step *= 2;
-      hi = guess + step;
-    }
+/**
+ * Bisection on the monotonic Kepler function, for the instants at which Laguerre-Conway does not converge. From nothing
+ * but the epoch, where the function is on the near side of its root: on a fast fall aimed near the middle of a body an
+ * iteration can leave the numbers altogether. What overflows here lies beyond the root.
+ */
+function bisectChi(o: Orbit, dt: number): number {
+  const side = dt > 0 ? 1 : -1;
+  const before = (x: number): boolean => side * keplerF(o, dt, side * x) < 0;
+  let lo = 0;
+  let hi = Math.sqrt(o.r0m) * 1e-3;
+  while (before(hi)) {
+    lo = hi;
+    hi *= 2;
   }
   for (let i = 0; i < 400; i++) {
     const mid = 0.5 * (lo + hi);
     if (mid <= lo || mid >= hi) break;
-    if (keplerF(o, dt, mid) > 0) hi = mid;
-    else lo = mid;
+    if (before(mid)) lo = mid;
+    else hi = mid;
   }
-  return 0.5 * (lo + hi);
+  return side * 0.5 * (lo + hi);
 }
 
 /**
@@ -366,7 +362,7 @@ export function solveUniversalAnomaly(o: Orbit, dt: number, maxIterations = 50):
     if (ad <= 1e-10 * scale && ad >= prev) return chi; // stagnated at rounding level
     prev = ad;
   }
-  return bisectChi(o, dt, Number.isFinite(chi) ? chi : initialChi(o, dt));
+  return bisectChi(o, dt);
 }
 
 /** Lagrange coefficients f, g, fdot, gdot at time t (for diagnostics and tests). */

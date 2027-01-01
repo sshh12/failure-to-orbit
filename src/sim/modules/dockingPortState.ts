@@ -8,7 +8,7 @@
  *               or a hard dock later); `peer` names the port part at the other end;
  *   'occupied'  a part of the vessel stands on the port's mating face (the escape tower on the crew ferry's
  *               port, a cover): nothing can dock to it until that part is gone;
- *   'disabled'  not armed by its owner, or shielded by a closed fairing;
+ *   'disabled'  not armed by its owner, shielded by a closed fairing, or of a load in a latch;
  *   'ready'     armed, free and exposed: a capture is possible;
  *   'soft', 'cooldown'  set by the capture and undock logic (contact-docking, next wave) and kept here.
  *
@@ -17,11 +17,13 @@
  * back into agreement after any structural change: at assembly, after a stage fires, after a split or a
  * merge. Arming is the owner's command (`armPort`) and persists. Pure functions of the vessel.
  */
+import type { AssemblyLink } from '@/core/contracts/assembly';
 import type { DockingPortModuleDef } from '@/core/contracts/defs';
 import type { DockingPortState } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { DockLink, PartRuntime, Vessel } from '../vessel/types';
+import { stowedCrafts } from '../vessel/stowed';
+import type { PartRuntime, Vessel } from '../vessel/types';
 
 /** Two faces closer than this (m) are one joint: nodes the assembler mated coincide to rounding. */
 const SAME_POINT = 1e-3;
@@ -64,22 +66,26 @@ function nodeAt(other: PartRuntime, point: Vec3): boolean {
 export interface PortConditions {
   armed: boolean;
   shielded: boolean;
+  /** It is a port of a load. */
+  stowed: boolean;
   /** Instance id of the part of the same tree that stands on the mating face (a stacked part), else null. */
   occupiedBy: string | null;
   /** The dock link made on this face, else null. */
-  link: DockLink | null;
+  link: AssemblyLink | null;
 }
 
-export function portConditions(vessel: Vessel, partIndex: number, index: number): PortConditions {
+export function portConditions(vessel: Vessel, partIndex: number, index: number, stowed = stowedCrafts(vessel)): PortConditions {
   const part = vessel.parts[partIndex]!;
   const module = part.def.modules[index];
   if (module?.type !== 'dockingPort') throw new Error(`part "${part.instanceId}": module ${index} is not a docking port`);
   const state = portStateAt(part, index);
   const face = facePoint(part, module);
-  let link: DockLink | null = null;
+  let link: AssemblyLink | null = null;
   for (const l of vessel.links) {
     if (l.a !== partIndex && l.b !== partIndex) continue;
-    if (nodeAt(vessel.parts[l.a === partIndex ? l.b : l.a]!, face)) link = l;
+    // (A latch is no port's joint; the faces of a tunnel's two ports stand apart.)
+    if (l.join === 'latch') continue;
+    if (l.join === 'flex' || nodeAt(vessel.parts[l.a === partIndex ? l.b : l.a]!, face)) link = l;
   }
   let occupiedBy: string | null = null;
   if (link === null) {
@@ -89,17 +95,16 @@ export function portConditions(vessel: Vessel, partIndex: number, index: number)
       if ((p.parent === partIndex || part.parent === i) && nodeAt(p, face)) occupiedBy = p.instanceId;
     }
   }
-  return { armed: state.armed, shielded: part.shielded, occupiedBy, link };
+  return { armed: state.armed, shielded: part.shielded, stowed: stowed.has(part.craft), occupiedBy, link };
 }
 
 /** The state the vessel's structure gives a port, keeping a capture's 'soft' and an undock's 'cooldown'. */
-export function derivedPortState(vessel: Vessel, partIndex: number, index: number): DockingPortState['state'] {
-  const c = portConditions(vessel, partIndex, index);
+export function derivedPortState(vessel: Vessel, partIndex: number, index: number, c = portConditions(vessel, partIndex, index)): DockingPortState['state'] {
   const stored = portStateAt(vessel.parts[partIndex]!, index).state;
   if (c.link) return 'hard';
   if (stored === 'soft' || stored === 'cooldown') return stored;
   if (c.occupiedBy !== null) return 'occupied';
-  if (!c.armed || c.shielded) return 'disabled';
+  if (!c.armed || c.shielded || c.stowed) return 'disabled';
   return 'ready';
 }
 
@@ -108,12 +113,13 @@ export function derivedPortState(vessel: Vessel, partIndex: number, index: numbe
  * peer of a docked joint (vessel id and part key of the port at the other end; both ends are in this vessel).
  */
 export function refreshPortStates(vessel: Vessel): void {
+  const stowed = stowedCrafts(vessel);
   for (let i = 0; i < vessel.parts.length; i++) {
     const part = vessel.parts[i]!;
     for (const { index } of portModulesOf(part)) {
       const state = portStateAt(part, index);
-      const c = portConditions(vessel, i, index);
-      state.state = derivedPortState(vessel, i, index);
+      const c = portConditions(vessel, i, index, stowed);
+      state.state = derivedPortState(vessel, i, index, c);
       if (c.link) {
         const other = vessel.parts[c.link.a === i ? c.link.b : c.link.a]!;
         state.peer = { vesselId: vessel.id, partKey: `${vessel.crafts[other.craft]!.craftId}/${other.instanceId}` };

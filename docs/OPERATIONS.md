@@ -39,8 +39,8 @@ npx tsx bots/observe.ts <page> [--names] [--bodies=all] [--json]  # what is wher
   broken off in the middle of that, leaves the rest for its next start.
 - What they shed on the way up is debris: it goes after 2 hours, on a stack with the local rules never.
 - Definitions and ground come from the server; the program is this checkout's. Against a hosted server run them from the
-  commit it was deployed from. One address may hold 8 sessions there (`SESSIONS_PER_ADDRESS`) and make 30 accounts an hour, 20 of
-  them at once: `launch` takes `--players=8` there. A run that is not let in whole says why, deletes what it made and stops.
+  commit it was deployed from. One address may hold 12 sessions there (`SESSIONS_PER_ADDRESS`; more of them for an hour: section 5)
+  and make 30 accounts an hour, 20 of them at once. A run that is not let in whole says why, deletes what it made and stops.
 
 ## 2. What is hosted
 
@@ -49,7 +49,7 @@ One image (`deploy/Dockerfile`), its role chosen by `ROLES`. Railway, Hobby plan
 | Service | Does | Health check |
 |---|---|---|
 | `game` | Gateway, simulation, API, public documents, pack list | `/healthz` |
-| `shell` | The page, `/endpoints.json`, boot pack, mirror of the packs | `/healthz` (200 once the boot pack is loaded) |
+| `shell` | The page, `/endpoints.json`, the packs of the start and of places (`/pack/<hash>.pack`), mirror of the tiles' packs | `/healthz` (200 once the boot pack is loaded) |
 | `postgres` | Accounts, ships, checkpoints; a 5 GB volume | |
 | `dump` | Every hour at :07, `pg_dump` into the bucket `dumps` | |
 
@@ -97,7 +97,8 @@ npx tsx tools/dev/smoke.ts https://failure-to-orbit.up.railway.app --wait=300
 ```
 
 `services` may be run at any time. It sets what follows from the deployment (addresses, ports, roles) and keeps what an operator
-tunes: limits, `ADMISSION_CAP`, `LOBBY_NAME`, `LOBBY_REGION`, `OPS_TOKEN`, credentials. The operator's token is made on the first
+tunes: limits, `ADMISSION_CAP`, `LOBBY_NAME`, `LOBBY_REGION`, `OPS_TOKEN`, credentials. `services --retune` puts the game's limits
+(8 vCPU, 8 GB) and its `ADMISSION_CAP` back to what the script says. The operator's token is made on the first
 run and never printed: read it in Railway's dashboard. After adding a custom domain to `shell`, run `services` again: it is
 preferred for the mirror's address, and bucket CORS follows (`provision.mjs cors` does that alone).
 
@@ -119,13 +120,41 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 | Task | How |
 |---|---|
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
-| Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of the tables or of a document, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit` (when the universe's thread was silent, `at` and `stack` in the line say what held it), `pass-slow` (it was held for a second or more and came back), `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
-| State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
+| Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of the tables or of a document, wipe too. A player has the older page at the next load, whatever the browser kept |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit` (when the universe's thread was silent, `at` and `stack` in the line say what held it), `pass-slow` (it was held for a second or more and came back), `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. `pack-not-read`: the bucket does not hold a pack of `deploy/place-packs.json`, or holds other bytes: `upload --places`. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
+| Reports of devices | `POST /api/field` keeps the newest 500 in the table `field_report`, without a name or an address |
+| State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`, below. `/ops.json` has every number of it and more, `/metrics` the same for Prometheus (`fto_*`) |
+| A test run from one machine | `curl -H "x-ops-token: <token>" -d '{"sessions":60}' https://<game>/ops/allowance`: for an hour so many pilots may be in from your address (200 at most; `"address"` names another). The cap of the lobby counts them |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
 | New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
+
+**Pages that are open during a deploy.** The image of `shell` takes the hashed files of the builds before it along for 48 hours, at
+most 80 MB, so a page opened earlier still loads what it had not asked for yet. The build fetches them from the page that is up
+(`/build.json` lists them) and says in its log `keep-previous: <n> of <m> files`. It never stops a deploy: with `no page is named` or
+`there is no page to ask` in that log nothing was kept, and an open page that misses a file has to be loaded anew. That goes
+for the files of workers too: the page's console then says `the worker's file answered HTTP 404`, and what that worker makes (a cabin, ship
+models, ground) is missing until then.
+Railway's edge may hand out the page itself for five minutes (`s-maxage`); it forgets it at a deploy.
+
+**The kept page.** A browser that has played keeps the menu of its build (a service worker, `/sw.js`), so a visit without a network
+opens the menu and says that there is no connection. A new build's page and files are kept together or not at all. If a worker ever
+does harm, set `SW_OFF=1` on `shell`: each browser then drops its worker and all it kept at its next visit. Take it away again with
+the build that is right.
+
+**What `/ops` answers.** *Why did the bill rise yesterday:* the table of days has, for each, the hours somebody was connected, the
+hours it was awake for nobody and the hours it slept, with what each cost, the means and the bytes sent. Hours awake for nobody are the
+fault to look for: the lines above the table say what holds it awake now, and the log has `awake-without-people` for then. (Hours of
+a game that did not say whom it ran for stand at the end of the line as "not told apart".) *Why did a
+goal not arrive:* `GOALS` lists the last that failed with the reason; `/ops/goal/<id>` has its record, its last fifty lines and the row of
+its ship. *Why can nobody get in:* `WHO IS IN` says so when the load keeps the door shut. Every trigger stands beside its threshold,
+`MET` where it is past it. What was done is counted from midnight UTC or the start of the process; the log keeps all of it, one line
+each: `home`, `home-refused`, `tow`, `range-warning`, `range-destroyed`, `goal`, `goal-over`, `claim`, `crew`, `roster-out`, `roster-home`,
+`allowance`, `admission-shut`, `admission-open`, `deploy-wait`, `deploy-wait-over`.
+
+**The door follows the load.** With one pass in twenty at 16 ms or more, or four fifths of the memory limit held, nobody new is let in:
+they queue and are told that the server is busy, the menu says that there is a line, and whoever is in stays in. It opens again a tenth below that.
 
 **The sleeping game.** With nobody online and nothing in flight for ten minutes the game ends the part of itself that holds the
 universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
@@ -145,9 +174,17 @@ old one still does. The page goes first: a page asks the game which version it r
 serves, so the new page has to be there when the new game answers. In between, open pages play on, and a new visitor reads
 "another version" and joins by itself within a minute of the game's change. If `game` then fails, put the page back:
 `deploy shell <older commit>`. A `game` that fails with `has tables ... wipe it` in its log needs the row *Wipe*.
+Then fly it: `tests/browser/platform/deployed.spec.ts` on a computer, and `deployedPhone.spec.ts` twice, with the server awake and as the first
+visitor after it has gone to sleep. What a page is told by a sleeping server differs, and `smoke.ts` wakes it.
 A game whose way to store a flight has changed needs no wipe: everything that rests or coasts is there, and what was in flight is
 back where it last rested, or on its last closed orbit (`row-set-aside` below, with `back`); one that never had either goes on
-from where it last was.
+from where it last was. **So the old game waits for the ships in the air.** It learns from the new one that it flies another version
+(`flight` in `lease-held`), gives nobody a pad any more, tells every pilot how long at most, and goes as soon as no ship is in the air or
+under thrust, or after ten minutes. Goals fly on what is in the air or on a coast and leave what stands to the next game; a pilot who
+sits on a pad already may still lift off, and is put back there if the flight is not over in time. `/ops` names the ships it waits for, `deploy-wait-over` those that were still under way. Meanwhile
+those who are in play on, but Railway sends every new connection to the new game, which is not ready yet: new visitors are told to wait.
+So check such a deploy with `smoke.ts <page> --wait=700`. Between games of one version nobody waits: it takes 2 to 3 s, and every flight
+goes on. A wipe need not wait either: take the game down.
 
 **The database is away or full.** The game holds every flight where it is, keeps what is not written yet and tries until it can;
 `/readyz` answers 503 and `/ops` says what the database says. Do not restart the game: that loses what it keeps. Give the volume
@@ -175,8 +212,12 @@ tell the player instead.
 | Variable | Service | Meaning |
 |---|---|---|
 | `LOBBY_EPOCH_TICK` | game | The tick a new universe starts at. A living one keeps its own |
-| `ADMISSION_CAP` | game | Players at once (20); further ones queue |
-| `SESSIONS_PER_ADDRESS` | game | Players at once from one address (8); a further one is told so and gets in when one leaves |
+| `ADMISSION_CAP` | game | Players at once (60); further ones queue |
+| `ADMISSION_PASS_MS`, `ADMISSION_MEMORY_SHARE` | game | The load at which nobody new is let in: the 95th percentile of the passes of the last ten seconds (16 ms), the share of the container's memory limit (0.8) |
+| `DRAIN_MAX_S`, `FREEZE_MAX_S` | game | The longest it waits for ships under way when a game of another version takes over (600), and the longest its last write may take (40). The platform's own time is `GAME_DRAIN_S` in `provision.mjs` (620) and has to hold both |
+| `ISOLATE_HEAP_MB` | game | The most the universe's thread may hold in objects (3072); past it the thread ends and the process starts anew |
+| `SESSIONS_PER_ADDRESS` | game | Players at once from one address (12); a further one is told so and gets in when one leaves |
+| `WATCHERS_MAX`, `WATCHERS_PER_ACCOUNT`, `WATCHERS_PER_ADDRESS` | game | Who only watches takes no player's place: 40 at once, 4 of one account, 12 from one address. The server stays awake while a page that watches is shown. How many there are: `fto_watching`, and `admission` in `/ops.json` |
 | `ACCOUNTS_PER_ADDRESS_HOUR`, `ACCOUNTS_PER_ADDRESS_BURST` | game | New accounts from one address: 30 an hour, 20 at once (two thirds of the first, if unset) |
 | `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
 | `OPS_TOKEN` | game | The operator's door, at least 16 characters |
@@ -185,10 +226,12 @@ tell the player instead.
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
 | `TILE_CACHE_MB`, `TILE_STORE_MB`, `TILE_STORE_MAX_MB` | game | Pack bytes on disk (1024), decoded tiles kept in memory (256), and how far that may grow while many land at once (768); it is given back when they are done. A landing on a moon nobody else is at takes about 27 MB |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
-| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the boot pack: 10, 4, 2 and 1 GB, then refusal (the boot pack comes from the bucket) |
+| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the packs fetched whole (boot pack, places, things): 10, 4, 2 and 1 GB, then refusal (those packs then come from the bucket) |
 | `EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…` | shell | What one address may take of them: 2, 1.5 and 0.05 GB |
+| `SW_OFF=1` | shell | Every browser forgets its service worker and what that kept (section 5) |
+| `PACK_DIR`, `PLACE_PACKS` | shell | Where it keeps the packs it has read (a temporary directory), and the list of those it may serve (`deploy/place-packs.json`) |
 | `PUB_BYTES_PER_DAY`, `API_BYTES_PER_DAY` | game | Daily limits of the public documents and the API: 2 and 0.5 GB. `PUB_SESSION_…`, `API_SESSION_…`: the same for all pilots in the game together, 1 and 0.5 GB. `…_PER_ADDRESS_BYTES_PER_DAY` and `…_PER_ACCOUNT_BYTES_PER_DAY`: one's share. Of the page, the documents and the API an address gets a fifth of its share once half of the day is spent, so it takes more than a hundred addresses to close them |
-| `SOCKET_BYTES_PER_DAY`, `SOCKET_PER_ACCOUNT_BYTES_PER_DAY`, `SOCKET_SLOW_BYTES_PER_S` | game | What all pilots together and one account are sent in flight in a day at full rate: 3 and 0.5 GB. Past either a pilot is slowed to about 8 kB/s, never turned away |
+| `SOCKET_BYTES_PER_DAY`, `SOCKET_PER_ACCOUNT_BYTES_PER_DAY`, `SOCKET_SLOW_BYTES_PER_S` | game | What all pilots together and one account are sent in flight in a day at full rate: 20 and 2 GB. Past either a pilot is slowed to about 8 kB/s, never turned away |
 
 ## 7. Capacity and cost
 
@@ -229,11 +272,12 @@ Measured on a development PC with real clients at full throttle; Railway's proce
   8 x (175 + 4 x 7.5) MB = 1.64 GB. So five addresses that download for its own sake can close the build to new visitors for the
   day; who has it in her browser plays on.
 - What $50 a month allows: five players take $18, the other $32 buy 640 GB, 21 GB a day. The daily limits add up to that:
-  `shell` 10 + 4 + 2 + 1, `game` 2 + 0.5 for visitors and 1 + 0.5 for pilots. Spent in full every day they cost $31.50. Raising
+  `shell` 10 + 4 + 2 + 1, `game` 2 + 0.5 for visitors and 1 + 0.5 for pilots, without the sockets. Spent in full every day they cost $31.50. Raising
   `EGRESS_CLIENT_BYTES_PER_DAY` by 10 GB (57 more first visits a day) can cost $15 a month more.
 - The sockets are in the $18: five players round the clock are sent 2.4 GB a day. Their limit slows and does not stop, or whoever
-  spends it would shut the game. A slowed script that provokes all it can was sent 11 kB/s: bots that hold all twenty places day
-  and night cost 3 GB + 20 x 11 kB/s = 22 GB a day, $33 a month and $29 past the $50; one address (eight places) 10 GB, $15.
+  spends it would shut the game. A slowed script that provokes all it can was sent 11 kB/s: bots that hold all sixty places day
+  and night cost 20 GB + 60 x 11 kB/s = 77 GB a day, $115 a month; one address (twelve places) 20 GB + 11 GB, $47. `/ops` shows
+  the day's bytes beside their limit.
 - The owner's ceilings: about $30 a month idle, $50 with five players. Ask before going past them or leaving Hobby.
 
 ## 8. Licences and credits

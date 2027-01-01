@@ -6,12 +6,13 @@ import type { AccountId } from '@/core/contracts/ids';
 import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
-import { ownersBehind, partyOf, spokenFor } from './access';
+import { ownersBehind, partyOf, spokenFor, staysInThePresent } from './access';
+import { islandParty } from './claims';
 import type { UniverseCore } from './core';
-import { isClaimable } from './keep';
+import { joinDistance } from './islands';
 import { craftText } from './pilotList';
 import { accountsOf } from './principal';
-import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
+import { TPS, ticksOf, type ClockRec, type Craft, type VesselRec } from './records';
 
 /** Why a solid window ends where it ends. */
 export type WindowEnd = 'horizon' | 'limit' | 'chainEnd' | 'guard' | null;
@@ -23,7 +24,7 @@ export interface SolidWindow {
   endsBy: WindowEnd;
 }
 
-/** Who looks: one account (its party is exempt from the limits), nobody, or the set of exempt accounts itself. */
+/** Who looks: one account, nobody, or everybody who is there. */
 export type Viewer = AccountId | null | ReadonlySet<AccountId>;
 
 /** Why the account may not join another pilot's clock yet (a wait after every join), or null. A link or an invitation asks nothing. */
@@ -33,14 +34,50 @@ export function joinWait(u: UniverseCore, accountId: AccountId): string | null {
 }
 
 /**
- * `advanceLimit(vessel)` of U2 in ticks: the minimum over its owned craft of each owner's policy, not
- * counting craft owned by an `exempt` account; null when no craft counts (no limit), and of what is anybody's.
+ * WHAT RESTS IS TOUCHED IN THE PRESENT. Ahead of the live clock everything that rests or coasts is an echo: a friend's things and
+ * those of one's own crew too, or a mate who comes from five days ahead would take the crew's truck out of everybody's present. As
+ * solid there as here is only what `accounts`, who are there themselves, own, and what came ahead with one of them.
  */
-export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, exempt: ReadonlySet<AccountId>): number | null {
-  if (isClaimable(u, rec)) return null;
+const goesAlong = (u: UniverseCore, rec: VesselRec, craft: Craft, accounts: ReadonlySet<AccountId>): boolean =>
+  (craft.ownerId !== null && accounts.has(craft.ownerId)) || (rec.headTick > u.liveTick() && craft.broughtBy?.some((a) => accounts.has(a)) === true);
+
+/**
+ * A vessel of `clock` comes to rest or coasts from `tick`, or `leaving` steps out of it there: ahead of the live clock it stays
+ * solid to everybody it came there with. (Who has stepped out is no member any more when a run without a pilot ends.)
+ */
+export function broughtAhead(u: UniverseCore, rec: VesselRec, clock: ClockRec | null | undefined, tick: number, leaving: AccountId | null = null): void {
+  if (tick <= u.liveTick()) return inThePresent(rec);
+  const who = new Set(clock ? accountsOf(u, [...clock.members.keys(), ...(clock.host !== null ? [clock.host] : [])]) : []);
+  if (leaving !== null) who.add(leaving);
+  if (who.size > 0) for (const c of rec.crafts) c.broughtBy = [...new Set([...(c.broughtBy ?? []), ...who])].sort();
+}
+
+/** A vessel is on the live clock again: whoever takes it ahead from here takes it there anew. */
+export function inThePresent(rec: VesselRec): void {
+  for (const c of rec.crafts) delete c.broughtBy;
+}
+
+/** The accounts whose things stand as solid on `clock` as on the live one about `rec`: `viewer`, and the owners of its craft who are beside it there. */
+function whoIsThere(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewer: Viewer, t: number): Viewer {
+  if (clock.kind === 'live') return viewer;
+  const out = new Set(typeof viewer === 'string' ? [viewer] : (viewer ?? []));
+  for (const m of clock.members.values()) {
+    if (out.has(m.accountId) || !rec.crafts.some((c) => c.ownerId === m.accountId)) continue;
+    const own = u.vessels.get(m.vesselId);
+    const sep = own && own !== rec ? u.separation(own, rec, Math.max(t, own.headTick, rec.headTick)) : null;
+    if (own === rec || (sep && sep.distance - own!.radius - rec.radius <= joinDistance(u, sep.closingSpeed))) out.add(m.accountId);
+  }
+  return out;
+}
+
+/**
+ * `advanceLimit(vessel)` of U2 in ticks: the minimum over its craft of each one's policy, not counting what goes along with
+ * `accounts` (`goesAlong`); null when no craft counts (no limit).
+ */
+export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, accounts: ReadonlySet<AccountId>): number | null {
   let least: number | null = null;
   for (const c of rec.crafts) {
-    if (spokenFor(u, c.ownerId, exempt)) continue;
+    if (goesAlong(u, rec, c, accounts)) continue;
     const t = u.advancePolicyTicks(c);
     if (least === null || t < least) least = t;
   }
@@ -52,10 +89,10 @@ export const guardTick = (u: UniverseCore): number => u.liveTick() + ticksOf(u.r
 
 /**
  * The latest tick a viewer may take a vessel to (`limit` of U2): `liveTick + advanceLimit`, anchored to the
- * live clock; null = no limit (the viewer's own vessel, a party member's, a vessel with no owned craft).
+ * live clock; null = no limit (the viewer's own vessel, and what came ahead with them).
  */
 export function limitTickFor(u: UniverseCore, rec: VesselRec, viewer: Viewer): number | null {
-  const lim = advanceLimitTicks(u, rec, typeof viewer === 'string' || viewer === null ? partyOf(u, viewer) : viewer);
+  const lim = advanceLimitTicks(u, rec, typeof viewer === 'string' || viewer === null ? new Set(viewer === null ? [] : [viewer]) : viewer);
   if (lim === null) return null;
   const anchored = u.liveTick() + lim;
   return Math.min(anchored, guardTick(u));
@@ -100,7 +137,7 @@ export function isSolidFor(u: UniverseCore, rec: VesselRec, clock: ClockRec, vie
   if (rec.status !== 'passive') return rec.clockId === clock.id;
   if (rec.reservation !== null && rec.reservation.clockId !== clock.id) return false;
   if (t < rec.headTick) return false;
-  return t <= solidWindow(u, rec, viewer, t).toTick;
+  return t <= solidWindow(u, rec, whoIsThere(u, rec, clock, viewer, t), t).toTick;
 }
 
 /**
@@ -119,7 +156,7 @@ export function mayInteract(u: UniverseCore, a: VesselRec, b: VesselRec): boolea
   const island = u.islands.get(res.islandId);
   if (!clock || !island) return false;
   if (island.tick < parked.headTick) return false;
-  return res.committed || island.tick <= solidWindow(u, parked, null, island.tick).toTick;
+  return res.committed || island.tick <= solidWindow(u, parked, islandParty(u, island), island.tick).toTick;
 }
 
 /**
@@ -186,6 +223,8 @@ const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: reado
  */
 export function carryText(u: UniverseCore, limit: { vesselIds: readonly string[]; accountIds: readonly string[] }): string {
   const recs = limit.vesselIds.map((id) => u.vessels.get(id));
+  const thing = limit.accountIds.length === 0 ? recs.find((rec) => rec !== undefined && staysInThePresent(rec) !== null) : undefined;
+  if (thing) return staysInThePresent(thing)!;
   const names = recs.flatMap((rec) => craftsOf(u, rec, limit.accountIds));
   const docked = recs.some((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
   const what = names.length > 0 ? names.join(' and ') : 'Another ship';
@@ -233,7 +272,7 @@ export function viewOf(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewerA
   if (t < rec.headTick) {
     return { presence: 'recordedEcho', timeOffset: offset, label: 'ahead', offers: [{ kind: 'jump', toTick: rec.headTick, toClockId: null, vesselId: rec.id, inPhase: false, label: `JUMP +${days(offset)}` }] };
   }
-  const w = solidWindow(u, rec, viewerAccountId, t);
+  const w = solidWindow(u, rec, whoIsThere(u, rec, clock, viewerAccountId, t), t);
   if (t <= w.toTick) return { presence: 'solid', timeOffset: 0, label: 'solid', offers: [] };
   const label = w.endsBy === 'horizon' ? 'fatePending' : w.endsBy === 'chainEnd' ? 'notComputed' : 'notAvailable';
   return { presence: 'projectedEcho', timeOffset: offset, label, offers: [] };

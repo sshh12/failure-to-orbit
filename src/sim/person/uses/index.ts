@@ -26,4 +26,4 @@ const byVerb: ReadonlyMap<string, UseKind> = new Map(USES.map((u) => [u.verb, u]
 export function useOf(verb: string): UseKind | null {
   return byVerb.get(verb) ?? null;
 }
-export type { NearForm, OfferSink, UseContext, UseKind } from './registry';
+export type { Driven, NearForm, OfferSink, UseContext, UseKind } from './registry';

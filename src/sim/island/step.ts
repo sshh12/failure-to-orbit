@@ -13,14 +13,14 @@ import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
-import { blast, queueBlast } from './breakage';
+import { afterCollisions, blast, queueBlast } from './breakage';
 import { carriersFirst, handLoads, layTracks } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
 import { IslandEnv } from './environment';
-import { fixturesNear, meetFixtures } from './fixtures';
+import { alone, blows, fixturesNear, meet } from './fixtures';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued } from './inputs';
 import { memberMustIntegrate } from './integration';
@@ -29,7 +29,8 @@ import { adopt, depart, type Rec } from './members';
 import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
 import { clearNascent, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
-import { stepPersons } from './persons';
+import { seePersons, stepPersons } from './persons';
+import { settleAllPumps } from './pumps';
 import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
 import { wakeUnsupported } from './rest';
@@ -59,6 +60,7 @@ export function step(island: IslandImpl): AdvanceReport {
   island.policy.throwIfBroken();
   const report = begin(island);
   frameUp(island);
+  settleAllPumps(island);
   applyQueued(island);
   // The island does not move without the ground it needs (`groundReady`): the step is not made, and says so.
   if (!groundReady(island)) {
@@ -141,9 +143,7 @@ export function step(island: IslandImpl): AdvanceReport {
   // Docking, on the states of the new tick: the items' timers, the hard dock, the strength of docked links (./docking.ts).
   if (island.captures.length > 0) dockingTail(island, (a, b) => island.hook === island.pass && island.pass.softClamped(a, b));
   for (const rec of island.active.slice()) if (!rec.removed && rec.vessel.links.length > 0) strainOf(island, rec);
-  // People go by what every vessel has done since the last control tick.
   if (island.tick % CONTROL_TICKS === 0) {
-    stepPersons(island);
     upkeep(island);
     keepForRewind(island);
   }
@@ -186,12 +186,7 @@ export function step(island: IslandImpl): AdvanceReport {
     // replica has at that tick), AND SO IS THE FAMILY (`TOLD_AT_TICK`: a splashdown confirmed, a crew lost, a canopy failed, a leg collapsed): a member whose step decided
     // one is written now, whole, with every kind it had since the last control tick - not at the next control tick, where a
     // replica would step for up to three ticks a member the server had changed.
-    for (const rec of island.recs) {
-      const outcomes = island.toldAtTick.has(rec) ? island.outcomes.get(rec) : undefined;
-      if (!outcomes) continue;
-      writeOutcome(island, rec, outcomes, touched, follow);
-      island.outcomes.delete(rec);
-    }
+    tellAtTick(island, touched, follow);
   }
   island.toldAtTick.clear();
   // UNDER THE THRESHOLD WATCH a member is followed before anything breaks (`following`): what a replica holds of it
@@ -204,6 +199,16 @@ export function step(island: IslandImpl): AdvanceReport {
   }
   countWork(island);
   return end(island);
+}
+
+/** The outcomes that are told at their own tick (`TOLD_AT_TICK`), written where the island stands. */
+export function tellAtTick(island: IslandImpl, touched: Set<Rec> | null, follow: boolean): void {
+  for (const rec of island.recs) {
+    const outcomes = island.toldAtTick.has(rec) ? island.outcomes.get(rec) : undefined;
+    if (!outcomes) continue;
+    writeOutcome(island, rec, outcomes, touched, follow);
+    island.outcomes.delete(rec);
+  }
 }
 
 export function markWork(island: IslandImpl): void {
@@ -276,8 +281,12 @@ export function withChannels(island: IslandImpl, rec: Rec, extra?: Partial<StepO
 /** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
 function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   const pre = preStep(island, rec, ut0);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, meetFixtures(island, rec, pre.env))));
-  return postStep(island, rec, pre, res, ut0, utNew, dt, born);
+  const near = rec.mode === 'rails' ? null : meet(island, rec, pre.env);
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, alone(island, rec, near))));
+  const struck = blows(island, rec, near, res, utNew);
+  const incomplete = postStep(island, rec, pre, res, ut0, utNew, dt, born);
+  if (struck !== null) afterCollisions(island, struck);
+  return incomplete;
 }
 
 /** What follows a member's step: events, new vessels, a destroyed vessel, the state machine, the terrain accounting. */
@@ -368,8 +377,9 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   return false;
 }
 
-/** Control-tick cadence, after the step: the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
+/** Control-tick cadence, after the step: people, who go by what every vessel has done since; the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
 export function upkeep(island: IslandImpl): void {
+  stepPersons(island);
   checkFloor(island);
   fixturesNear(island);
   checkSoiIntegrated(island);
@@ -386,6 +396,7 @@ export function upkeep(island: IslandImpl): void {
   island.nascentBefore = island.mode === 'predict' ? { tick: island.tick, pairs: island.nascentPairs.slice(), born: [] } : null;
   clearNascent(island);
   watchThresholds(island);
+  seePersons(island);
 }
 
 /**

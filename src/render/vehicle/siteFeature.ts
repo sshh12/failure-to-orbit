@@ -22,9 +22,11 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { DEG, quat, v3, type Quat, type Vec3, type Vec3Tuple } from '@/core/math';
-import type { MeshBatch, MeshInstance, ModelHandle } from '@/render/core';
+import type { InstanceLook, MeshBatch, ModelHandle } from '@/render/core';
 import { coreOf, type TemporalFeature } from '@/render/core/coreApi';
-import { DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
+import { instanceRows } from '@/render/core/mesh/instanceRows';
+import { newItemState, rowsMul, stoodBefore, type ItemState } from './instancePose';
+import { DEFAULT_LOD_PIXELS, LodSelector } from './lod';
 import { registerCoarseTextures } from './materials';
 import { hollowStructure, type BuiltModels, type ModelRequest } from './modelBuild';
 import { sharedModelSource, type ModelSource } from './modelSource';
@@ -148,8 +150,8 @@ const meshBytes = (mesh: object): number => {
 interface Placed {
   visual: SiteVisual;
   models: StructureModels;
-  /** LOD state of each item the pose emits, in emit order. */
-  lodStates: LodState[];
+  /** What is kept of each item the pose emits, in emit order. */
+  lodStates: ItemState[];
   /** Origin and orientation in the body-fixed frame. */
   origin: Vec3;
   q: Quat;
@@ -290,11 +292,12 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
   /** The kept objects of `prepare`'s every item (a frame's hundreds of items made a dozen objects each). */
   const itemAt: Vec3 = { x: 0, y: 0, z: 0 };
   const itemQ: Quat = { x: 0, y: 0, z: 0, w: 1 };
-  const item0: MeshInstance & { prevOriginRelCam: Vec3; prevQ: Quat } = {
-    originRelCam: { x: 0, y: 0, z: 0 },
-    q: { x: 0, y: 0, z: 0, w: 1 },
-    prevOriginRelCam: { x: 0, y: 0, z: 0 },
-    prevQ: { x: 0, y: 0, z: 0, w: 1 },
+  const own = new Float64Array(12);
+  const rows = new Float64Array(12);
+  const prevRows = new Float64Array(12);
+  const bodyRows = new Float64Array(12);
+  const prevBodyRows = new Float64Array(12);
+  const item0: InstanceLook & { fade: number } = {
     // A moving arm too: a cascade captured in turn shows its shadow a few frames late, and as a moving caster not at all.
     bodyFixed: true,
     castShadow: true,
@@ -702,7 +705,9 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
         const night = rt.override?.night ?? Math.max(0, Math.min(1, (3 - sunEl) / 4));
         const reach = Math.max(rt.radius + FOREIGN_SPOT_REACH, night > 0.05 ? rt.lampRadius : 0);
         const centreRel = v3.add(pose.centerRelCam, quat.rotate(pose.qFixedToRoot, rt.centre));
-        if (!viewCull.visible(centreRel, reach, v3.neg(pose.sunDir), sinEl > LOW_SUN_SIN ? (reach + SHADOW_DROP) / sinEl : Infinity)) {
+        const light = frame.shadowDirRoot ?? pose.sunDir;
+        const sinLight = v3.dot(quat.rotate(pose.qFixedToRoot, rt.up), light);
+        if (!viewCull.visible(centreRel, reach, v3.neg(light), sinLight > LOW_SUN_SIN ? (reach + SHADOW_DROP) / sinLight : Infinity)) {
           stats.culled++;
           if (!rt.culled) {
             // Seen again, it stands as a pad seen for the first time: its arms at their targets, every LOD
@@ -735,7 +740,9 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
         if (rt.override) Object.assign(st, rt.override);
         const moving = { arms: rt.override?.arms === undefined && st.arms !== rt.target.arms, crewArm: rt.override?.crewArm === undefined && st.crewArm !== rt.target.crewArm };
         // ---- instances
-        const parent = { originRelCam: pose.centerRelCam, q: pose.qFixedToRoot, prevOriginRelCam: pose.prevCenterRelCam, prevQ: pose.prevQFixedToRoot };
+        const parent = { originRelCam: pose.centerRelCam, q: pose.qFixedToRoot };
+        instanceRows(bodyRows, pose.centerRelCam, pose.qFixedToRoot, 1, 1, 1);
+        instanceRows(prevBodyRows, pose.prevCenterRelCam, pose.prevQFixedToRoot, 1, 1, 1);
         for (const pl of rt.placed) {
           const lit = st.night > 0.05 && (pl.visual.lights?.length ?? 0) > 0;
           if (!lit && lodSelector.sizePx(rotateAdd(itemAt, parent.originRelCam, parent.q, pl.origin.x, pl.origin.y, pl.origin.z), parent.q, ORIGIN, pl.reach) < MIN_STRUCTURE_PX) continue;
@@ -743,17 +750,16 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
           pl.visual.pose(
             st,
             (model, pos, rot, opts) => {
-              const state = (pl.lodStates[item++] ??= newLodState());
+              const state = (pl.lodStates[item++] ??= newItemState());
               const lods = pl.models.lods[model];
               if (!lods) throw new Error(`site: structure posed an unknown model "${model}"`);
               // (Into kept objects: a mesh batch copies what it is given in `add`, and nothing of an item outlives it.)
               const p = pos ? rotateAdd(itemAt, pl.origin, pl.q, pos[0], pos[1], pos[2]) : pl.origin;
               const q = rot ? mulInto(itemQ, pl.q, rot[0], rot[1], rot[2], rot[3]) : pl.q;
               const inst = item0;
-              rotateAdd(inst.originRelCam, parent.originRelCam, parent.q, p.x, p.y, p.z);
-              mulInto(inst.q, parent.q, q.x, q.y, q.z, q.w);
-              rotateAdd(inst.prevOriginRelCam, parent.prevOriginRelCam, parent.prevQ, p.x, p.y, p.z);
-              mulInto(inst.prevQ, parent.prevQ, q.x, q.y, q.z, q.w);
+              instanceRows(own, p, q, 1, 1, 1);
+              rowsMul(rows, bodyRows, own);
+              rowsMul(prevRows, prevBodyRows, stoodBefore(state, frame.frameIndex, model, own));
               // (Each field as the batch reads an absent one: casting, emissive x1, no soot, whole.)
               inst.castShadow = opts?.castShadow !== false;
               inst.emissiveScale = opts?.emissive ?? 1;
@@ -761,7 +767,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
               inst.fade = 1;
               const target = opts?.shadowProxy ? (opts.fineShadowOnly ? fineCasterBatch : opts.nearShadowOnly ? proxyNearBatch : proxyBatch) : opts?.fineShadowOnly ? fineBatch : opts?.nearShadowOnly ? nearBatch : batch;
               const b0 = pl.models.bounds[model]!;
-              const draw = lodSelector.pick(state, lodSelector.sizePx(inst.originRelCam, inst.q, b0.center, b0.radius), pl.models.lodPixels[model]!, lods.length);
+              const draw = lodSelector.pick(state, lodSelector.sizePxAt(rows[0]! * b0.center[0] + rows[1]! * b0.center[1] + rows[2]! * b0.center[2] + rows[3]!, rows[4]! * b0.center[0] + rows[5]! * b0.center[1] + rows[6]! * b0.center[2] + rows[7]!, rows[8]! * b0.center[0] + rows[9]! * b0.center[1] + rows[10]! * b0.center[2] + rows[11]!, b0.radius), pl.models.lodPixels[model]!, lods.length);
               // (A LOD not written yet is asked for, and the nearest coarser one is drawn until it is in.)
               const solid = handleFor(pl.models, model, draw.solid);
               const crossFading = draw.fading >= 0 && draw.fade > 0.01;
@@ -771,21 +777,21 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
                 if (caster === solid && !crossFading) {
                   // The LOD drawn is the LOD that casts: one item, drawn and casting (the batch draws its casters
                   // into the shadow maps as the casters' batch does: the same triangles where they were).
-                  batch.add(solid, inst);
+                  batch.addRows(solid, rows, prevRows, 1, inst);
                 } else {
                   inst.castShadow = false;
-                  batch.add(solid, inst);
+                  batch.addRows(solid, rows, prevRows, 1, inst);
                   inst.castShadow = true;
-                  casterBatch.add(caster, inst);
+                  casterBatch.addRows(caster, rows, prevRows, 1, inst);
                 }
-              } else target.add(solid, inst);
+              } else target.addRows(solid, rows, prevRows, 1, inst);
               if (draw.fading >= 0) stats.fading++;
               if (crossFading) {
                 // The LOD that dithers in or out casts nothing: the solid one carries the shadow.
                 const fading = handleFor(pl.models, model, draw.fading);
                 inst.fade = draw.fade;
                 inst.castShadow = false;
-                if (fading !== solid) target.add(fading, inst);
+                if (fading !== solid) target.addRows(fading, rows, prevRows, 1, inst);
               }
               stats.instances++;
               if (opts?.moving) stats.movingInstances++;

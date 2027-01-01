@@ -13,6 +13,7 @@ import { carrySeats, putCarried, seatHeld, seatsOf } from './seats';
 import { dropIsland, putIds, touch, writeCheckpoint } from './store';
 import { endWait } from './terrain';
 import { admitCopy, copyCommitted, giveBack, handingOver, handOverBody, moveIn, moveInWaiting, moveOut, putMovingIn } from './transfers';
+import { letGoOfAll, lookAtPeople, takeAlong, tendPeople } from './walkers';
 import { awayFate, changeHands, farFate, farObject, farSetOf, fateOf, forget, islandOfMember, orderOf, rehome } from './world';
 
 /** Tell the directory what the far sets and the islands said, run its timers, and carry out what it decided. */
@@ -23,13 +24,16 @@ export function settle(host: HostImpl): void {
   if (host.movingIn.size > 0 && !host.restoring) moveInWaiting(host);
   // NOTHING PER STEP THAT IS NOT NEEDED PER STEP: this is called after every step of every island. Nothing was said, no timer is
   // due, the directory decided nothing: there is nothing to carry out.
-  if (host.deferredCalls.length === 0 && host.u.effects.length === 0 && !host.u.timersDue()) return;
+  if (host.deferredCalls.length === 0 && host.u.effects.length === 0 && !host.peopleDue && !host.u.timersDue()) return;
   for (let guard = 0; guard < 1024; guard++) {
     const calls = host.deferredCalls.splice(0);
     for (const call of calls) call();
     host.u.run();
     const drained = drain(host);
-    if (calls.length === 0 && !drained && host.deferredCalls.length === 0) return;
+    if (calls.length > 0 || drained || host.deferredCalls.length > 0) continue;
+    // (Whoever settles in the middle of what is carried out leaves the people to the one who carries it out.)
+    if (!host.peopleDue || host.draining || host.restoring) return;
+    tendPeople(host);
   }
   throw new Error('universe host: the effects of the directory did not settle');
 }
@@ -104,7 +108,7 @@ export function carryOut(host: HostImpl, e: Effect): void {
       if (e.clockId !== null) rehome(host, e.vesselId, e.clockId);
       return;
     case 'home':
-      return bringHome(host, e.vesselId, e.fromTick, e.tick, e.turned === true);
+      return bringHome(host, e);
     case 'islandInput':
       return giveDecided(host, e);
     case 'clearing':
@@ -118,7 +122,13 @@ export function carryOut(host: HostImpl, e: Effect): void {
     case 'removed':
       return removeVessel(host, e);
     case 'seat':
+      lookAtPeople(host);
       return seatHeld(host, e);
+    case 'clock':
+      // (Another speed: nobody walks at a high one.)
+      if (host.islands.size > 0) lookAtPeople(host);
+      host.tell('effect', e);
+      return;
     case 'padWarm':
       // A PAD WHOSE GROUND IS TO BE MADE READY: asked of `HostOptions.warmPad` at every pass (`warmPads`).
       host.warming.set(`${e.siteId}/${e.padId}`, e);
@@ -178,6 +188,7 @@ export function closeIsland(host: HostImpl, e: Extract<Effect, { kind: 'islandCl
   const h = host.islands.get(e.islandId);
   if (!h) return;
   endWait(host, h, null);
+  letGoOfAll(host, h);
   // What is still in it are copies whose release the dissolved island was not told of: they go back as they came.
   for (const m of h.island.members.slice()) giveBack(host, h, m.vessel.id);
   // (The island's queue goes with the island: what it still holds of its pilots' inputs is never applied.)
@@ -271,6 +282,7 @@ export function memberLeaves(host: HostImpl, h: HostedIsland, input: Extract<Isl
   const left = { vessel: m.vessel, bornTick: m.bornTick, revision: m.revision, orbit: m.orbit, railsEvent: m.railsEvent, pilot: m.pilot, attended: m.attended, seats: seatsOf(host, h.island, input.vesselId) };
   const receipt = giveInput(host, h, input);
   if (receipt.report) absorb(host, h, receipt.report);
+  takeAlong(host, h, left.vessel);
   h.replan.delete(input.vesselId);
   markCopy(host, h.id, input.vesselId, false);
   // The row is still there: the vessel only left THIS island (a copy denied or released, a vessel that
@@ -361,6 +373,7 @@ export function removeVessel(host: HostImpl, e: Extract<Effect, { kind: 'removed
     writeRow(host, h, 'remove', h.island.tick, { vesselId: e.vesselId, reason: 'removed' });
     if (host.queuedInputs.size > 0) dropQueued(host, h, e.vesselId);
     h.island.remove(e.vesselId, 'removed');
+    takeAlong(host, h, m.vessel);
   }
   const left = host.departed.get(e.vesselId);
   if (left) {

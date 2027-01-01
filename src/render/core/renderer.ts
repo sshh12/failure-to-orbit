@@ -29,16 +29,16 @@ import { registerCore, type CoreApi, type FullscreenPipelineDesc, type ManagedTa
 import { frameBodyIds } from './frame/bodies';
 import { chooseLights, LIGHT_GRID_FLOATS, packLightGrid } from './frame/lightGrid';
 import { RestTracker } from './frame/rest';
-import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
+import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, frameShine, shineAtCamera, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
-import { DeferredLighting, LIGHTING_FORM_DEFAULT, RINGS_WGSL, SUN_LIT_FORMAT, type LightingForm } from './lighting/deferred';
+import { DeferredLighting, RINGS_WGSL, SUN_LIT_FORMAT } from './lighting/deferred';
 import { createMeshSystem, SHADOW_PASS_WGSL } from './mesh/meshSystem';
 import { TextureManager } from './mesh/textures';
 import { Perf, type GpuFrameRecord } from './perf';
 import { ExposureMeter, type DrawnRegion, type MeterReadback } from './post/exposureMeter';
 import { FarExposure } from './post/farExposure';
-import { CUT_ADAPT_SECONDS, CUT_ADAPT_TAU, EV_DARK_FLOOR, exposureFromEv100, exposureHintOf, followExposureHint, incidentBoundAsked, interiorFarGain, sunThroughAir, type EmissiveHint, type LitHint, type MeterInput } from './post/exposure';
+import { EV_DARK_FLOOR, exposureFromEv100, exposureHintOf, followExposureHint, incidentBoundAsked, interiorFarGain, sunThroughAir, type EmissiveHint, type LitHint, type MeterInput } from './post/exposure';
 import { FrameIntervals } from './post/frameIntervals';
 import { DEFAULT_GOVERNOR, governorRetarget, governorRuleOf, governorStep, initialGovernorState, type GovernorConfig, type GovernorState } from './post/governor';
 import { PostProcess } from './post/postProcess';
@@ -120,15 +120,6 @@ export interface RendererOptions {
    * the env of the page's server, VITE_CORE_TWO, and on a measurement page by the stage `meterTwoExposures`.
    */
   twoExposures?: boolean;
-  /**
-   * How the deferred lighting's fragment shader is written (lighting/deferred.ts `LightingForm`):
-   * the same terms from the same expressions, with the direct BRDF called at three sites ('sites')
-   * or once in a loop over the lights ('loop'), or at two: the sun's own as at the sites, the other lights at one
-   * ('sun-loop'). Default LIGHTING_FORM_DEFAULT. Also by the page's address,
-   * `corelighting=sites|loop|sun-loop`, and by the env of the page's server, VITE_CORE_LIGHTING (a run that exercises
-   * a whole suite with it).
-   */
-  lightingForm?: LightingForm;
 }
 
 /** The env of the page's Vite server (undefined where the module is not served by Vite). */
@@ -137,8 +128,8 @@ const VITE_ENV: Record<string, string | undefined> | undefined = (import.meta as
 /**
  * The sun-shadow chunk with switches for A/B pictures of its filter, read from ShadowUniforms.count.y
  * (ShadowSystem.debugFlags): 1 = the kernel is not turned per pixel, 2 = no dithered cross-fade between
- * cascades, 8 = no cascade shadow at all (what of a picture's grain is the shadow's), 16 = every lookup is
- * the one-tap sampleSunShadowHard (what it draws, on any page). Only pages that ask for it
+ * cascades, 8 = no cascade shadow at all (what of a picture's grain is the shadow's), 16 = every lookup of the
+ * sun's shadow is the one-tap sampleSunShadowHard (what it draws, on any page). Only pages that ask for it
  * (`shadowdebug=1`, VITE_CORE_SHADOW_DEBUG=1) compile this text.
  */
 function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): string {
@@ -147,9 +138,9 @@ function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): st
       'let phi = noise.x * TWO_PI * (1.0 - smoothstep(SHADOW_SPIN_FULL, SHADOW_SPIN_NONE, perTexel));',
       'let phi = noise.x * TWO_PI * (1.0 - smoothstep(SHADOW_SPIN_FULL, SHADOW_SPIN_NONE, perTexel)) * select(1.0, 0.0, (shadowU.count.y & 1u) != 0u);',
     ],
-    ['if (fade < 1.0 && noise.b >= fade) { continue; }', 'if (fade < 1.0 && noise.b >= fade && (shadowU.count.y & 2u) == 0u) { continue; }'],
+    ['(fade < 1.0 && noise.b >= fade)', '(fade < 1.0 && noise.b >= fade && (shadowU.count.y & 2u) == 0u)'],
     ['if (blockers == 0.0) { return 1.0; }', 'if (blockers == 0.0 || (shadowU.count.y & 8u) != 0u) { return 1.0; }'],
-    ['let noise = blueNoise(pixel);', 'if ((shadowU.count.y & 16u) != 0u) { return sampleSunShadowHard(posRelCam, n); } let noise = blueNoise(pixel);'],
+    ['return shadowOfLight(0.0,', 'if ((shadowU.count.y & 16u) != 0u) { return sampleSunShadowHard(posRelCam, n); } return shadowOfLight(0.0,'],
   ];
   let out = wgsl;
   for (const [from, to] of edits) {
@@ -199,8 +190,7 @@ function brdfWithoutSpecular(wgsl: string, reportError: (m: string) => void): st
 /**
  * Stages of the frame a measurement page may switch off (`CoreDebugHandle.setStages`; the picture-stability
  * experiments): the bloom's share in the display (`bloom`), the temporal resolve's history (`temporal`: every frame
- * resolves from itself alone, with the jitter as it is), the bloom's own history (`bloomHistory`: the bloom of each
- * frame alone, as it was until the round picture-stability), the bloom's clip in exposed units (`bloomClip`: what
+ * resolves from itself alone, with the jitter as it is), the bloom's clip in exposed units (`bloomClip`: what
  * enters the bloom clipped at HDR_MAX only, as until round picture-stability 2; post/postProcess.ts BLOOM_CLIP), the
  * meter's sun as the picture shows it where the disc is in the frame (`meterSunFromPicture`: off, the larger of the
  * picture's share and the spheres', as until round picture-stability 2). All on in the game; nothing but the handle
@@ -209,7 +199,6 @@ function brdfWithoutSpecular(wgsl: string, reportError: (m: string) => void): st
 export interface CoreStages {
   bloom: boolean;
   temporal: boolean;
-  bloomHistory: boolean;
   bloomClip: boolean;
   meterSunFromPicture: boolean;
   /**
@@ -219,7 +208,7 @@ export interface CoreStages {
    */
   meterDisc: boolean;
   meterHistogram: boolean;
-  /** The meter's measure of what the effects draw (round picture-stability 3, B09 by day): off = the emitters as their hints say, for the A/B on one page. */
+  /** The meter's measure of what the effects draw: off = the emitters as their hints say and none in a cabin's windows, for the A/B on one page. */
   meterDrawn: boolean;
   /**
    * For the perf A/B only (round picture-stability 4, item 4): the copy and the read back of the meter's counts (off:
@@ -329,6 +318,8 @@ export interface ExposureInfo {
 
 /** The Renderer contract plus what labs, tests and the app shell need from the core. */
 export interface CoreRenderer extends Renderer {
+  /** Whether the last `render` drew to the canvas: after a cut it keeps its picture until the new view's exposure is known, and has none to copy meanwhile. */
+  readonly canvasDrawn: boolean;
   readonly core: CoreApi;
   readonly resources: CoreSharedResources;
   readonly canvas: HTMLCanvasElement;
@@ -455,14 +446,6 @@ export interface CoreRenderer extends Renderer {
    */
   stageBegins(): void;
   stageRegistered(): void;
-  /** The form of the deferred lighting's shader in use (RendererOptions.lightingForm). */
-  readonly lightingForm: LightingForm;
-  /**
-   * For measurements of the lighting's creation: the source of its module in a form
-   * (default: the one in use), before the library expands its `#include`s, and the descriptor its pipeline is
-   * created with from a module. A debug read-out.
-   */
-  lightingProbe(form?: LightingForm): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
   resetPerf(): void;
   /**
    * Perf attribution mode from now on (RendererOptions.perfFeatures at creation): every feature hook in a
@@ -711,6 +694,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let cloudShadow: CloudShadowParams = { near: null, far: null };
   /** Emitters over sky pixels reported by the features in `prepare` (CoreApi.addEmissiveHint), for the next metering. */
   let emissiveHints: EmissiveHint[] = [];
+  /** An emitter may stand in this frame's windows (CoreApi.addEmissiveHint `inside`): the meter measures what they show. */
+  let emitterInPanes = false;
   /** Sunlit transparents reported by the features in `prepare` (CoreApi.addLitHint), for the next metering. */
   let litHints: LitHint[] = [];
   let targets: Targets | null = null;
@@ -728,7 +713,16 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       });
     });
 
+  /** What features bring in behind the first picture (`CoreApi.completeWhen`). */
+  const whole: (() => boolean)[] = [];
   const core: CoreApi = {
+    completeWhen: (all) => void whole.push(all),
+    isIdle() {
+      // (Pipelines that are being created ahead count as compilations: shaders.warm.) A quality change that
+      // has not finished (queued, fading out or in, rebuilding) is work in progress too.
+      if (shaders.pendingCompilations() > 0 || !meshes.isIdle() || qualityPending > 0) return false;
+      return features.every((f) => (f.isIdle ? f.isIdle() : true));
+    },
     meshes,
     shaders,
     mips,
@@ -763,9 +757,10 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       cloudShadow = { ...cloudShadow, ...p };
     },
     addEmissiveHint(luminance, coverage, inside = false, region, lights = false) {
-      if (Number.isFinite(luminance) && Number.isFinite(coverage) && luminance > 0 && coverage > 0) {
+      if (inside) emitterInPanes = true;
+      else if (Number.isFinite(luminance) && Number.isFinite(coverage) && luminance > 0 && coverage > 0) {
         // (Rule 11: an exterior hint may say that its emitter lights the scene.)
-        emissiveHints.push({ luminance, coverage, ...(inside ? { inside } : {}), ...(region && !inside ? { region } : {}), ...(lights && !inside ? { lights: true } : {}) });
+        emissiveHints.push({ luminance, coverage, ...(region ? { region } : {}), ...(lights ? { lights: true } : {}) });
       }
     },
     addLitHint(luminance, coverage, geometry) {
@@ -780,8 +775,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   // ------------------------------------------------------------------------------------ core passes
   /** The ids of the frame's bodies as the Hapke table was last written for them (null before the first frame). */
   let hapkeBodyIds: string[] | null = null;
-  const lightingAsked = pageQuery.get('corelighting') ?? VITE_ENV?.VITE_CORE_LIGHTING;
-  const lighting = new DeferredLighting(ctx, shaders, opts.lightingForm ?? (lightingAsked === 'loop' || lightingAsked === 'sun-loop' || lightingAsked === 'sites' ? lightingAsked : LIGHTING_FORM_DEFAULT));
+  const lighting = new DeferredLighting(ctx, shaders);
   lighting.setSpotShadows(spotShadows.arrayView, spotShadows.uniform);
   const ao = new AmbientOcclusion(ctx, shaders, core, contactShader, CORE_QUALITY.settings.find((s) => s.id === 'ambientOcclusion')!.levels.map((l) => l.params));
   qualityState.onRebuild('shadows', (p) => shadows.setMapSize(p['mapSize']!));
@@ -968,18 +962,18 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   /** Exposure the TAA history was written with (0 = none yet). */
   let historyExposure = 0;
   let evInitialised = false;
-  // Kind of the view the exposure was last metered for, and the seconds left of the fast adaptation after a cut.
-  let meteredKind: string | null = null;
-  let cutAdapt = 0;
   let evOverride: number | null = null;
   /** The exposure hint the last frame followed (exposureInfo). */
   let evHint: { targetEv100: number; rateEvPerS: number } | null = null;
   let disposed = false;
   let historyReset = true;
+  /** The canvas has no picture to keep: it is new, or was resized. */
+  let canvasEmpty = true;
+  let canvasDrawn = false;
   // Stages a measurement page has switched off (CoreDebugHandle.setStages); all on in the game (but the two exposures,
   // request core-22: off until the lead turns them on).
   const twoAsked = pageQuery.get('coretwo') ?? VITE_ENV?.VITE_CORE_TWO;
-  const stages: CoreStages = { bloom: true, temporal: true, bloomHistory: true, bloomClip: true, meterSunFromPicture: true, meterDisc: true, meterHistogram: true, meterDrawn: true, meterReadback: true, meterEmitterAim: true, meterCabinTenth: true, meterEmitterLights: true, meterLightsAssumed: false, ringshine: true, meterTwoExposures: opts.twoExposures ?? twoAsked === '1', meterShadowOpens: true };
+  const stages: CoreStages = { bloom: true, temporal: true, bloomClip: true, meterSunFromPicture: true, meterDisc: true, meterHistogram: true, meterDrawn: true, meterReadback: true, meterEmitterAim: true, meterCabinTenth: true, meterEmitterLights: true, meterLightsAssumed: false, ringshine: true, meterTwoExposures: opts.twoExposures ?? twoAsked === '1', meterShadowOpens: true };
   let jitterEnabled = true;
   const rest = new RestTracker();
   /** The gain on what an interior view shows beyond its cabin (1 = none), following its target as the exposure does. */
@@ -1006,7 +1000,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let exactRun = 0;
   let exactBusy: ExactInfo | null = null;
   /** Who is not idle: feature ids, and 'core' for the core's own compilations and texture loads. */
-  const busy = (): string[] => [...(shaders.pendingCompilations() > 0 || !meshes.isIdle() ? ['core'] : []), ...(qualityPending > 0 ? ['core.quality'] : []), ...features.filter((f) => f.isIdle !== undefined && !f.isIdle()).map((f) => f.id)];
+  const busy = (): string[] => [...(shaders.pendingCompilations() > 0 || !meshes.isIdle() ? ['core'] : []), ...(qualityPending > 0 ? ['core.quality'] : []), ...features.filter((f) => f.isIdle !== undefined && !f.isIdle()).map((f) => f.id), ...(whole.every((all) => all()) ? [] : ['behind'])];
 
   const runCpu = <T>(name: string, fn: () => T): T => {
     perf.cpuBegin(name);
@@ -1150,10 +1144,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     prevCamera = null;
     frameEpochs.reset();
     emissiveHints = [];
+    emitterInPanes = false;
     litHints = [];
-    meter.restartEmitterHold();
-    meteredKind = null;
-    cutAdapt = 0;
+    meter.restartSequence();
     shadows.restart();
     spotChooser.restart();
     if (meterToo) {
@@ -1237,19 +1230,20 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     const vessels = buildVesselPoses(snapshot, prevSnapshot, camera, prevCamera);
     const resting = rest.update(snapshot);
     for (const v of vessels) v.atRest = resting.has(v.id);
+    const standing = buildStandingPoses(snapshot, prevSnapshot, camera, prevCamera, rest, resting);
     const sun = sunAt(camera.positionRoot, snapshot, defs);
     const sunVisibility = sunVisibilityAt(camera.positionRoot, snapshot, defs, sun);
 
     // Exposure: meter (histogram from a few frames ago), adapt, or take the override. The meter's sun is up as
     // far as the picture shows it where the disc is in the frame (the meter's own test against the depth, read
-    // back with the histogram: request core-12, B07 - a terrain lower than the body's mean sphere shows the disc
-    // before the sphere lets it up, a terrain higher than it hides the disc after), else by the spheres' exact
-    // fraction. (Round picture-stability 1 took the larger of the two: where the terrain stands higher than the
-    // sphere the sunlit ground beyond it was in the frame before the disc, and metered without a sun the frame
-    // stayed at the dark floor and white. Since METER2 rule 8 that ground pulls the exposure by its own share; the
-    // sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar sunrise from
-    // orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
-    const meterSunVisibility = stages.meterSunFromPicture ? (meter.discVisibility() ?? sunVisibility) : Math.max(sunVisibility, meter.discVisibility() ?? 0);
+    // back with the histogram: a terrain lower than the body's mean sphere shows the disc before the sphere lets
+    // it up, a terrain higher than it hides the disc after), else, and where only something near stands before
+    // it, by the spheres' exact fraction. (Not the larger of the two: where the terrain stands higher than the
+    // sphere the sphere's sun, which the picture does not show, put the frame near black for 13 s of a lunar
+    // sunrise from orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.) With the disc
+    // out of the frame, what lights a craft at the camera: the spheres' fraction less what far ground hides.
+    const meterSunVisibility = stages.meterSunFromPicture ? meter.discVisibility(sunVisibility) : Math.max(sunVisibility, meter.discVisibility(sunVisibility));
+    const sunShare = meter.starShare(sunVisibility);
     const sunDiscInView = meterSunVisibility > 0 && sunInView(camera, sun.dirRoot, sun.angularRadius, rw / rh);
     // A camera in space meters with the sun's illuminance AFTER the air between it and the sun
     // (just over the limb that air leaves a few per cent; what is near the camera is lit by
@@ -1297,11 +1291,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       ...(litHints.length > 0 ? { lit: litHints, sunUnoccluded: sun.illuminance } : {}),
     }, Math.min(realDt, 0.1), stages.meterTwoExposures);
     emissiveHints = [];
+    emitterInPanes = false;
     litHints = [];
-    // A change of view kind is a cut: the new shot's exposure, not an eye that adapts.
     const stepDt = Math.min(realDt, 0.1);
-    if (meteredKind !== null && meteredKind !== camera.kind) cutAdapt = CUT_ADAPT_SECONDS;
-    meteredKind = camera.kind;
     // A rig's exposure hint (CameraState.exposureHint) takes the place of the meter's target: the exposure
     // heads for the hint's target at the hint's rate, linearly in EV, and the meter keeps reading (its target
     // is where the exposure goes from when the hint ends). In the first frame it is on the hint's target.
@@ -1314,9 +1306,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     }
     if (evOverride !== null) ev100 = evOverride;
     else if (evHeld !== null) ev100 = evHeld;
-    else if (hint) ev100 = evInitialised ? followExposureHint(ev100, hint.targetEv100, hint.rateEvPerS, stepDt) : hint.targetEv100;
+    else if (hint) ev100 = evInitialised && !meter.cutting ? followExposureHint(ev100, hint.targetEv100, hint.rateEvPerS, stepDt) : hint.targetEv100;
     else if (!evInitialised) ev100 = metering.targetEv100;
-    else if (cutAdapt > 0) ev100 = meter.adaptAfterCut(ev100, metering.targetEv100, stepDt);
     else ev100 = meter.adapt(ev100, metering.targetEv100, stepDt);
     // Two exposures: in an interior view with the switch on the frame's exposure above is the
     // outside's, and the cabin's follows its own target by the interior law (a cut cuts both; a capture meters and holds
@@ -1332,20 +1323,18 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     else if (cabinOverride !== null) cabinEv100 = cabinOverride;
     else if (cabinHeld !== null) cabinEv100 = cabinHeld;
     else if (!evInitialised) cabinEv100 = cabinTarget;
-    else if (cutAdapt > 0) cabinEv100 = meter.adaptAfterCut(cabinEv100, cabinTarget, stepDt);
     else cabinEv100 = meter.adaptCabin(cabinEv100, cabinTarget, stepDt);
-    // The outside of an interior view at its own exposure: at once in the first frame
-    // and after a cut, with the cut's time constant while its window lasts, else over a quarter of a second.
+    // The outside of an interior view at its own exposure: at once in the first frame and after a cut, else over a
+    // quarter of a second.
     // (Not with two exposures: the outside has the frame's own.)
     const farTarget = camera.kind === 'interior' && !twoNow ? interiorFarGain(metering.farLevel, ev100, metering.farWeight) : 1;
-    if (!evInitialised || evHeld !== null || camera.kind !== 'interior') farGain = farTarget;
-    else farGain *= (farTarget / farGain) ** (1 - Math.exp(-stepDt / (cutAdapt > 0 ? CUT_ADAPT_TAU : FAR_GAIN_TAU)));
-    cutAdapt = Math.max(0, cutAdapt - stepDt);
+    if (!evInitialised || evHeld !== null || camera.kind !== 'interior' || meter.cutting) farGain = farTarget;
+    else farGain *= (farTarget / farGain) ** (1 - Math.exp(-stepDt / FAR_GAIN_TAU));
     evInitialised = true;
     const exposure = exposureFromEv100(ev100);
     const cabinExposure = twoNow ? exposureFromEv100(cabinEv100) : exposure;
 
-    const vesselById = new Map(vessels.map((v) => [v.id, v]));
+    const vesselById = new Map([...standing, ...vessels].map((v) => [v.id, v]));
     const frame: FrameContext = {
       frameIndex,
       realTime,
@@ -1371,6 +1360,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       },
       vesselPose: (id) => vesselById.get(id),
       sun: { dirRoot: sun.dirRoot, illuminance: sun.illuminance, color: sun.color, angularRadius: sun.angularRadius, bodyId: sun.bodyId },
+      sunShare,
       exposure,
       ev100,
       cabinExposure,
@@ -1385,7 +1375,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     perf.cpuEnd('core.frame');
 
     // Shadow cascades are planned before prepare so features can cull against them.
-    const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs));
+    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
+    const shadowTargets = runCpu('core.shadowPlan', () => shadows.update(frame, snapshot, camera, defs, shineAtCamera(shine, frameIds, snapshot, defs, camera.positionRoot)));
+    if (shadows.nightLight) frame.shadowDirRoot = shadows.nightLight;
 
     // Material textures that have arrived are written here, a few pieces a frame (mesh/textureLoads.ts).
     runCpu('core.textures', () => textures.uploadFrame());
@@ -1394,7 +1386,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // Frame uniforms are written after prepare (lights and cloud-shadow placement are registered there).
     perf.cpuBegin('core.uniforms');
-    const shine = frameShine(frameIds, snapshot, defs, camera.positionRoot);
     // Spot lights that get a shadow map this frame (after prepare: the features have registered their lights).
     const spotTanY = Math.tan(camera.fovY / 2);
     const spotChosen = spotChooser.choose(frame.lights, { view, side: frustumTangents(spotTanY * (rw / rh), spotTanY, lensShiftOf(camera)) });
@@ -1418,7 +1409,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       prevEyeOffset,
       basis,
       renderScale: governor.renderScale,
-      sunVisibility,
+      sunVisibility: sunShare,
       noiseOffset: animate ? [(frameIndex * 37) % BLUE_NOISE_SIZE, (frameIndex * 23) % BLUE_NOISE_SIZE] : cycleNoise ? [(jitterIndex * 37) % BLUE_NOISE_SIZE, (jitterIndex * 23) % BLUE_NOISE_SIZE] : [0, 0],
       cloudShadow,
       shine,
@@ -1607,11 +1598,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
     // 9a. what the effects drew, in the region of the largest emitter told to the meter this frame (round
     // picture-stability 3: METER2 rules 4 and 7 take an emitter's share and level from what is drawn), and the copy
-    // of the frame's counts for the meter's readback.
+    // of the frame's counts for the meter's readback. (From a cabin the whole frame: the pass finds the windows in it.)
     {
       let drawnRegion: DrawnRegion | null = null;
       let largest = 0;
-      if (camera.kind !== 'interior' && stages.meterDrawn) {
+      if (camera.kind === 'interior') {
+        if (emitterInPanes && stages.meterDrawn) drawnRegion = { x0: 0, y0: 0, x1: 1, y1: 1 };
+      } else if (stages.meterDrawn) {
         for (const h of emissiveHints) {
           if (h.region && h.coverage > largest) {
             largest = h.coverage;
@@ -1642,38 +1635,43 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       velocity: T.views.velocity,
       depth: T.views.depthCopy,
       reset: historyReset || !stages.temporal,
-      // rendering-design 2.4: fast view rotation or high warp halves the history weight.
+      // Fast view rotation or high warp halves the history weight.
       historyScale: viewTurn > (2 * Math.PI) / 180 || warp >= 50 ? 0.5 : 1,
       exposureRatio: historyExposure > 0 ? exposure / historyExposure : 1,
       cabinExposureRatio: historyCabinExposure > 0 ? cabinExposure / historyCabinExposure : historyExposure > 0 ? exposure / historyExposure : 1,
       material: T.views.material,
       reactive: resources.get('post.reactive'),
       cloudMotion: resources.get('clouds.motion'),
-      bloomHistory: stages.bloomHistory,
       bloomClip: stages.bloomClip,
     });
     historyExposure = exposure;
     historyCabinExposure = cabinExposure;
     historyReset = false;
-    const canvasView = context.getCurrentTexture().createView({ label: 'canvas' });
-    runRasterHook(
-      encoder,
-      'overlay',
-      'drawOverlay',
-      (load, ts) => ({ label: 'tonemap+overlay', colorAttachments: [color(canvasView, load, { r: 0, g: 0, b: 0, a: 1 })], timestampWrites: perf.gpuPass(ts.replace('core.overlay', 'core.tonemap')) }),
-      (f, pass) => f.drawOverlay!(frame, pass),
-      attribution,
-      (pass) => tonemap.draw(pass, resolved.color, resolved.bloom, { bloomMix: stages.bloom ? resolved.bloomMix : 0, sharpness: resolved.sharpness, dither: 1 }, { rects: resources.get('ui.scrimRects'), levels: resolved.scrimLevels }),
-    );
-    // The fade of a quality rebuild, over everything (setQuality).
-    const fadeNow = fadeAlpha(now);
-    if (fadeNow > 0) {
-      const pass = encoder.beginRenderPass({ label: 'fade', colorAttachments: [color(canvasView, true)], timestampWrites: perf.gpuPass('core.fade') });
-      pass.setBindGroup(0, frameBindGroup);
-      pass.setPipeline(fadePipeline.get());
-      pass.setBlendConstant({ r: fadeNow, g: fadeNow, b: fadeNow, a: fadeNow });
-      pass.draw(3);
-      pass.end();
+    // (A canvas that is not drawn to keeps its last picture: a view cut to is shown from the first frame whose exposure is
+    // known. One that is told, held or hinted is known at once, and a canvas that has just been resized is empty.)
+    canvasDrawn = !meter.uncounted || evOverride !== null || evHeld !== null || !!hint || canvasEmpty;
+    if (canvasDrawn) {
+      canvasEmpty = false;
+      const canvasView = context.getCurrentTexture().createView({ label: 'canvas' });
+      runRasterHook(
+        encoder,
+        'overlay',
+        'drawOverlay',
+        (load, ts) => ({ label: 'tonemap+overlay', colorAttachments: [color(canvasView, load, { r: 0, g: 0, b: 0, a: 1 })], timestampWrites: perf.gpuPass(ts.replace('core.overlay', 'core.tonemap')) }),
+        (f, pass) => f.drawOverlay!(frame, pass),
+        attribution,
+        (pass) => tonemap.draw(pass, resolved.color, resolved.bloom, { bloomMix: stages.bloom ? resolved.bloomMix : 0, sharpness: resolved.sharpness, dither: 1 }, { rects: resources.get('ui.scrimRects'), levels: resolved.scrimLevels }),
+      );
+      // The fade of a quality rebuild, over everything (setQuality).
+      const fadeNow = fadeAlpha(now);
+      if (fadeNow > 0) {
+        const pass = encoder.beginRenderPass({ label: 'fade', colorAttachments: [color(canvasView, true)], timestampWrites: perf.gpuPass('core.fade') });
+        pass.setBindGroup(0, frameBindGroup);
+        pass.setPipeline(fadePipeline.get());
+        pass.setBlendConstant({ r: fadeNow, g: fadeNow, b: fadeNow, a: fadeNow });
+        pass.draw(3);
+        pass.end();
+      }
     }
 
     perf.cpuEnd('core.render');
@@ -1712,6 +1710,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     core,
     resources,
     canvas,
+    get canvasDrawn() {
+      return canvasDrawn;
+    },
     get frameContext() {
       return frameContext;
     },
@@ -1731,8 +1732,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     resize(w, h) {
       displayW = Math.max(1, Math.floor(w));
       displayH = Math.max(1, Math.floor(h));
-      if (canvas.width !== displayW) canvas.width = displayW;
-      if (canvas.height !== displayH) canvas.height = displayH;
+      if (canvas.width !== displayW || canvas.height !== displayH) {
+        canvas.width = displayW;
+        canvas.height = displayH;
+        canvasEmpty = true;
+      }
       historyReset = true;
       applyQualityLimits();
     },
@@ -1769,12 +1773,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       return { ...g, atFloor: g.on && atFloor({ ...g, qualityMin: governorCfg.qualityMin }) };
     },
     render,
-    isIdle() {
-      // (Pipelines that are being created ahead count as compilations: shaders.warm.) A quality change that
-      // has not finished (queued, fading out or in, rebuilding) is work in progress too.
-      if (shaders.pendingCompilations() > 0 || !meshes.isIdle() || qualityPending > 0) return false;
-      return features.every((f) => (f.isIdle ? f.isIdle() : true));
-    },
+    isIdle: () => core.isIdle() && whole.every((all) => all()),
     perfSnapshot,
     readHdrPixels,
     async readHdrStats(target = 'hdr') {
@@ -1966,8 +1965,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     stageRegistered() {
       shaders.release();
     },
-    lightingForm: lighting.form,
-    lightingProbe: (form) => lighting.probe(form),
     resetPerf: () => perf.reset(),
     setPerfAttribution(on) {
       perfAttribution = on;
@@ -2018,7 +2015,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       setStages: (s) => {
         if (s.bloom !== undefined) stages.bloom = s.bloom;
         if (s.temporal !== undefined) stages.temporal = s.temporal;
-        if (s.bloomHistory !== undefined) stages.bloomHistory = s.bloomHistory;
         if (s.bloomClip !== undefined) stages.bloomClip = s.bloomClip;
         if (s.meterSunFromPicture !== undefined) stages.meterSunFromPicture = s.meterSunFromPicture;
         if (s.meterDisc !== undefined) stages.meterDisc = s.meterDisc;

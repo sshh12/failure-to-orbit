@@ -1,0 +1,10 @@
+{
+  "vehicle": "tug-medium",
+  "title": "Solstice / Short tug",
+  "tagline": "Brings a module to its station",
+  "description": "A short remote tug with a heavy docking port on its nose. It goes up with a module of up to 14 t in front of it, docks the module to a station by the free port, lets go and leaves.",
+  "role": "module tug",
+  "tags": ["uncrewed", "medium", "docking"],
+  "difficulty": "intermediate",
+  "firstOffer": false
+}

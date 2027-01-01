@@ -19,6 +19,7 @@ const holds = (is: (x: unknown) => boolean, words: string): Check => (x) => (is(
 
 const number = holds(isNumber, 'a finite number');
 const positive = holds((x) => isNumber(x) && x > 0, 'a positive number');
+const over1 = holds((x) => isNumber(x) && x > 1, 'a number over 1');
 const from0 = holds((x) => isNumber(x) && x >= 0, 'a number from 0');
 const fraction = holds((x) => isNumber(x) && x >= 0 && x <= 1, 'a number from 0 to 1');
 const count = holds((x) => Number.isInteger(x) && (x as number) > 0, 'a whole number from 1');
@@ -147,7 +148,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   },
   reactionWheel: { fields: { torque: vector } },
   decoupler: { fields: { impulse: from0, separationPlaneY: number } },
-  fairing: { fields: { panels: count, impulse: from0, shields: listOf(text, 0) } },
+  fairing: { fields: { panels: count, impulse: from0, cover: optional(record({ radius: positive, yMin: number, yMax: number })) } },
   launchClamp: { fields: {} },
   les: { fields: {} },
   legs: {
@@ -239,11 +240,15 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       needs,
       fuel: optional(text),
       reverse: optional(fraction),
+      nozzle: optional(record({ marks: listOf(text), throatDiameter: positive, exitDiameter: positive, pressureRatio: over1, look: text })),
     },
     whole: (m) => {
-      if (m.cycle === 'jet' && !(m.at && m.dir)) return 'a jet needs "at" and "dir"';
+      if (m.cycle === 'jet' && !(m.at && m.dir && m.nozzle)) return 'a jet needs "at", "dir" and "nozzle"';
+      if (m.cycle === 'shaft' && m.nozzle) return 'only a jet has a "nozzle"';
+      if (m.nozzle && m.nozzle.exitDiameter < m.nozzle.throatDiameter) return 'the exit of a "nozzle" is not narrower than its throat';
       return m.sfc > 0 && m.fuel === undefined ? 'it burns something ("sfc") and names no "fuel"' : null;
     },
+    simulated: ({ nozzle: _nozzle, ...simulated }) => simulated,
   },
   disc: { fields: { at: vector, axis: direction, radius: positive, driven: text, eta: fraction, fom: fraction, ctMax: positive, revs: positive } },
   hull: {

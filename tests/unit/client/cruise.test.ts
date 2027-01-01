@@ -81,7 +81,7 @@ describe('a cruise above the physics warp at 150 ms', () => {
     expect(s.correctionLog.filter((c) => c.size > TOLERANCE.position)).toEqual([]);
     // (The stop: the island was entered at the tick the display was held at, or after it.)
     expect(stats.enters).toBe(2);
-    s.stop();
+    s.dispose();
   }, 120_000);
 
   it('what the session shows of a command given in the control tick of the warp request is what the craft of the cruise\'s end has', async () => {
@@ -99,7 +99,7 @@ describe('a cruise above the physics warp at 150 ms', () => {
     expect(shown).toBe(serverVessel(world, vesselId)!.sas.enabled);
     expect(s.peek().readouts.sasEnabled).toBe(shown);
     expect(s.correctionLog.filter((c) => c.size > TOLERANCE.position)).toEqual([]);
-    s.stop();
+    s.dispose();
   }, 120_000);
 
   /**
@@ -147,6 +147,6 @@ describe('a cruise above the physics warp at 150 ms', () => {
     await world.run(1);
     expect(serverVessel(world, vesselId)!.sas.enabled, text).toBe(true);
     expect(s.peek().readouts.sasEnabled, text).toBe(true);
-    s.stop();
+    s.dispose();
   }, 120_000);
 });

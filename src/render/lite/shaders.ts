@@ -93,7 +93,7 @@ fn aerialFar(rel: vec3f, up: vec3f, h: f32) -> Air {
   return Air(mix(near.T, T, F.vert.w), mix(near.L, skyAt(dir), F.vert.w));
 }
 fn shadowAt(rel: vec3f, nl: f32) -> f32 {
-  let p = F.shadowVP * vec4f(rel, 1.0); let uv = p.xy * vec2f(0.5, -0.5) + 0.5; let z = p.z - 0.0006 - 0.0012 * (1.0 - nl); let t = 1.0 / 1024.0;
+  let p = F.shadowVP * vec4f(rel, 1.0); let uv = p.xy * vec2f(0.5, -0.5) + 0.5; let z = p.z - 0.0006 - 0.0012 * (1.0 - nl); let t = 1.0 / f32(textureDimensions(shadowTex).x);
   let s = textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(-0.4, -0.9) * t, z) + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(0.9, -0.4) * t, z)
     + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(0.4, 0.9) * t, z) + textureSampleCompareLevel(shadowTex, shadowS, uv + vec2f(-0.9, 0.4) * t, z);
   let e = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0; let inside = e < 0.996 && p.z > 0.0 && p.z < 1.0;

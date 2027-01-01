@@ -18,9 +18,16 @@
 import { DIRECTORY_TABLES, DOCUMENT_TABLES, HOST_TABLES, type DirectoryTable, type DirectoryWrite, type StoredUniverse, type StoredValue, type VesselLive, type VesselRow } from '@/core/contracts/universe';
 import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
+import { crewsOf } from './access';
+import { BOOKING_DOCUMENT } from './bookings';
 import type { Timer, UniverseCore } from './core';
+import { CREW_DOCUMENT } from './crews';
 import { footCopy } from './footprint';
+import { readDocument, writeDocument } from './documents';
 import { padsOf } from './pads';
+import { isGone, PERSON_DOCUMENT } from './persons';
+import { sessionOf } from './principal';
+import { ROSTER_SLOT_DOCUMENT } from './rosterKeeper';
 import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
 import { decodeDoc, docText, encodeDoc } from './stored';
 import { intervalName, type PadInterval } from './timetable';
@@ -46,6 +53,9 @@ const SMALL_CLOCK = 32;
 
 /** The tables whose documents are written at every touch, without comparing them with what the store holds (they move at every control tick, and hold state vectors: `docText`). */
 const UNCOMPARED: readonly DirectoryTable[] = ['mirror', 'look'];
+
+/** The documents whose records are the directory's own. */
+export const OWN_DOCUMENTS = ['person', 'crew', 'rosterSlot', 'booking'] as const;
 
 /** The key of an interval's document: its pad and its name (`intervalName`: the vehicle in it, or `#` and its first tick; a pad's key holds no `@`). */
 const intervalKey = (padKey: string, interval: PadInterval): string => `${padKey}@${intervalName(interval)}`;
@@ -151,7 +161,23 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
         default:
           return null;
       }
-    // (The host's tables and the documents are written by who keeps them: the directory holds no record of them.)
+    case 'person': {
+      const person = u.persons.get(key);
+      return person ? writeDocument(PERSON_DOCUMENT, person.doc) : null;
+    }
+    case 'crew': {
+      const crew = u.crewBook.get(key);
+      return crew ? writeDocument(CREW_DOCUMENT, crew) : null;
+    }
+    case 'rosterSlot': {
+      const slot = u.slots.get(key);
+      return slot ? writeDocument(ROSTER_SLOT_DOCUMENT, { format: 1, ...slot }) : null;
+    }
+    case 'booking': {
+      const booking = u.booked.get(key);
+      return booking ? writeDocument(BOOKING_DOCUMENT, booking) : null;
+    }
+    // (The host's tables and the other documents are written by who keeps them: the directory holds no record of them.)
     default:
       return null;
   }
@@ -401,6 +427,13 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   const effects = meta.get('effects');
   if (effects !== undefined) u.effects = decodeDoc(effects) as Effect[];
 
+  // The crews before the rows: whoever is behind an owner is asked for each. One that this build cannot read stays in the store as it is.
+  for (const [id, text] of table('crew')) {
+    const read = readDocument(CREW_DOCUMENT, String(text));
+    if (read.ok) u.crewBook.set(id, read.doc);
+  }
+  u.crews = crewsOf(u.crewBook.values());
+
   // Accounts before rows (an owner the directory had never heard of would be put on record as seen now).
   for (const [id, doc] of table('account')) u.accounts.set(id, { ...(decodeDoc(doc) as AccountRec), cpuSpent: [] });
   for (const [id, doc] of table('clock')) u.clocks.set(id, { ...(decodeDoc(doc) as ClockRec), vessels: new Set(), members: new Map(), acceptedBy: new Set() });
@@ -448,6 +481,23 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   for (const [id, doc] of table('session')) {
     const input = (inputs.get(id) as number[] | undefined) ?? [0, 0];
     u.pilots.set(id, { ...(decodeDoc(doc) as PilotRec), lastInputUpMs: input[0]!, lastStampedTick: input[1]! });
+  }
+
+  // One that this build cannot read stays in the store as it is: its account comes in like somebody new.
+  for (const [id, text] of table('person')) {
+    const read = readDocument(PERSON_DOCUMENT, String(text));
+    if (read.ok) u.persons.set(id, { doc: read.doc, island: null, goneUpMs: isGone(sessionOf(u, read.doc.account)) ? read.doc.upMs : null });
+  }
+
+  for (const [key, text] of table('rosterSlot')) {
+    const read = readDocument(ROSTER_SLOT_DOCUMENT, String(text));
+    if (!read.ok) continue;
+    const { format: _, ...slot } = read.doc;
+    u.slots.set(key, slot);
+  }
+  for (const [key, text] of table('booking')) {
+    const read = readDocument(BOOKING_DOCUMENT, String(text));
+    if (read.ok) u.booked.set(key, read.doc);
   }
 
   // Pads: the site files make them; the store holds what an operator set and the timetables.
@@ -500,7 +550,7 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   c.mirrors.clear();
   for (const name of DIRECTORY_TABLES) {
     // (The host's tables are the host's to remember: ./host.ts.)
-    if (HOST_TABLES.includes(name) || (DOCUMENT_TABLES as readonly DirectoryTable[]).includes(name)) continue;
+    if (HOST_TABLES.includes(name) || (!(OWN_DOCUMENTS as readonly DirectoryTable[]).includes(name) && (DOCUMENT_TABLES as readonly DirectoryTable[]).includes(name))) continue;
     const compared = !UNCOMPARED.includes(name);
     const written = new Map<string, string>();
     for (const [key, doc] of stored.rows.get(name) ?? []) written.set(key, compared ? docText(doc) : '');

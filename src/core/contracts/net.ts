@@ -21,9 +21,11 @@
  * `CensusEntry.horizonTick`, `.limitTick`). A value read back from JSON is then the value that was written.
  */
 import type { ConicElements } from '../math/conic';
+import type { Access } from './assembly';
 import type { BodyId, SiteId, VehicleId } from './defs';
 import type { PersonRules } from './person';
 import { SUPPORT_RULES, type SupportRules } from './support';
+import type { EnterRules } from './things';
 
 /** Ticks per second of universe time (1 / PHYSICS_DT). */
 export const TICKS_PER_SECOND = 120;
@@ -639,7 +641,7 @@ export interface UniverseRules {
      * item 3: the tier's numbers were arguments of whoever called `HostMessages.near`). What a session is sent
      * of the vessels outside its island: those within `nearReach` of the pilot's vessel are in the near tier
      * (default 300 km), and beyond it the ships with a pilot and the target; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
-     * (20 km, 10), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
+     * (20 km, 20), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
      * island whose reach time to another owner's vessel is at most `nearWarmTau` is warm and its pilots'
      * controls travel with its samples (60 s; 7.3); `relevantDistance` is the distance of the relevant set
      * until a session subscribes to another (`Subscriptions.relevantDistance`; 2,000 km).
@@ -668,6 +670,9 @@ export interface UniverseRules {
 
   /** How people move. Absent in a library that has no rules of people. Not carried by the `rules` message either: it is a definition, and both ends hold the same. */
   person?: PersonRules;
+
+  /** How people come in. Absent in a library without places to come in at. Not carried by the `rules` message either. */
+  enter?: EnterRules;
 }
 
 /**
@@ -840,7 +845,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     portCooldownTime: 10,
     portCooldownDistance: 1,
     defaultLendPolicy: { lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' },
-    maxCraftPerAssembly: 32,
+    maxCraftPerAssembly: 128,
     maxPartsPerAssembly: 600,
     islandVesselBudget: 64,
   },
@@ -942,7 +947,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     downstreamOutcomeWait: 0.25,
     nearReach: 300_000,
     nearBand: 20_000,
-    nearRate: 10,
+    nearRate: 20,
     nearFarRate: 2,
     nearWarmTau: 60,
     relevantDistance: 2_000_000,
@@ -1219,7 +1224,7 @@ export interface CensusEntry {
   clockId: string | null;
   /** Clock whose island holds the reservation (U4), null when unreserved. */
   reservedBy: string | null;
-  /** Latest tick a visitor may take it to (`liveTick + advanceLimit`); null = no limit (unowned objects: unowned ships, debris). */
+  /** Latest tick the viewer may take it to (`liveTick + advanceLimit`); null = no limit: theirs, or they took it there. */
   limitTick: number | null;
   /** Bounding radius about the centre of mass, m. */
   radius: number;
@@ -1463,6 +1468,8 @@ export interface LinkState {
   state: 'local' | 'offline' | 'connecting' | 'online' | 'reconnecting' | 'queued' | 'takenOver' | 'incompatible' | 'maintenance';
   /** Round trip and the measured input margin (how early inputs arrive for their stamped tick), ms; null when unknown. */
   rttMs: number | null;
+  /** The newest round trip: the shortest of the last minute, and how much longer this one took, ms. A new object for each; none before the first. */
+  line?: { floorMs: number; excessMs: number } | null;
   inputMarginMs: number | null;
   /** Seconds left of the reconnect grace while reconnecting; queue position while queued. */
   graceRemaining: number | null;
@@ -1482,12 +1489,12 @@ export interface LinkState {
 
 /** What the capability gate found. Only vendor, architecture, browser and the reason may leave the client. */
 export interface CapabilityReport {
-  pass: boolean;
-  /** Machine-readable reason of a block and the sentence shown; null when it passed. */
-  reason: 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'deviceFailed' | 'missingApi' | null;
+  /** What the device can draw the world with at best: nothing, the lite renderer, or the full one. */
+  result: 'none' | 'lite' | 'full';
+  /** Machine-readable reason of `none` and the player's sentence; null when something can be drawn. */
+  reason: 'noWebGpu' | 'insecure' | 'noAdapter' | 'noAnswer' | 'missingApi' | 'checkFailed' | null;
   reasonText: string | null;
-  /** The renderer this device can run at best; null when it is blocked. `lacks`: what keeps it from the full one (features, limits, 'mobile', 'core'). */
-  tier: 'full' | 'lite' | null;
+  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'software', 'core', 'safe'. */
   lacks: string[];
   vendor: string;
   architecture: string;
@@ -1495,9 +1502,8 @@ export interface CapabilityReport {
   adapterClass: 'discrete' | 'integrated' | 'unknown';
   features: string[];
   limits: Record<string, number>;
-  /** Browser family and major version; true when it is not Chromium desktop ("not tested on this browser"). */
+  /** Browser family and major version. */
   browser: string;
-  untestedBrowser: boolean;
   mobile: boolean;
   /** Display size in device pixels, device pixel ratio, and the refresh rate once measured. */
   displayPx: [number, number];
@@ -1630,6 +1636,8 @@ export const WIRE_CONSTANTS = {
    * same list is the rule `expiry.accountRetention`.
    */
   removedShipsMax: 64,
+  /** Most ships of its crews and crewmates one `ships` message states to an account. */
+  sharedShipsMax: 64,
 } as const;
 
 // --------------------------------------------------------------------------------------- shared parts
@@ -2216,9 +2224,20 @@ export interface MovedShip {
   movedWallMs: number;
 }
 
+/** A ship of others that the account may fly: a crew's of its own, or a crewmate's. */
+export interface SharedShip {
+  ship: ShipRecord;
+  ownerId: string;
+  access: Access;
+}
+
 export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
+  /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged: a ship given to a crew still takes one of whoever launched it. */
+  slots: number;
+  /** Its crews' first; absent: none, and at most `WIRE_CONSTANTS.sharedShipsMax`. */
+  shared?: SharedShip[];
   /**
    * The ships lost since the account's last session began, oldest first; empty or absent when none was.
    * Stated in the first `ships` of a session and until that session ends (a resume states it again). BOUNDED,

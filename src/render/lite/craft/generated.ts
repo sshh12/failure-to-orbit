@@ -9,7 +9,7 @@ import type { LookMesh, LookPiece, LookSource } from '../../shared/looks';
 import type { FarItem } from '../../vehicle/farModel';
 import { materialDef, meanMaterialDef } from '../../vehicle/materials';
 import { hollowPart, hollowStructure, type BuiltModels, type ModelRequest } from '../../vehicle/modelBuild';
-import type { ModelSource } from '../../vehicle/modelSource';
+import { sharedModelSource, type ModelSource } from '../../vehicle/modelSource';
 import type { PartVisual } from '../../vehicle/parts/types';
 import type { SiteVisual } from '../../vehicle/site';
 import { packMesh } from '../meshes';
@@ -43,6 +43,17 @@ const LIBRARY_PAINT = 'paint';
 const MEAN = '.mean';
 let ownPaint: PbrMaterialDef | null = null;
 
+const kept = new WeakMap<ModelSource, GeneratedLooks>();
+/**
+ * What a source has built for the page. It outlives a renderer: the one that takes the place of a renderer whose graphics card
+ * is gone has the craft from its first frame on, not when a worker has built every part of it once more.
+ */
+export function keptLooks(defs: DefLibrary, report: (message: string) => void, models = sharedModelSource(defs)): GeneratedLooks {
+  let looks = kept.get(models);
+  if (!looks) kept.set(models, (looks = new GeneratedLooks(defs, models, report)));
+  return looks;
+}
+
 export class GeneratedLooks implements LookSource {
   private readonly built = new Map<string, Promise<LookMesh[]>>();
   private readonly offers = new Map<string, readonly FarPiece[]>();
@@ -65,7 +76,11 @@ export class GeneratedLooks implements LookSource {
     const request = this.requestOf(look);
     if (!request) return null;
     let built = this.built.get(look);
-    if (!built) this.built.set(look, (built = this.build(look, request)));
+    if (!built) {
+      this.built.set(look, (built = this.build(look, request)));
+      // (Not for good: a worker that failed may do better for the next renderer.)
+      built.catch(() => this.built.delete(look));
+    }
     return (await built)[level - 1] ?? null;
   }
 
@@ -100,6 +115,11 @@ export class GeneratedLooks implements LookSource {
       this.offers.delete(old);
     }
     return look;
+  }
+
+  /** Nothing is on the screen that this could hold up: all of the page's own part of the work that is there to do. */
+  finish(): void {
+    for (let work = this.todo.shift(); work; work = this.todo.shift()) work();
   }
 
   step(frameIndex: number): void {

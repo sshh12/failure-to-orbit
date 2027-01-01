@@ -285,10 +285,11 @@
       "type": "fairing",
       "panels": 1,
       "impulse": 0,
-      "shields": [
-        "kestrel-capsule",
-        "kestrel-apex-cover"
-      ]
+      "cover": {
+        "radius": 2.05,
+        "yMin": -3.62,
+        "yMax": 0
+      }
     }
   ],
   "visual": {

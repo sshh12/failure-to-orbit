@@ -126,6 +126,16 @@ export type EnterRequest =
   | { kind: 'beside'; account: AccountId }
   | { kind: 'station'; craft: CraftId; station?: string };
 
+/** How people come in: `UniverseRules.enter`, from data/defs/rules/enter.json. */
+export interface EnterRules {
+  /** Where everybody begins, and where whoever has no other place is put. */
+  start: PlaceId;
+  /** Seconds between two ways in from the menu. */
+  again: number;
+  /** How far from a station somebody may be to take it by name, m. */
+  reach: number;
+}
+
 /** What rides in a bay of the launched vehicle, or in a bay of what rides there (a truck on a pallet): depth at most 2. Every one is a craft of its own, with its own id, from the pad on. */
 export interface LoadRequest {
   bay: string;

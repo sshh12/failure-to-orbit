@@ -145,7 +145,7 @@ export async function lobbyVersion(c: pg.Client | pg.PoolClient, schemaName: str
 /**
  * The lobby's schema, made in one transaction where the database holds none and brought up to date in one where its tables are
  * older. One this build knows no way to is refused, with nothing changed. Only the holder of the writer lease calls it: a
- * standby writes nothing.
+ * standby writes nothing but what it flies (./handover.ts).
  */
 export async function openSchema(c: pg.Client | pg.PoolClient, schemaName: string, migrations: typeof MIGRATIONS = MIGRATIONS): Promise<SchemaState> {
   const schema = checkedIdent(schemaName, 'the lobby schema');

@@ -24,7 +24,7 @@ import type { GameFeatures } from './features';
 import type { BootTimeline, Game, LongInterval } from './game';
 import type { LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport } from './loading';
-import type { MenuHost } from './menu';
+import type { MenuHost } from './menuScene';
 import type { FrameBreakdown, FrameStage, FrameTrace, WindowStats } from './timing';
 
 /** What the app's own specs read besides window.__test. */
@@ -195,7 +195,7 @@ declare global {
      * reads it.
      */
     __features?: Readonly<Record<string, RenderFeature>>;
-    /** The menu path's handle: the shell's state with the host's (menu.ts `hooks`), a menu or transit action run as its key would, the host ending the flight. */
+    /** The menu path's handle: the shell's state with the host's (menuScene.ts `hooks`), a menu or transit action run as its key would, the host ending the flight. */
     __menu?: { hooks(): Record<string, unknown>; action(action: string): boolean; endFlight(end: FlightEnd): void; };
     /** The graphics profile: whether the page started one (menu path), what the start found, the profile and the governor state the renderer has in force. */
     __graphics?: () => { started: boolean; state: ReturnType<AppGraphics['state']> | null; applied: ResolutionProfile | null; governor: GovernorReport };

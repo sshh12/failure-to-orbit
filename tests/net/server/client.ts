@@ -106,6 +106,11 @@ export class WireClient {
     return new WireClient(accountId, callsign, privateKey, build, defsHash);
   }
 
+  /** The same player on the page as it is served now: a page joins a server of another build by itself, on a new session (src/app/universeLink.ts). */
+  onBuild(build: string, defsHash: string): WireClient {
+    return new WireClient(this.accountId, this.callsign, this.key, build, defsHash);
+  }
+
   /** The token of the session's last welcome (what a request of a player in flight carries: `authorization: Bearer`). */
   get token(): string | null {
     return this.session.session;

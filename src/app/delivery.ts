@@ -33,13 +33,16 @@
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import type { PackList, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
 import type { TileKey } from '@/core/geo/cubeSphere';
+import { askAgain, OutOfReach, refusal } from '@/core/patience';
 import { sharedPackReader } from '@/render/terrain/sharedReader';
 import { createFetchTileSource } from '@/terrain';
 import { opfsAvailable } from '@/terrain/opfsCache';
 import type { PackSpec } from '@/terrain/packReader';
 import { createPackTileSource, type PackSourceStats, type PackTileSource } from '@/terrain/packSource';
-import { askAgain, OutOfReach, untilReached } from '@/terrain/patience';
+import { untilReached } from '@/terrain/patience';
 import { ENDPOINTS_URL } from './deliveryAhead';
+import { fetchInPieces, type FileStore } from './load/pieces';
+import type { LoadQueue } from './load/queue';
 
 export { ENDPOINTS_URL };
 /** The plain tile tree of a page without packs (tools/server/dataPlugin.ts). */
@@ -54,8 +57,9 @@ export const BRIDGED: readonly { prefix: string; set: string | null }[] = [
 
 /**
  * WHAT WAITS UNTIL THE PAGE LETS IT HAVE THE LINK (a page with a menu; arrivals.ts decides when): files that the features
- * ask for of themselves and draw a smaller copy, or nothing that shows, without. By group, the addresses and how many
- * are on the link at once.
+ * ask for of themselves and draw a smaller copy, or nothing that shows, without. From then on each has its turns in the
+ * page's queue, behind everything a player needs. By group, the addresses and how many are read at once: each is held whole
+ * until it is decoded.
  */
 export const HELD = {
   /** The materials of the grounds, which are drawn in their photographs' colours without. */
@@ -69,44 +73,49 @@ export const HELD = {
 } as const;
 export type HeldGroup = keyof typeof HELD;
 
+/** Whoever answers a held address: the page's reader, which has the line's room itself, or the platform's `fetch`. */
+type Answerer = { read(): Promise<Response> } | { fetch(init: RequestInit): Promise<Response> };
+
 interface Gate {
-  /** Open or shut; what is on the link already goes on. Resolves when nothing of the group is waiting or under way. */
-  let(open: boolean): Promise<void>;
-  send(ask: () => Promise<Response>): Promise<Response>;
+  /** Resolves when nothing of the group is waiting or under way. */
+  open(): Promise<void>;
+  send(pathname: string, from: Answerer): Promise<Response>;
 }
 
-/** Sends what is handed to it in order, `atOnce` answers under way at a time, and nothing new while it is shut. */
-function pacedGate(atOnce: number): Gate {
-  let open = false;
+/** Keeps what is handed to it until it is opened, then sends it through the queue in that order, `atOnce` at a time. */
+function heldGate(atOnce: number, queue: LoadQueue, kept: Promise<FileStore | null>): Gate {
+  let isOpen = false;
+  let next = 0;
   let out = 0;
   const waiting: (() => void)[] = [];
   let emptied: (() => void)[] = [];
   const pump = (): void => {
-    while (open && out < atOnce && waiting.length > 0) {
+    while (isOpen && out < atOnce && waiting.length > 0) {
       out++;
       waiting.shift()!();
     }
-    if (out > 0 || waiting.length > 0) return;
+    if (!isOpen || out > 0 || waiting.length > 0) return;
     for (const done of emptied) done();
     emptied = [];
   };
   return {
-    let(on) {
-      open = on;
+    open() {
+      isOpen = true;
       return new Promise((resolve) => {
         emptied.push(resolve);
         pump();
       });
     },
-    async send(ask) {
+    async send(pathname, from) {
+      const by = next++;
       await new Promise<void>((go) => {
         waiting.push(go);
         pump();
       });
       try {
-        // (Read to its end here: a place is free when the bytes are in, not when the answer begins.)
-        const r = await ask();
-        return new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers });
+        const key = `${pathname}#${by}`;
+        if ('fetch' in from) return await fetchInPieces(queue, { path: pathname, key, lane: 'better', by, ask: from.fetch, kept: await kept });
+        return await queue.ask({ key, lane: 'better', by, bytes: 0, part: true, elsewhere: true, run: () => from.read() });
       } finally {
         out--;
         pump();
@@ -163,12 +172,14 @@ export interface Delivery {
    * workers, which then read from it what it holds. Rejects with the pack's word when it is not the stated one.
    */
   begin(): Promise<void>;
-  /** Whether a held group (`HELD`, a page made with `holdBack`) may take the link now. Resolves when none of it is waiting or under way; at once on any other page. */
-  let(group: HeldGroup, may: boolean): Promise<void>;
+  /** A held group (`HELD`, a page made with a `queue`) has its turns from now on. Resolves when none of it is waiting or under way; at once on any other page. */
+  let(group: HeldGroup): Promise<void>;
   /** The bake of a tile set this page reads (its manifest's content hash), known before any of its data is in. */
   bakeOf(tileset: string): Promise<string | null>;
   /** The reader's counters asked for now (a worker's requests: no network panel of the page shows them); null on plain files. */
   readStats(): Promise<PackSourceStats | null>;
+  /** The reader keeps so many bytes of recent reads from now on. */
+  keepInMemory(bytes: number): void;
   report(): DeliveryReport;
   /** Take the bridge away (the page's `fetch` is the platform's again). */
   dispose(): void;
@@ -189,10 +200,15 @@ export interface DeliveryOptions {
   /** False: no origin-private cache (`&packcache=0`). */
   cache?: boolean;
   /**
-   * True: the addresses of `HELD` are answered only while `let(group, true)` (the menu path). False or absent: at once
-   * (the direct path waits for the sky's cube before its reveal).
+   * The page's queue (the menu path): the addresses of `HELD` are answered after `let(group)` and in their turn, and the reader
+   * keeps to the queue's room on the line. Absent: at once (the direct path waits for the sky's cube before its reveal).
    */
-  holdBack?: boolean;
+  queue?: LoadQueue;
+  /** Where the held files of the page's own server are kept for the next visit. */
+  kept?: Promise<FileStore | null>;
+  /** Bytes the reader keeps on the disk (default `PACK_CACHE_BYTES`) and in its memory (default: its own choice). */
+  cacheBytes?: number;
+  memoryBytes?: number;
   /**
    * The page's reader of a pack description (default: `sharedPackReader` of src/render/terrain, the reader worker
    * the terrain feature and its tile workers read through); null where a page's workers cannot be started.
@@ -217,15 +233,22 @@ const subtleSha256 = async (bytes: Uint8Array): Promise<string> => {
 
 /** The endpoint document of this page; null when the page serves none (404). Any other answer that is not the document is an error. */
 export async function readEndpointDocument(fetchFn: FetchFn, url: string): Promise<EndpointDocument | null> {
-  const res = await fetchFn(url, { cache: 'no-cache' });
+  const cut = (e: unknown): never => {
+    throw new OutOfReach(`the endpoint document ${url} did not arrive: ${(e as Error).message}`);
+  };
+  const res = await fetchFn(url, { cache: 'no-cache' }).catch(cut);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`the endpoint document ${url} answered HTTP ${res.status}`);
-  return parseEndpointDocument(await res.json());
+  if (!res.ok) throw refusal(`the endpoint document ${url}`, res);
+  return parseEndpointDocument(JSON.parse(await res.text().catch(cut)));
 }
 
-/** The first API candidate of the document that serves a pack list; null when none does (`tried` says which were asked). */
+/**
+ * The first API candidate of the document that serves a pack list; null when each of them says that it has none (`tried` says which
+ * were asked). A candidate that gives no answer has not said so: `OutOfReach`, for whoever asks to ask again.
+ */
 export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, pageUrl: string): Promise<{ url: string | null; tried: string[]; bakes: Record<string, string | null> }> {
   const tried: string[] = [];
+  let silent: Error | null = null;
   for (const base of doc.api) {
     const url = new URL('/packs.json', new URL(base, pageUrl)).href;
     tried.push(url);
@@ -235,17 +258,17 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
         const { sets } = (await res.json()) as Partial<Pick<PackList, 'sets'>>;
         return { url, tried, bakes: Object.fromEntries(Object.entries(sets ?? {}).map(([id, s]) => [id, s.contentHash])) };
       }
-    } catch {
+      if (res.status !== 404) silent ??= refusal(`the pack list ${url}`, res);
+    } catch (e) {
       // A candidate that cannot be reached is followed by the next one (the document's order).
+      silent ??= new OutOfReach(`the pack list ${url} did not arrive: ${(e as Error).message}`);
     }
   }
+  if (silent) throw silent;
   return { url: null, tried, bakes: {} };
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
-const WAITED_OUT_S = 60;
 
 /** The boot pack's bytes, checked against the length and the hash the endpoint document states. */
 export async function fetchBootPack(
@@ -260,10 +283,7 @@ export async function fetchBootPack(
     throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
   };
   const res = await fetchFn(url).catch(cut);
-  if (!res.ok) {
-    const passes = (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
-    throw new (passes ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
-  }
+  if (!res.ok) throw refusal(`the boot pack ${url}`, res);
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
   if (reader) {
@@ -345,10 +365,10 @@ export function bridgeFileSets(
         const pathname = url.pathname;
         const slash = rest.indexOf('/');
         const read = (): Promise<Response> => (b.set !== null ? answer(i, b.set, rest, pathname) : answer(i, slash < 0 ? rest : rest.slice(0, slash), slash < 0 ? '' : rest.slice(slash + 1), pathname));
-        return gateOf(pathname)?.send(read) ?? read();
+        return gateOf(pathname)?.send(pathname, { read }) ?? read();
       }
       const gate = gateOf(url.pathname);
-      if (gate) return gate.send(() => platform.call(scope, input, init));
+      if (gate) return gate.send(url.pathname, { fetch: (more) => platform.call(scope, input, { ...init, ...more, headers: { ...Object.fromEntries(new Headers(init?.headers)), ...Object.fromEntries(new Headers(more.headers)) } }) });
     }
     return platform.call(scope, input, init);
   };
@@ -401,25 +421,28 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
       let: () => Promise.resolve(),
       bakeOf: async (tileset) => (await files.manifest(tileset)).contentHash,
       readStats: () => Promise.resolve(null),
+      keepInMemory: () => undefined,
       report: () => ({ kind: 'fetch', reason, build: endpoints?.build ?? null, packListUrl: null, cache: false, bootPack: null, packs: null, reader: null, bridge: [], bridgedFiles: [], heights: { ...heights } }),
       dispose: () => undefined,
     };
   };
 
   if (o.askEndpoints === false) return plain(null, 'the dev server serves plain tile files, and its endpoint document was not asked for (&endpoints=1 asks)');
-  const endpoints = await readEndpointDocument(o.fetch, new URL(ENDPOINTS_URL, o.pageUrl).href);
+  // (A start waits for a server that is waking up or a line that dropped a request: the plain files are a development server's.)
+  const patiently = <T,>(ask: () => Promise<T>): Promise<T> => askAgain(ask, sleep, (e) => e instanceof OutOfReach);
+  const endpoints = await patiently(() => readEndpointDocument(o.fetch, new URL(ENDPOINTS_URL, o.pageUrl).href));
   if (!endpoints) return plain(null, 'this page serves no endpoint document');
-  const list = await findPackList(o.fetch, endpoints, o.pageUrl);
+  const list = await patiently(() => findPackList(o.fetch, endpoints, o.pageUrl));
   if (list.url === null) return plain(endpoints, `the endpoint document names no address that serves a pack list: asked ${list.tried.join(', ') || 'none (its "api" list is empty)'}`);
 
   const cache = (o.cache ?? true) && opfsAvailable();
-  const spec: TileSourceSpec = { kind: 'pack', packListUrl: list.url, cache: cache ? { kind: 'opfs', maxBytes: PACK_CACHE_BYTES } : null };
+  const spec: TileSourceSpec = { kind: 'pack', packListUrl: list.url, cache: cache ? { kind: 'opfs', maxBytes: o.cacheBytes ?? PACK_CACHE_BYTES } : null, ...(o.memoryBytes !== undefined ? { memoryBytes: o.memoryBytes } : {}) };
   // ONE READER FOR THE PAGE: the same description the terrain feature gets
   // names the same reader worker, so the height authority, the bridge, the feature and its tile workers read
   // every byte range once, the boot pack handed over here answers all of them, and the reader is the
   // origin-private cache's one writer (what the terrain reads is kept for the next visit). A page whose workers
   // cannot be started reads through a source of this thread's, without the cache, and says so.
-  const shared = (o.reader ?? sharedPackReader)({ packListUrl: list.url, cache: spec.cache ?? null });
+  const shared = (o.reader ?? sharedPackReader)({ packListUrl: list.url, cache: spec.cache ?? null, ...(spec.memoryBytes !== undefined ? { memoryBytes: spec.memoryBytes } : {}) });
   const packs: PackTileSource & { readStats?(): Promise<PackSourceStats> } = shared ?? untilReached(createPackTileSource({ packListUrl: list.url, cache: null }), sleep);
   if (!shared) log('[app] delivery: no reader worker on this page; the packs are read on the main thread, without the origin-private cache');
   const wantBoot = o.bootPack ?? true;
@@ -454,8 +477,17 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
     file: (tileset, relPath) => begin().then(() => packs.file(tileset, relPath)),
     sets: () => packs.sets(),
   };
-  const groups = o.holdBack ? (Object.keys(HELD) as HeldGroup[]) : [];
-  const gates = new Map(groups.map((g) => [g, pacedGate(HELD[g].atOnce)]));
+  const readStats = (): Promise<PackSourceStats> => (packs.readStats ? packs.readStats() : Promise.resolve(packs.stats()));
+  const { queue } = o;
+  queue?.carrier({
+    allow: (onWay) => packs.limit({ onWay }),
+    read: async () => {
+      const s = await readStats();
+      return { received: Object.values(s.bytesReceived).reduce((a, b) => a + b, 0), onWay: s.onWay };
+    },
+  });
+  const groups = queue ? (Object.keys(HELD) as HeldGroup[]) : [];
+  const gates = new Map(queue ? groups.map((g) => [g, heldGate(HELD[g].atOnce, queue, o.kept ?? Promise.resolve(null))]) : []);
   const bridge = bridgeFileSets(o.scope ?? (globalThis as { fetch: FetchFn }), gated, o.pageUrl, now, (pathname) => gates.get(groups.find((g) => HELD[g].test.test(pathname))!) ?? null);
   log(`[app] delivery: packs from ${list.url}${cache ? ', cached in the origin-private file system' : ''}${wantBoot ? '' : ', no boot pack'}`);
   return {
@@ -468,9 +500,10 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
     heights,
     boot,
     begin,
-    let: (group, may) => gates.get(group)?.let(may) ?? Promise.resolve(),
+    let: (group) => gates.get(group)?.open() ?? Promise.resolve(),
     bakeOf: (tileset) => Promise.resolve(list.bakes[tileset] ?? null),
-    readStats: () => (packs.readStats ? packs.readStats() : Promise.resolve(packs.stats())),
+    readStats,
+    keepInMemory: (bytes) => packs.limit({ memory: bytes }),
     report: () => ({
       kind: 'pack',
       reason: null,

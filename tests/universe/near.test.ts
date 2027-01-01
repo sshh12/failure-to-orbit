@@ -1,0 +1,201 @@
+/** What a session is told of the place it looks at, whoever it is and whether or not anybody of its own is there. */
+import { describe, expect, it } from 'vitest';
+import type { NearSetMessage } from '@/core/contracts/wire';
+import { quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { FrameTable } from '@/universe/frameTable';
+import { HostMessages } from '@/universe/messages';
+import type { NearTier } from '@/universe/near';
+import { TPS } from './fixtures';
+import { FERRY, hostRig, type HostRig } from './hostRig';
+import { place, stand } from './parked';
+import { NEAR_GRIDS } from './replica';
+
+type Entry = NearSetMessage['entries'][number];
+const said = (t: NearTier, is: Entry['is']): string[] => (t.set?.entries ?? []).filter((e) => e.is === is).map((e) => e.id).sort();
+const sampled = (t: NearTier): string[] => [...(t.near?.vessels ?? []), ...(t.far?.vessels ?? [])].map((v) => v.id).sort();
+const options = { reach: 5_000, nearBand: 2_000, ...NEAR_GRIDS };
+
+/** A place on the ground in the frame of its body. */
+function ground(rg: HostRig, north: number, east: number): Vec3 {
+  const { latitude, longitude } = place(rg, north, east);
+  return v3.scale({ x: Math.cos(latitude) * Math.cos(longitude), y: Math.cos(latitude) * Math.sin(longitude), z: Math.sin(latitude) }, rg.system.body(rg.moon).radius);
+}
+
+describe('the place a session looks at', () => {
+  it('is nowhere until it says so; then what is about it is told, and with another place what is near both is not told again', async () => {
+    const rg = await hostRig();
+    for (const [i, north] of [0, 4_000, 8_000].entries()) stand(rg, `p-${i}`, 'owner', north, 0);
+    await rg.fly(0.2);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    expect(feed.near('ann', options).set).toBeNull();
+
+    feed.look('ann', { mode: 'follow', craft: 'p-0' });
+    expect(said(feed.near('ann', options), 'rest')).toEqual(['p-0', 'p-1']);
+    feed.look('ann', { mode: 'follow', craft: 'p-2' });
+    const moved = feed.near('ann', options);
+    expect(said(moved, 'rest')).toEqual(['p-2']);
+    expect(said(moved, 'gone')).toEqual(['p-0']);
+
+    // The same place by its coordinates on the ground, and as a point that does not turn with the body.
+    const at = ground(rg, 8_000, 0);
+    const tick = rg.u.liveTick();
+    feed.look('ann', { mode: 'free', clock: rg.u.live.id, frame: { kind: 'body', body: rg.moon }, pos: [at.x, at.y, at.z], vel: [0, 0, 0] });
+    expect(feed.near('ann', options).set).toBeNull();
+    const r = quat.rotate(rg.host.frames.orientAt(rg.moon, tick / TPS), at);
+    feed.look('ann', { mode: 'free', clock: rg.u.live.id, frame: { kind: 'orbit', body: rg.moon }, pos: [r.x, r.y, r.z], vel: [0, 0, 0] });
+    expect(feed.near('ann', options).set).toBeNull();
+
+    feed.look('ann', { mode: 'follow', craft: 'no such craft' });
+    expect(said(feed.near('ann', options), 'gone')).toEqual(['p-1', 'p-2']);
+  });
+
+  it('is where one\'s own person is, once there is one', async () => {
+    const rg = await hostRig();
+    stand(rg, 'far-off', 'owner', 100_000, 0);
+    stand(rg, 'beside', 'owner', 3_000, 0);
+    stand(rg, 'own', 'ann', 0, 0, 300, FERRY);
+    await rg.fly(0.2);
+    const feed = new HostMessages(rg.host);
+    rg.u.connect('ann', 'ANN');
+    feed.look('ann', { mode: 'follow', craft: 'far-off' });
+    expect(said(feed.near('ann', options), 'rest')).toEqual(['far-off']);
+    rg.seat('ann', 'own');
+    await rg.fly(0.2);
+    const tier = feed.near('ann', options);
+    expect([said(tier, 'rest'), said(tier, 'gone')]).toEqual([['beside'], ['far-off']]);
+  });
+
+  it('shows a craft that is falling as it moves, and says where it stands when it has come down', async () => {
+    const rg = await hostRig();
+    stand(rg, 'mark', 'owner', 0, 0);
+    stand(rg, 'hopper', 'bob', 1_000, 0, 3);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 'mark' });
+    rg.seat('bob', 'hopper');
+    await rg.fly(0.2);
+    expect(sampled(feed.near('ann', options))).toEqual(['hopper']);
+    let landed: NearTier | null = null;
+    for (let k = 0; k < 300 && landed === null; k++) {
+      await rg.fly(0.2);
+      const tier = feed.near('ann', { ...options, far: k % 3 === 0 });
+      if (said(tier, 'rest').includes('hopper')) landed = tier;
+      else expect(sampled(tier)).toContain('hopper');
+    }
+    expect(landed).not.toBeNull();
+    expect(sampled(landed!)).not.toContain('hopper');
+    await rg.fly(2);
+    expect(feed.near('ann', options)).toEqual({ frames: null, set: null, origins: [], near: null, far: null });
+  });
+
+  it.each(['on the ground', 'in orbit'])('stays where the pilot\'s own ship ended, %s, until they go or some minutes have passed', async (where) => {
+    const rg = await hostRig();
+    const begin = (own: string, beside: string, k: number): void => {
+      if (where === 'in orbit') {
+        rg.ship(own, 'ann', { x: 0, y: 0, z: 20_000 * k });
+        rg.ship(beside, 'owner', { x: 0, y: 3_000, z: 20_000 * k });
+      } else {
+        stand(rg, own, 'ann', 20_000 * k, 0, 0, FERRY);
+        stand(rg, beside, 'owner', 20_000 * k, 3_000);
+      }
+    };
+    const feed = new HostMessages(rg.host);
+    // (Less than the ground turns away under a place that does not turn with it.)
+    const near = { ...options, reach: 3_500 };
+    const here = new Set<string>();
+    const listen = (): void => {
+      for (const e of feed.near('ann', near).set?.entries ?? []) if (e.is === 'gone') here.delete(e.id);
+        else here.add(e.id);
+    };
+    const end = async (own: string): Promise<void> => {
+      rg.u.remove(own, 'destroyed', true);
+      rg.host.settle();
+      await rg.fly(1, listen);
+    };
+    begin('first', 'neighbour', 0);
+    rg.seat('ann', 'first');
+    await rg.fly(1, listen);
+    expect([...here]).toEqual(['neighbour']);
+    await end('first');
+    await rg.fly(240, listen);
+    expect([...here]).toEqual(['neighbour']);
+    await rg.fly(90, listen);
+    expect([...here]).toEqual([]);
+    expect(feed.stream.looks('ann')).toBe(false);
+
+    begin('second', 'other', 1);
+    rg.seat('ann', 'second');
+    await rg.fly(1, listen);
+    await end('second');
+    expect([...here]).toEqual(['other']);
+    feed.leaves('ann');
+    await rg.fly(1, listen);
+    expect([...here]).toEqual([]);
+  });
+
+  it('says how a ship is built once, again when it has parted, and the same of what came off it', async () => {
+    const rg = await hostRig();
+    rg.ship('s', 'bob', undefined, undefined, FERRY);
+    rg.seat('bob', 's');
+    rg.run(0.2);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 's' });
+    const built = (t: NearTier): Map<string, number> => new Map(t.set?.entries.flatMap((e) => (e.is === 'came' ? [[e.id, e.revision] as const] : [])));
+    const first = built(feed.near('ann', options));
+    expect([...first.keys()]).toEqual(['s']);
+    rg.run(2);
+    expect(built(feed.near('ann', options)).size).toBe(0);
+
+    rg.host.input('bob', { kind: 'command', vesselId: 's', command: { kind: 'stage' } });
+    const after = new Map<string, number>();
+    for (let k = 0; k < 50; k++) {
+      rg.run(0.2);
+      for (const [id, revision] of built(feed.near('ann', options))) after.set(id, revision);
+    }
+    expect(after.size).toBeGreaterThan(1);
+    expect(after.get('s')).not.toBe(first.get('s'));
+    // (A page that asks for what it was told of gets just that.)
+    for (const [id, revision] of after) expect(feed.stream.structures.source(id)).toMatchObject({ revision });
+    // (Its motors have burnt out by now.)
+    rg.run(2);
+    expect(built(feed.near('ann', options)).size).toBe(0);
+  });
+
+  it('is told bit by bit where the line is thin, the nearest first', async () => {
+    const rg = await hostRig();
+    for (let i = 0; i < 60; i++) stand(rg, `p-${String(i).padStart(2, '0')}`, 'owner', i * 80, 0);
+    await rg.fly(0.2);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 'p-00' });
+    const order: string[] = [];
+    for (let k = 0; k < 200; k++) {
+      const tier = feed.near('ann', { ...options, far: k % 10 === 0, budget: 4_000, pass: rg.u.up + k * 50 });
+      if (k === 0) expect(said(tier, 'rest').length).toBeLessThan(30);
+      for (const e of tier.set?.entries ?? []) if (e.is === 'rest') order.push(e.id);
+    }
+    expect(order).toHaveLength(60);
+    expect(order.slice(0, 10).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `p-0${i}`));
+  });
+});
+
+describe('the numbers of the frames of a session', () => {
+  it('a place on a body is told by the anchor in its neighbourhood, and a number stands for another place only when it was idle', () => {
+    let now = 0;
+    const table = new FrameTable(() => now);
+    const first = table.placeOf('b', { x: 1000.25, y: 0, z: 0 }, 100)!;
+    expect(table.placeOf('b', { x: 1050, y: 60, z: 0 }, 100)!.frame).toBe(first.frame);
+    expect(table.take()!.entries).toEqual([{ index: first.frame, ref: { kind: 'body', body: 'b' }, anchor: { x: 1000, y: 0, z: 0 } }]);
+    const frames = new Set([first.frame]);
+    let k = 1;
+    for (let place = table.placeOf('b', { x: 0, y: 1000 * k, z: 0 }, 100); place !== null; place = table.placeOf('b', { x: 0, y: 1000 * ++k, z: 0 }, 100)) frames.add(place.frame);
+    expect(frames.size).toBe(k);
+    // (A craft's part still gets a number of its own.)
+    expect(frames.has(table.numberOf({ kind: 'part', craft: 'c', part: 'p' }))).toBe(false);
+    now = 3000;
+    expect(table.placeOf('b', { x: 0, y: 1000 * k, z: 0 }, 100)!.frame).toBe(first.frame);
+  });
+});

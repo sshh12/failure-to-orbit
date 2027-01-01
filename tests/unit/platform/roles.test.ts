@@ -272,6 +272,7 @@ describe('the shell role against the bucket stand-in', () => {
       name: 'shell',
       env: {
         STATIC_DIR: client,
+        PACK_DIR: path.join(tmp, 'held'),
         BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'),
         PACKS_BUCKET: 'packs',
         PACKS_ENDPOINT: standIn.url,
@@ -320,13 +321,13 @@ describe('the shell role against the bucket stand-in', () => {
       gate: ['https://gate-a.example', 'https://gate-b.example'],
       api: ['https://api.example'],
       pub: ['https://pub.example'],
-      bootPack: { url: `/boot/${bootHash}.pack`, hash: bootHash, bytes: boot.length },
+      bootPack: { url: `/pack/${bootHash}.pack`, hash: bootHash, bytes: boot.length },
     });
   });
 
-  it('index.html is no-cache, hashed assets immutable, both cross-origin isolated', async () => {
+  it('hashed assets are immutable, the page is asked for again by every browser, both cross-origin isolated', async () => {
     const i = await fetch(`${base}/`);
-    expect(i.headers.get('cache-control')).toBe('no-cache');
+    expect(i.headers.get('cache-control')).toMatch(/max-age=0, must-revalidate/);
     expect(i.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
     expect(HASHED_ASSET.test('/assets/main-AbCdEf12.js')).toBe(true);
     const a = await fetch(`${base}/assets/main-AbCdEf12.js`);
@@ -335,7 +336,7 @@ describe('the shell role against the bucket stand-in', () => {
   });
 
   it('a query string on a hashed route gets 404 with no body', async () => {
-    for (const p of [`/assets/main-AbCdEf12.js?v=1`, `/boot/${bootHash}.pack?x`, `/p/${packHash}?a=1`, `/p/${packHash}/${S2}/0?b`]) {
+    for (const p of [`/assets/main-AbCdEf12.js?v=1`, `/pack/${bootHash}.pack?x`, `/p/${packHash}?a=1`, `/p/${packHash}/${S2}/0?b`]) {
       const r = await fetch(`${base}${p}`);
       expect(r.status, p).toBe(404);
       expect((await r.arrayBuffer()).byteLength, p).toBe(0);
@@ -369,9 +370,9 @@ describe('the shell role against the bucket stand-in', () => {
     expect(Number(after.headers.get('retry-after'))).toBe(4 * 3600);
     expect((await fetch(`${base}/`)).status).toBe(200); // the page itself still answers
     // boot pack: two copies a day, then a redirect to a presigned bucket URL
-    expect((await fetch(`${base}/boot/${bootHash}.pack`)).status).toBe(200);
-    expect((await fetch(`${base}/boot/${bootHash}.pack`)).status).toBe(200);
-    const redirect = await fetch(`${base}/boot/${bootHash}.pack`, { redirect: 'manual' });
+    expect((await fetch(`${base}/pack/${bootHash}.pack`)).status).toBe(200);
+    expect((await fetch(`${base}/pack/${bootHash}.pack`)).status).toBe(200);
+    const redirect = await fetch(`${base}/pack/${bootHash}.pack`, { redirect: 'manual' });
     expect(redirect.status).toBe(302);
     const loc = redirect.headers.get('location')!;
     expect(loc).toContain('X-Amz-Signature=');
@@ -393,7 +394,7 @@ describe('the shell role against the bucket stand-in', () => {
     t = Date.UTC(2026, 10, 13, 0, 0, 1);
     expect((await fetch(`${base}/p/${packHash}/${S2}/2`)).status).toBe(200);
     expect((await fetch(`${base}/assets/main-AbCdEf12.js`)).status).toBe(200);
-    expect((await fetch(`${base}/boot/${bootHash}.pack`)).status).toBe(200);
+    expect((await fetch(`${base}/pack/${bootHash}.pack`)).status).toBe(200);
     const snap = egress.snapshot();
     expect(snap.day).toBe('2026-11-13');
   });

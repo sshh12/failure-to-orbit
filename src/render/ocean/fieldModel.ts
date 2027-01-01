@@ -17,9 +17,9 @@
  *    with scale as in two-dimensional turbulence, so the small eddies bend the streamlines of the large ones
  *    rather than break them into rings). Its level sets are the streamlines;
  *  - mesoscale wind (110 km and 30 km): log-normal changes of the wind sea;
- *  - where the wind is light, slick FILAMENTS: single lines near the streamlines psi = const (the level sets of psi
- *    plus a MEANDER of a few hundred metres: wind and waves push a film about, and without it the bundles were the
- *    exactly parallel, evenly spaced contours of a map; round of 2026-12-02), at most one per 1 / FIELD.lines of
+ *  - where the wind is light (FIELD.filmWind0), slick FILAMENTS: single lines near the streamlines psi = const (the
+ *    level sets of psi plus a MEANDER of a few hundred metres: wind and waves push a film about, and without it the
+ *    bundles are the exactly parallel, evenly spaced contours of a map), at most one per 1 / FIELD.lines of
  *    psi, each with its own place, width (tens to a few hundred metres on the sea, wider where the current is
  *    slow, soft-edged), strength, and stretches where it is faint or thins to nothing; and FRONTS: bands between
  *    two streamlines, calm behind a sharp edge and returning to the open sea's roughness over a feathered one;
@@ -33,6 +33,8 @@
  */
 
 export interface FieldParams {
+  /** Wind speed U10 (m/s) of the body's sea. */
+  windSpeed: number;
   /** Log amplitude of the mesoscale wind term. */
   windVariability: number;
   /** Depth of fronts (0..1). */
@@ -47,6 +49,12 @@ export interface FieldParams {
 export const FIELD = {
   wind: 110000,
   wind2: 30000,
+  /**
+   * Local wind (m/s) up to which surface films lie whole, and from which breaking water has mixed them under
+   * (Romano 1996, open sea: slicks below 5 m/s only, none above 6).
+   */
+  filmWind0: 5,
+  filmWind1: 6,
   /** Eddy sizes of the stream function, and the amplitudes of the two finer octaves relative to the first. */
   psi0: 42000,
   psi1: 13000,
@@ -57,10 +65,8 @@ export const FIELD = {
   lines: 34,
   /**
    * Filaments come in bundles: runs of lineBundle cells, a share lineDense of which are dense (a cell of a dense run
-   * holds a filament with probability lineInBundle, of the others with lineOutside). (Until the round of
-   * 2026-12-02: half of the runs dense with 0.85 of their cells filled, and every filament an exact level set of the
-   * stream function: from 20 km up the bundles were five to eight evenly spaced, exactly parallel hairlines that
-   * closed into concentric rings around every eddy, the contours of a map.)
+   * holds a filament with probability lineInBundle, of the others with lineOutside). With half of the runs dense and most of
+   * their cells filled, the bundles would read from 20 km up as the contours of a map.
    */
   lineBundle: 6,
   lineDense: 0.35,
@@ -248,14 +254,13 @@ export function fieldRaw(x: number, y: number, p: FieldParams, footprint: number
   const ow = fieldOctave(major, F.wind2);
   if (ow > 0) n1 = fieldNoise2(x / F.wind2 + 1.9, y / F.wind2 + 5.3, 12) * ow;
   const wind = Math.exp(1.3 * p.windVariability * (n0 + 0.5 * n1));
-  // Surface films survive where the wind is light: fronts only there, filaments over a wider range of wind.
-  const calm = smoothstep(0.35, -0.1, n0);
-  const active = smoothstep(0.45, -0.3, n0);
+  // (The slope variance goes with the wind speed, so the field's wind term is the local wind over the sea's.)
+  const films = smoothstep(F.filmWind1, F.filmWind0, p.windSpeed * wind);
   const st = fieldStream(x, y, major);
   let slick = 0;
   let front = 0;
   {
-    if (active > 0) {
+    if (films > 0) {
       // The function the filaments are level sets of: the stream function with the meander (FIELD.meander0).
       const fl = fieldFilamentStream(x, y, major, st);
       const psiL = fl.psi;
@@ -293,9 +298,9 @@ export function fieldRaw(x: number, y: number, p: FieldParams, footprint: number
       }
       const many = smoothstep(0.8, 1.6, fpv);
       // (Where the CURRENT is slow, whatever the meander adds to the gradient.)
-      slick = (Math.min(cov, 1) * (1 - many) + F.lineMean * many) * active * smoothstep(F.lineSlow0, F.lineSlow1, Math.hypot(st.gx, st.gy));
+      slick = (Math.min(cov, 1) * (1 - many) + F.lineMean * many) * films * smoothstep(F.lineSlow0, F.lineSlow1, Math.hypot(st.gx, st.gy));
     }
-    if (calm > 0) {
+    if (films > 0) {
       // Fronts: one long line (a level set of a slow noise, bent by the currents), calm right behind it, the open
       // sea's roughness again some kilometres further on. Distances from the function's value over its gradient.
       const zf = fieldNoise2G(x / F.front + 2.7, y / F.front + 6.1, 18);
@@ -306,7 +311,7 @@ export function fieldRaw(x: number, y: number, p: FieldParams, footprint: number
       const d = phi / pl;
       const ax = Math.abs(px * vx + py * vy) / pl;
       const edge = Math.max(Math.sqrt((major * ax) ** 2 + footprint * footprint * (1 - ax * ax)), F.frontEdge);
-      front = smoothstep(-edge, edge, d) * Math.exp(-Math.max(d, 0) / F.frontTail) * calm;
+      front = smoothstep(-edge, edge, d) * Math.exp(-Math.max(d, 0) / F.frontTail) * films;
     }
   }
   // Gusts (cat's paws): broad and weak.

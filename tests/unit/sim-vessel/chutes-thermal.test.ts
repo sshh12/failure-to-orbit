@@ -283,6 +283,28 @@ describe('heating of a vessel', () => {
     expect(vela.temps[0]! - 290).toBeLessThan(5);
   });
 
+  it('the heat on a tumbling stack swells and fades as it turns, and never jumps from one step to the next', () => {
+    // (So thin that the stack stays whole broadside on.)
+    const env = makeEnv({ mu: 1, atmosphere: { rho0: 2e-5, scaleHeight: 1e12, temperature: 220, top: 1e9 }, heating });
+    const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 3 });
+    v.hold = null;
+    const parts = v.parts.length;
+    let last = 0;
+    for (let angle = 0; angle < 2 * Math.PI; angle += 0.8 * DT) {
+      v.r = { x: 0, y: env.radius + 78000, z: 0 };
+      v.v = { x: 6500, y: 0, z: 0 };
+      v.w = v3.zero();
+      v.q = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, angle);
+      for (const p of v.parts) p.temps.fill(300);
+      run(v, env, DT, controls());
+      const flux = v.aero.heatFlux;
+      if (last > 0) expect(Math.max(flux, last) / Math.min(flux, last), `at ${(angle / DEG).toFixed(0)} degrees`).toBeLessThan(1.15);
+      last = flux;
+    }
+    expect(last).toBeGreaterThan(1e4);
+    expect(v.parts.length).toBe(parts);
+  });
+
   it('parts radiate to their environment and plasma intensity follows the flux', () => {
     const env = makeEnv({ heating });
     const v = capsule(env, 8, 400000, 0);

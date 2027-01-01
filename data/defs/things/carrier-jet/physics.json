@@ -1,5 +1,5 @@
 {
-  "$comment": "Empty and dry. The strut and its tyre share the give of a leg: each spring here is the strut alone. The gear hangs down while its channel is 1, so its drive takes 1 less the control. The rate of a joint with a curve is in the unit of its channel: the gear is in in five seconds.",
+  "$comment": "Empty and dry. The strut and its tyre share the give of a leg: each spring here is the strut alone. The gear hangs down while its channel is 1, so its drive takes 1 less the control. The rate of a joint with a curve is in the unit of its channel: the gear is in in five seconds. The nozzle is that of an engine of its class, standing, at full dry power: throat 264 square inches, exit 1.32 times that (NASA TM 4538, table 4).",
   "name": "Skua",
   "dryMass": 10810,
   "comOffset": [0, 0, 0],
@@ -35,7 +35,8 @@
     { "pos": [0, -3, 0], "radius": 1.1 }
   ],
   "modules": [
-    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "power" }, "on": { "channel": "engine" } }, "cycle": "jet", "at": [0, -7, 0], "dir": [0, 1, 0], "mil": 97800, "max": 157400, "idle": 4400, "milAt": 0.8, "TR": 1.07, "tau": 0.9, "sfc": 2.3e-5, "needs": "oxygen", "fuel": "JetFuel" },
+    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "power" }, "on": { "channel": "engine" } }, "cycle": "jet", "at": [0, -7, 0], "dir": [0, 1, 0], "mil": 97800, "max": 157400, "idle": 4400, "milAt": 0.8, "TR": 1.07, "tau": 0.9, "sfc": 2.3e-5, "needs": "oxygen", "fuel": "JetFuel",
+      "nozzle": { "marks": ["nozzle-l", "nozzle-r"], "throatDiameter": 0.466, "exitDiameter": 0.535, "pressureRatio": 2.7, "look": "plume.jet-reheat" } },
     { "type": "surface", "id": "pitch", "channel": "pitch", "rate": 1.6, "bind": { "to": { "channel": "pitch" } } },
     { "type": "surface", "id": "roll", "channel": "roll", "rate": 4, "bind": { "to": { "channel": "roll" } } },
     { "type": "surface", "id": "yaw", "channel": "yaw", "rate": 2, "bind": { "to": { "channel": "yaw" } } },

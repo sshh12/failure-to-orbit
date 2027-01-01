@@ -12,6 +12,7 @@
  *                         one of its pads, a restored row on one) until the shard rests: a craft is put on its pad
  *                         the moment the directory seats it, and a seat cannot wait for a tile, so whoever asks
  *                         for one waits here first (the island of nobody else waits with it).
+ *   a SPOT                where somebody comes in on foot, from their request on, for the next ones as well.
  *
  * REST (`rest`): the shard has been quiet for the idle interval. Every site's pads and every home body that
  * carries no site are let go, and the launch bodies are RELEASED AND LOADED AGAIN, which is the one way the
@@ -25,7 +26,7 @@
  * (the cap is smaller than what the simulation is promised) and rejects.
  */
 import type { TerrainLoadResult, TerrainProvider } from '@/core/contracts/terrain';
-import type { Vec3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyFrames } from '@/sim/island/frames';
 import { AWAY_COLLISION_TILES } from '@/terrain/provider';
 
@@ -50,6 +51,19 @@ export interface GroundDeps {
 }
 
 const LOADED: TerrainLoadResult = { ok: true };
+
+/** The ground around a point where somebody comes in on foot, m, and how many such points are held: the ones that were asked about longest ago make room. */
+const SPOT_RADIUS = 40;
+const SPOTS_HELD = 24;
+
+interface Spot {
+  slot: string;
+  bodyId: string;
+  dir: Vec3;
+  /** Its radius as a distance between two directions. */
+  near: number;
+}
+const covers = (s: Spot, bodyId: string, dir: Vec3): boolean => s.bodyId === bodyId && v3.dist(s.dir, dir) <= s.near;
 
 /**
  * The home bodies that have ground, and those of them that carry a launch site, sorted. WHICH BODIES ARE HOME IS
@@ -86,6 +100,10 @@ export class ShardGround {
   private up = false;
   private readonly sites = new Map<string, Promise<TerrainLoadResult>>();
   private readonly sitesIn = new Set<string>();
+  /** The one that was asked about last stands last. */
+  private readonly spots: Spot[] = [];
+  private readonly spotsDue: (Spot & { load: Promise<TerrainLoadResult> })[] = [];
+  private spotNo = 0;
   /** Wakes and rests follow one another: each begins when the one before it has ended. */
   private chain: Promise<void> = Promise.resolve();
   readonly counts = { wakes: 0, rests: 0, sitesLoaded: 0, sitesRefused: 0, lastWakeMs: 0, lastRestMs: 0, lastSiteMs: 0 };
@@ -128,6 +146,7 @@ export class ShardGround {
     const next = this.chain.then(async () => {
       const t0 = this.deps.now();
       const terrain = this.deps.terrain;
+      for (const { slot } of this.spots.splice(0)) terrain.release(slot);
       for (const site of [...this.sites.keys()]) for (const pad of this.deps.pads(site)) terrain.release(`shard/pad:${pad.key}`);
       this.sites.clear();
       this.sitesIn.clear();
@@ -179,6 +198,44 @@ export class ShardGround {
       if (mine()) this.sites.delete(siteId);
     });
     return job;
+  }
+
+  /**
+   * The ground where somebody comes in on foot: held around `dir` from here on, for the next ones too. `radius`: of the body, m.
+   * Resolves like `site`. Whoever comes in there meanwhile waits for the same ground: a crowd at one place takes the room of one.
+   */
+  spot(bodyId: string, dir: Vec3, radius: number): Promise<TerrainLoadResult> {
+    if (this.spots.some((s) => covers(s, bodyId, dir))) return Promise.resolve(LOADED);
+    const due = this.spotsDue.find((s) => covers(s, bodyId, dir));
+    if (due) return due.load;
+    const spot: Spot = { slot: `shard/spot:${++this.spotNo}`, bodyId, dir, near: SPOT_RADIUS / radius };
+    const load = this.loadSpot(spot).finally(() => void this.spotsDue.splice(this.spotsDue.findIndex((s) => s.slot === spot.slot), 1));
+    this.spotsDue.push({ ...spot, load });
+    return load;
+  }
+
+  private async loadSpot(spot: Spot): Promise<TerrainLoadResult> {
+    const { terrain } = this.deps;
+    const r = await terrain.loadDisc(spot.bodyId, spot.dir, SPOT_RADIUS, spot.slot).catch((e: unknown) => {
+      // (Whoever asks again does so under another slot: what this one has in memory would stay for good.)
+      terrain.release(spot.slot);
+      throw e;
+    });
+    if (!r.ok || !this.up) {
+      terrain.release(spot.slot);
+      return r;
+    }
+    this.spots.push(spot);
+    if (this.spots.length > SPOTS_HELD) terrain.release(this.spots.shift()!.slot);
+    return r;
+  }
+
+  /** The surface feet meet, m over the body's reference radius, where a `spot` is held; null elsewhere: what is said here is final. */
+  heightAt(bodyId: string, dir: Vec3): number | null {
+    const i = this.spots.findIndex((s) => covers(s, bodyId, dir));
+    if (i < 0) return null;
+    this.spots.push(...this.spots.splice(i, 1));
+    return this.deps.terrain.heightAt(bodyId, dir);
   }
 
   /** The sites whose pads are held, sorted. */

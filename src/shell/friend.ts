@@ -2,11 +2,12 @@
  * "Fly with MIRA": the page was opened with a friend's link. Where that friend is now, and the launch that brings the
  * player next to them: a pad at the site they stand at or fly nearest to, at the time they are at.
  */
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { LaunchSiteDef } from '@/core/contracts/defs';
 import type { PadClass, PadState, RosterEntry } from '@/core/contracts/net';
 import type { SpawnSlot } from '@/core/contracts/session';
 import { placeText } from '@/core/pilots';
 import { whenText } from '@/core/spans';
+import type { MenuLibrary } from './library';
 import { recommendedPad, type VehicleFit } from './pads';
 
 /** The friend among the pilots online; null while they are not. */
@@ -16,17 +17,17 @@ export const findFriend = (roster: readonly RosterEntry[], callsign: string): Ro
 export const friendSlot = (friend: RosterEntry | null): SpawnSlot => (friend === null || friend.clockId === null || friend.timeOffset <= 0 ? { kind: 'live' } : { kind: 'clock', clockId: friend.clockId });
 
 /** The pad: a free one at the friend's site, else the one any launch of this craft is offered. */
-export function friendPad(defs: DefLibrary, friend: RosterEntry | null, states: readonly PadState[], cls: PadClass, liveTick: number, fit?: VehicleFit): ReturnType<typeof recommendedPad> {
+export function friendPad(defs: Pick<MenuLibrary, 'sites'>, friend: RosterEntry | null, states: readonly PadState[], cls: PadClass, liveTick: number, fit?: VehicleFit): ReturnType<typeof recommendedPad> {
   const site = friend && friend.siteId !== null ? defs.sites[friend.siteId] : undefined;
   const near = site ? recommendedPad([site], states, cls, liveTick, fit) : null;
   return near?.free ? near : (recommendedPad(sitesIn(defs), states, cls, liveTick, fit) ?? near);
 }
 
 /** The launch sites in the order the menu lists them (by name). */
-export const sitesIn = (defs: DefLibrary): DefLibrary['sites'][string][] => Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
+export const sitesIn = (defs: Pick<MenuLibrary, 'sites'>): LaunchSiteDef[] => Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
 
 /** The card's two lines: where the friend is, and what flying with them means now. `linked`: the server can say who is online. */
-export function friendWords(callsign: string, friend: RosterEntry | null, defs: DefLibrary, linked = true): { where: string; what: string } {
+export function friendWords(callsign: string, friend: RosterEntry | null, defs: Pick<MenuLibrary, 'bodies' | 'sites'>, linked = true): { where: string; what: string } {
   if (!linked) return { where: `Looking for ${callsign}`, what: 'The game is connecting to the universe.' };
   if (friend === null) return { where: 'Not online now', what: `You can launch all the same. ${callsign} appears in your list of pilots when they are back.` };
   if (friend.clockId === null) return { where: 'Online, in the menu', what: 'Launch now: they can join you when they fly.' };

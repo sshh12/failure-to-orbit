@@ -10,9 +10,10 @@
  * RCS clusters, legs, lamps and engine mounts are taken from the part definition.
  */
 import type { PartDef } from '@/core/contracts/defs';
+import type { FormDef } from '@/core/contracts/form';
 import type { QuatTuple, Vec3Tuple } from '@/core/math';
 import { MeshBuilder, add3, cross3, dot3, len3, lerp3, norm3, polar, scale3, sub3, xf } from '../geom/builder';
-import { DEG, Profile, TAU, ball, beam, box, frustum, lathe, pipe, radialFrame, ringSolid, rod } from '../geom/prims';
+import { DEG, Profile, TAU, ball, beam, box, extrude, frustum, lathe, pipe, radialFrame, ringSolid, rod } from '../geom/prims';
 import type { MatId } from '../materials';
 import { lampCandela } from './capsule';
 import { band, buildModel, curvedPanel, flatAnnulus, hash01, noise2, thruster } from './common';
@@ -229,6 +230,57 @@ function ladder(b: MeshBuilder, radiusAt: (y: number) => number, phi: number, y0
   b.mat(prev);
 }
 
+/**
+ * What a crew stands on and holds, where the form has it for their feet and hands: its floors, its steel bars and the rungs of its
+ * ladders, each stile tied to the hull behind it.
+ */
+function walkways(b: MeshBuilder, form: FormDef, hullAt: (phi: number) => number): void {
+  if (b.skips) return;
+  const prev = b.material;
+  for (const s of form.solids) {
+    const floor = s.surface === 'deck-nonskid';
+    if (s.on !== undefined || !(floor || (s.surface === 'steel' && b.lod < 2))) continue;
+    if (floor) b.mat('deck-plate').masks(0.3, 1, 0.1, 0);
+    else b.mat('paint-yellow').masks(0.35, 1, 0.1, 0);
+    if (s.kind === 'cylinder') {
+      const half = scale3(norm3(s.axis), s.height / 2);
+      rod(b, sub3(s.at, half), add3(s.at, half), s.radius, b.pick(10, 6, 4), 'stile');
+    } else if (s.kind === 'box') box(b, ...s.size, s.at, 'rail');
+    else {
+      // Everything here that is turned stands upright: a plan between two heights.
+      const [y0, y1] = [Math.min(...s.points.map((p) => p[1])), Math.max(...s.points.map((p) => p[1]))];
+      const top = s.points.filter((p) => p[1] === y1);
+      const [cx, cz] = [0, 2].map((a) => top.reduce((sum, p) => sum + p[a]!, 0) / top.length) as [number, number];
+      const outline = top.map((p): [number, number] => [p[0], p[2]]).sort((p, q) => Math.atan2(p[1] - cz, p[0] - cx) - Math.atan2(q[1] - cz, q[0] - cx));
+      extrude(b, outline, y0, y1, false, 'shelf');
+      if (floor && b.lod < 2) {
+        b.mat('alu-machined');
+        for (const p of outline) if (Math.hypot(p[0], p[1]) > hullAt(Math.atan2(p[0], p[1])) + 0.05) rod(b, [p[0] * 0.98, y0, p[1] * 0.98], polar(hullAt(Math.atan2(p[0], p[1])) - 0.05, Math.atan2(p[0], p[1]), y0 - 0.7), 0.022, b.pick(8, 6, 4), 'shelf-strut');
+      }
+    }
+  }
+  if (b.lod < 2) {
+    b.mat('alu-machined').masks(0.4, 1, 0.2, 0);
+    for (const l of form.ladders) {
+      const way = sub3(l.to, l.from);
+      const side = scale3(norm3(cross3(way, l.out)), 0.21);
+      const n = Math.floor(len3(way) / l.rung);
+      for (let i = 0; i <= n; i++) {
+        const p = add3(l.from, scale3(norm3(way), i * l.rung));
+        rod(b, sub3(p, side), add3(p, side), 0.014, b.pick(8, 6, 4), 'rung');
+      }
+      for (const share of [0.28, 0.6, 0.92]) {
+        for (const sign of [-1, 1]) {
+          const p = add3(lerp3(l.from, l.to, share), scale3(side, sign));
+          const phi = Math.atan2(p[0], p[2]);
+          rod(b, p, polar(hullAt(phi) - 0.05, phi, p[1]), 0.018, b.pick(8, 6, 4), 'ladder-post');
+        }
+      }
+    }
+  }
+  b.mat(prev);
+}
+
 // ------------------------------------------------------------------------------------------- descent
 
 export const landerDescent: PartGenerator = ({ def, params }) => {
@@ -385,7 +437,8 @@ export const landerDescent: PartGenerator = ({ def, params }) => {
     }
     // ---- RCS quads, ladder, landing radar
     for (const c of clusters) rcsQuad(b, c, outline(Math.atan2(c.pos[0], c.pos[2])), P.num('rcsExitRadius', 0.05));
-    ladder(b, () => outline(ladderPhi), ladderPhi, y0 + 0.1, y1 - 0.05);
+    if (def.form) walkways(b, def.form, outline);
+    else ladder(b, () => outline(ladderPhi), ladderPhi, y0 + 0.1, y1 - 0.05);
     if (b.lod < 2) {
       b.mat('alu-machined').masks(0.2, 1, 0.8, 0);
       const rp = polar(wellR + 0.45, ladderPhi + 0.9, y0 - 0.005);
@@ -832,6 +885,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
     emit('body', null, null);
     const m = input.modules[legsIndex];
     const state = m && m.type === 'legs' ? m : null;
+    const crushedAt: Parameters<PoseSink>[] = [];
     legs.forEach((leg, i) => {
       const lp = legPose(leg, state ? state.deploy : 0, state ? (state.compression[i] ?? 0) : 0);
       const phi = Math.atan2(lp.hinge[0], lp.hinge[2]);
@@ -844,7 +898,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
         const br = brokenLegPose(lp, upperLen, lowerLen);
         upperDir = br.upperDir;
         emit('upper', lp.hinge, quatAlong(br.upperDir, tan));
-        emit('crushed', br.knee, quatAlong(br.lowerDir, tan));
+        crushedAt.push(['crushed', br.knee, quatAlong(br.lowerDir, tan)]);
         emit('lower', br.foot, quatAlong(scale3(br.lowerDir, -1), tan));
         emit('pad', br.foot, quatAlong(br.padUp, tan));
       } else {
@@ -859,6 +913,7 @@ export const landerLegs: PartGenerator = ({ def, params }) => {
         emit('braceLower', c, quatAlong(scale3(d, -1), tan));
       }
     });
+    for (const at of crushedAt) emit(...at);
   };
   return { models: { body, upper, lower, pad, crushed, braceUpper, braceLower }, pose };
 };

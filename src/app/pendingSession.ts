@@ -56,7 +56,7 @@ export function followingStore<T>(initial: T): FollowingStore<T> {
 }
 
 /** The rules document a `LocalSession` runs under (src/session/local.ts takes the same one). */
-export function localRules(defs: DefLibrary): UniverseRules {
+export function localRules(defs: Pick<DefLibrary, 'rules'>): UniverseRules {
   return defs.rules?.['local'] ?? DEFAULT_UNIVERSE_RULES;
 }
 
@@ -69,13 +69,16 @@ export interface PendingSession {
   follow(session: { stores: ClientStores; universe: UniverseCommands }, beforeLaunch?: () => Promise<void>): void;
 }
 
-export function createPendingSession(defs: DefLibrary): PendingSession {
+export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSession {
   const stores = {
     census: followingStore<ReturnType<ClientStores['census']['get']>>(new Map()),
     pads: followingStore<ReturnType<ClientStores['pads']['get']>>([]),
     ships: followingStore<ReturnType<ClientStores['ships']['get']>>([]),
     removedShips: followingStore<ReturnType<NonNullable<ClientStores['removedShips']>['get']>>([]),
     movedShips: followingStore<ReturnType<NonNullable<ClientStores['movedShips']>['get']>>([]),
+    sharedShips: followingStore<ReturnType<NonNullable<ClientStores['sharedShips']>['get']>>([]),
+    shipSlots: followingStore<number>(0),
+    crews: followingStore<ReturnType<NonNullable<ClientStores['crews']>['get']>>(null),
     assembly: followingStore<ReturnType<ClientStores['assembly']['get']>>(null),
     roster: followingStore<ReturnType<ClientStores['roster']['get']>>([]),
     rules: followingStore<UniverseRules>(localRules(defs)),
@@ -116,11 +119,14 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
       return Promise.resolve({ ok: true });
     },
     attach: (vesselId, clockId) => session.then((s) => s.attach(vesselId, clockId)),
+    enter: (request) => session.then((s) => s.enter(request)),
     detach: () => session.then((s) => s.detach()),
     subscribe: (change) => void session.then((s) => s.subscribe(change)),
     rename: (craftId, name) => session.then((s) => s.rename(craftId, name)),
     abandon: (craftId) => session.then((s) => s.abandon(craftId)),
     prepare: (request) => session.then((s) => s.prepare(request)),
+    crew: (ask) => session.then((s) => s.crew(ask)),
+    give: (craftId, owner) => session.then((s) => s.give(craftId, owner)),
     quick: (phrase, toAccountId) => real?.quick(phrase, toAccountId),
   };
   return {

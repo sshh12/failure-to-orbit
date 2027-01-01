@@ -134,7 +134,7 @@ it('people: ten who walk are 171 bytes, one in a seat is three', () => {
   expect(of([{ ...walker(0), mode: 3, p: null, v: null }]) - of([])).toBeLessThanOrEqual(4);
   const place = { kind: 'part' as const, craft: CRAFT, part: 'hull' };
   between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'frame', frame: place, p: { x: 12, y: -40.123, z: 3 }, v: { x: 1, y: 0, z: 0 } } }), 12, 40);
-  between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'station', key: { craft: CRAFT, part: 'hull' }, item: 'seat', station: 2, from: TICK } }), 12, 40);
+  between(size({ type: 'personOp', tick: TICK, slot: 1, body: { op: 'station', key: { craft: CRAFT, part: 'hull' }, item: 'seat', path: 'side', station: 2, from: TICK } }), 12, 40);
   const person = {
     id: ACCOUNT,
     account: ACCOUNT,
@@ -154,7 +154,7 @@ it('people: ten who walk are 171 bytes, one in a seat is three', () => {
     body: { suit: 'seat', helmet: true, lamp: false, boots: false, tool: null, pack: 3, o2: 0.5, hurt: 0, carries: null },
     values: [0, 127, 0, 40_000, 3, 0, 0],
   };
-  expect(size({ type: 'personKey', tick: TICK, presence: 90_000_000, person })).toBeLessThanOrEqual(100);
+  expect(size({ type: 'personKey', tick: TICK, presence: 90_000_000, heard: 200_000, person })).toBeLessThanOrEqual(100);
   expect(size({ type: 'persons', entries: [{ slot: 1, id: ACCOUNT, account: ACCOUNT, name: 'Valentina', look: { hair: 'short', skin: 'warm' }, suit: null }] })).toBeLessThanOrEqual(60);
 });
 

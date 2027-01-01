@@ -14,6 +14,7 @@
  *     capsule, the capsule is destroyed; taken from it by a blast or a collision, the crew is lost to the blow.
  */
 import { quat } from '@/core/math/quat';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { computeMassProps } from '../vessel/massProps';
 import { eventPartId } from '../vessel/ids';
@@ -231,7 +232,7 @@ export function checkLoads(vessel: Vessel, dt: number, ctx: StepContext): void {
       ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId: vessel.id, cause: 'G-LOC / fatal deceleration' });
     }
   }
-  const qAlpha = vessel.aero.q * vessel.aero.aoa;
+  const qAlpha = vessel.aero.q * bendingAngle(vessel.aero.aoa);
   const overG = g > st.minJointG;
   const overQ = st.anyQAlpha && qAlpha > 0;
   if (!overG && !overQ) {

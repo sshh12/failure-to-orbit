@@ -1,0 +1,61 @@
+/** A flight on a page without a browser, and a finger on what is written there about goals. (A test that uses it gives the page flat ground.) */
+import { expect } from 'vitest';
+import { createGame, SLOTS, type Game } from '@/app/game';
+import { createGoalDesk } from '@/app/goalDesk';
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { Plan } from '@/core/contracts/plan';
+import { gameDeps } from '../../support/headlessGame';
+import { openInHands, type Thumbs } from '../../support/headlessThumbs';
+import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
+
+export interface Flight {
+  game: Game;
+  page: HeadlessPage;
+  errors: string[];
+}
+
+export let page: HeadlessPage;
+
+/** The page at an address; `page` is this one from now on. */
+export const opens = (query: string, size?: { width: number; height: number }): HeadlessPage => (page = openPage(query, size));
+
+/** A flight on a page, once its goals can be asked for. */
+export async function fly(defs: DefLibrary, scenario: string, { planner, size }: { planner?: Plan; size?: { width: number; height: number } } = {}): Promise<Flight> {
+  const query = `scenario=${scenario}`;
+  opens(query, size);
+  const { deps, errors } = await gameDeps(page, defs, query);
+  const [game] = await Promise.all([createGame(deps, planner ? { ...SLOTS, goalDesk: (g) => createGoalDesk(g, { planner }) } : SLOTS), page.frames(3)]);
+  expect(await page.until(() => !game.loading && find('.goal-panel') !== null, 4000)).toBe(true);
+  await page.frames(5);
+  return { game, page, errors };
+}
+
+/** The same on a phone, held in the hands; or on a computer whose screen takes fingers as well. */
+export async function flyInHands(defs: DefLibrary, scenario: string, size?: { width: number; height: number }, phone = true): Promise<Flight & { t: Thumbs }> {
+  const opened = await openInHands(defs, `scenario=${scenario}`, size, phone);
+  ({ page } = opened);
+  expect(await page.until(() => find('.goal-panel') !== null, 4000)).toBe(true);
+  await page.frames(5);
+  return { game: opened.t.game, page, errors: opened.h.errors, t: opened.t };
+}
+
+export const find = (selector: string): Box | null => page.uiRoot.querySelector(selector);
+
+/** What is written there, if it is shown at all. */
+export function sees(selector: string): string {
+  for (let e = find(selector); e; e = e.parentNode) if (e.hidden) return '';
+  return find(selector)?.written() ?? '';
+}
+
+/** A finger on a control that is there to be pressed. */
+export async function tap(selector: string): Promise<void> {
+  expect(sees(selector), `${selector} can be pressed`).not.toBe('');
+  find(selector)!.click();
+  await page.frames(5);
+}
+
+export const AUTO = '.gpilot';
+export const row = (id: string): string => `[data-focus="goal-row ${id}"]`;
+export const on = (id: string): string => `[data-focus="goal-${id}"]`;
+export const orbit = (body: string): string => row(`body ${body} orbit`);
+export const GUIDE = '[data-testid="guide"]';

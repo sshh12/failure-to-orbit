@@ -573,7 +573,13 @@ const WGSL_FS_HEAD = /* wgsl */ `
     let hitMin = mn / max(4.0 * mx, vec3f(1e-5));
     let hitMax = (vec3f(1.0) - mx) / min(4.0 * mn - 4.0, vec3f(-1e-5));
     let lobeRgb = max(-hitMin, hitMax);
-    let lobe = max(-0.1875, min(max(lobeRgb.r, max(lobeRgb.g, lobeRgb.b)), 0.0)) * tm.params.y;
+    // A pixel that stands out of all four of its neighbours is noise as often as detail: it is sharpened half as much (RCAS's
+    // own noise term), or what is left of a flicker would be drawn two or three times as strong. Not in a picture drawn at
+    // half the size, which needs all of it.
+    let lb = luminance(b); let ld = luminance(d); let lf = luminance(f); let lh = luminance(h); let le = luminance(e);
+    let spread = max(max(max(lb, ld), max(lf, lh)), le) - min(min(min(lb, ld), min(lf, lh)), le);
+    let noise = saturate(abs(0.25 * (lb + ld + lf + lh) - le) / max(spread, 1e-6)) * smoothstep(0.5, 0.7, frame.renderSize.x / frame.displaySize.x);
+    let lobe = max(-0.1875, min(max(lobeRgb.r, max(lobeRgb.g, lobeRgb.b)), 0.0)) * tm.params.y * (1.0 - 0.5 * noise);
     c = expand(clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), vec3f(0.0), vec3f(0.9999)));
   }
   let bloom = textureSampleLevel(bloomTex, linearClamp, in.uv, 0.0).rgb;
@@ -599,16 +605,15 @@ const WGSL_FS_TAIL = /* wgsl */ `  var o = srgbOetf(displayTransform(c));
 `;
 
 /**
- * The pass with its scrim step, in one shader (the text of the pass as the presentation sweep made it, to
- * the character). Drawn over the whole frame it is that pass; the tonemap pass draws it inside the scissors
- * of the published rectangles.
+ * The pass with its scrim step, in one shader. The tonemap pass draws it inside the scissors of the published
+ * rectangles.
  */
 export const TONEMAP_WGSL = WGSL_HEAD + WGSL_SCRIM_BINDINGS + WGSL_DISPLAY + WGSL_SCRIM_FUNCTIONS + WGSL_FS_HEAD + WGSL_SCRIM_STEP + WGSL_FS_TAIL;
 
 /**
  * The pass without the scrim: no scrim binding, no scrim function, no scrim branch. It is TONEMAP_WGSL
- * without its scrim pieces and, to the character, the text of the pass before the scrim existed: RCAS, the
- * bloom mix, the display transform, the OETF and the dither, the same statements in the same order.
+ * without its scrim pieces: RCAS, the bloom mix, the display transform, the OETF and the dither, the same
+ * statements in the same order.
  */
 export const TONEMAP_BASE_WGSL = WGSL_HEAD + WGSL_DISPLAY + WGSL_FS_HEAD + WGSL_FS_TAIL;
 

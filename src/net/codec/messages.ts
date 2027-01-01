@@ -34,7 +34,7 @@ import { nearCodec, nearSetEntries } from './near';
 import { islandOp, roleOf, type OperationRole } from './operations';
 import { peopleCodec, personKeyFields, personOpFields, personsEntries } from './people';
 import { array, blob, bool, enumOf, f64, id, nullable, opt, ranged, sint, str, struct, text, tick, u32, u8, uint, union, varUint, type Codec, type Fields, type Gen } from './schema';
-import { actionArg, crews, documentFields, enterRequest, enterResult, frameEntries, goalAsk, goalsFields, manageAsk, rosterSlots, view, wanted } from './things';
+import { access, actionArg, crews, documentFields, enterRequest, enterResult, frameEntries, goalAsk, goalsFields, manageAsk, rosterSlots, view, wanted } from './things';
 
 /** Who sends a message. */
 export type Sender = 'client' | 'server' | 'both' | 'role' | 'document';
@@ -341,7 +341,7 @@ add('relevantDelta', 51, 'server', 'reliable', relevantDelta);
 plain('conjunctions', 53, 'server', 'latest', { list: array(conjunction, 4096) });
 plain('durable', 54, 'server', 'latest', { tick });
 plain('pads', 55, 'server', 'latest', { pads: array(padState, 4096) });
-plain('ships', 56, 'server', 'latest', { ships: array(shipRecord, 1024), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) });
+plain('ships', 56, 'server', 'latest', { ships: array(shipRecord, 1024), slots: uint, shared: opt(array(struct({ ship: shipRecord, ownerId: id, access }), WIRE_CONSTANTS.sharedShipsMax)), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) });
 plain('assembly', 57, 'server', 'latest', { view: nullable(assemblyView) });
 plain('roster', 58, 'server', 'latest', { entries: array(rosterEntry, 4096) });
 plain('prompts', 59, 'server', 'latest', { prompts: array(prompt, 256) });

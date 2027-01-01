@@ -1,0 +1,63 @@
+{
+  "id": "solstice-egret",
+  "name": "Solstice / Egret crew lander",
+  "kind": "launcher",
+  "uses": [
+    {
+      "assembly": "solstice",
+      "prefix": "lv",
+      "parent": "sc-adapter",
+      "parentNode": "bottom",
+      "node": "top"
+    },
+    {
+      "assembly": "payload-fairing-6m6-crew",
+      "prefix": "fr",
+      "parent": "lv-m3",
+      "parentNode": "top",
+      "node": "bottom"
+    },
+    {
+      "assembly": "egret-52",
+      "prefix": "sc",
+      "parent": null,
+      "resources": {
+        "sc-tank": {
+          "LOX": 12521.73913,
+          "CH4": 3478.26087
+        }
+      }
+    }
+  ],
+  "padInterface": {
+    "class": "medium",
+    "umbilicals": [
+      {
+        "y": -9,
+        "radius": 3.3
+      },
+      {
+        "y": -28,
+        "radius": 3.3
+      }
+    ]
+  },
+  "parts": [],
+  "stageGroups": [],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cockpit": "kestrel",
+  "cameras": {
+    "cockpit": {
+      "part": "sc-cabin",
+      "seat": "cdr"
+    },
+    "chase": {
+      "defaultDistance": 90,
+      "minDistance": 6,
+      "maxDistance": 3000
+    }
+  }
+}

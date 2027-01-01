@@ -21,6 +21,7 @@ import type { FaceId } from '../core/geo/cubeSphere';
 import type { TileSource } from '../core/contracts/terrain';
 import { decodeTileFile, HEIGHT_TILE_BORDER, HEIGHT_TILE_STORED, IMAGE_TILE_SIZE } from '../core/geo/tileCodec';
 import type { LayerCoverage } from './coverage';
+import type { Lease, MemoryOwner } from '../core/memory';
 import type { IntakeStats, TileIntake } from './intake';
 import type { SharedTileStore } from './sharedStore';
 import { tileNumber } from './util';
@@ -139,6 +140,8 @@ export class TileStore {
   private readonly all = new Set<TileEntry>();
   /** The most the store may hold, pinned tiles, charges and bookings together; `budgetBytes` where it is not elastic. */
   readonly ceilingBytes: number;
+  private readonly lease: Lease | null;
+  private placing = false;
 
   constructor(
     private readonly source: TileSource,
@@ -148,8 +151,31 @@ export class TileStore {
     /** Where the answers wait and are taken up in slices (intake.ts); null: each is taken up where it arrives. */
     private readonly intake: TileIntake | null = null,
     ceilingBytes = budgetBytes,
+    /** What the page may hold (src/core/memory); null: nobody counts beside the store itself. */
+    memory: MemoryOwner | null = null,
   ) {
     this.ceilingBytes = Math.max(budgetBytes, ceilingBytes);
+    this.lease = memory?.claim('heights', 0, { gpu: false, keep: 'must' }) ?? null;
+    memory?.onPressure('heights', (bytes) => this.giveBack(bytes));
+  }
+
+  /** The page needs room: what nobody pins goes, the least recently used first. */
+  private giveBack(bytes: number): number {
+    // (Not while a request is being placed: it has tiles that nobody pins yet.)
+    if (this.placing) return 0;
+    let given = 0;
+    for (const e of this.evictable()) {
+      if (given >= bytes) break;
+      given += this.cost(e);
+      this.remove(e);
+    }
+    this.counted();
+    return given;
+  }
+
+  /** The page's count follows the store's. */
+  private counted(): void {
+    if (this.lease) this.lease.grow(this.bytesUsed + this.chargedBytes - this.lease.bytes);
   }
 
   /** What the intake has taken up so far, and what waits; null without an intake. */
@@ -296,6 +322,9 @@ export class TileStore {
       e.promise = this.load(e);
     }
     this.shrink();
+    this.placing = true;
+    this.counted();
+    this.placing = false;
     return Promise.all(wanted.map((e) => e.promise!)).then(() => undefined);
   }
 
@@ -308,6 +337,7 @@ export class TileStore {
     for (const e of previous) e.pins--;
     this.slots.delete(slot);
     this.shrink();
+    this.counted();
   }
 
   /** What nobody pins, the least recently used first. */
@@ -425,6 +455,7 @@ export class TileStore {
       }
     }
     for (const e of [...this.all]) if (refs.includes(e.ref)) this.remove(e);
+    this.counted();
   }
 
   private remove(e: TileEntry): void {

@@ -111,7 +111,7 @@ describe('warp never passes an event', () => {
     }
     const rails = seen.filter((i) => i > MAX_PHYSICS_WARP_INDEX);
     expect(rails).toEqual([HIGH, HIGH - 1, HIGH - 2, HIGH - 3, HIGH - 4, HIGH - 5]);
-    // Each step down waits out its four seconds of look-ahead at the level above: 65 hours in about two minutes.
+    // Each step down waits out its four seconds of look-ahead at the level above: two days in about two minutes.
     expect(frames).toBeLessThan(8000);
     // A player who comes down at 100x keeps it through the shells of the levels above (30 000 km and 6 000 km).
     const held = await makeSim(defs, 'qa-trans-earth', terrain);
@@ -152,7 +152,7 @@ describe('warp never passes an event', () => {
     expect(cur.nuEnd - cur.nuStart).toBeGreaterThan(3 * 2 * Math.PI);
     const burn = s1.readouts.nodeBurn!;
     expect(burn.burnTime).toBeGreaterThan(5);
-    const lead = nodeUt - burn.burnTime! / 2 - 30;
+    const lead = s1.simUt + burn.timeToBurnStart! - 30;
     let stoppedAt = NaN;
     for (let i = 0; i < 200000; i++) {
       frame(sim);
@@ -186,7 +186,7 @@ describe('warp at 100 000x', () => {
     const id = sim.commands.addNode(nodeUt);
     sim.commands.setNode(id, { dv: { prograde: -40 } });
     const burn = sim.peek().readouts.nodeBurn!;
-    const lead = nodeUt - burn.burnTime! / 2 - 30;
+    const lead = s0.simUt + burn.timeToBurnStart! - 30;
     // The top level is requested in every frame. At 250 000 km the altitude limits allow every level of the table
     // (the Earth's highest limit is 25 radii, 159 275 km), so the level is the look-ahead's: the highest that
     // keeps four seconds of real time before the node's lead time.

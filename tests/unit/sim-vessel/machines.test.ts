@@ -37,6 +37,11 @@ describe('a craft with every machine aboard', () => {
       expect(moduleProblem({ ...def, colour: 1 }), def.type).toContain('"colour"');
     }
     expect(moduleProblem({ ...MACHINES.battery, kWh: 'lots' })).toMatch(/"battery".*"kWh"/);
+    const { nozzle, ...mute } = MACHINES.airEngine;
+    expect(moduleProblem(mute)).toContain('"nozzle"');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, pressureRatio: 0.9 } })).toContain('"nozzle.pressureRatio" must be a number over 1');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, exit: 0.5 } })).toContain('"nozzle.exit"');
+    expect(moduleProblem({ ...mute, nozzle: { ...nozzle, exitDiameter: 0.4 } })).toContain('throat');
     const lamp = { type: 'light', id: 'lamps', params: {} };
     expect(moduleProblem({ ...lamp, bind: { on: { channel: 'lights' } } })).toBeNull();
     expect(moduleProblem({ ...lamp, bind: { on: { chanel: 'lights' } } })).toContain('"bind.on.channel"');
@@ -86,5 +91,21 @@ describe('a craft whose inertia is published', () => {
     expect([xx, yy, zz].map((x) => Number(x.toFixed(6)))).toEqual([120, 300, 380]);
     expect(yz).toBeCloseTo(25, 6);
     expect(Math.abs(xy) + Math.abs(xz)).toBeLessThan(1e-9);
+  });
+
+  it('is heavier to turn with full tanks by as much as it is heavier, whatever room its wings take up', () => {
+    let seen = 0;
+    for (const { id } of Object.values(bare.vehicles)) {
+      const v = assembleVessel(bare, id);
+      const { def } = v.parts[0]!;
+      const { inertiaShape: shape } = def;
+      if (shape.kind !== 'tensor' || v.parts.length > 1) continue;
+      seen++;
+      const heavier = v.mp.mass / def.dryMass;
+      // About the nose: where the tanks lie along it adds nothing.
+      expect(v.mp.i[1] / shape.i[1], id).toBeCloseTo(heavier, 2);
+      for (const k of [0, 2]) expect(v.mp.i[k]! / shape.i[k]!, id).toBeGreaterThan(0.99 * heavier);
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 });

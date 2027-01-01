@@ -84,10 +84,13 @@ function manual(): { universe: UniverseCommands; stores: { launchQueue: ReturnTy
       return h.onCancel();
     },
     attach: (vesselId) => Promise.resolve({ ok: true, vesselId, clockId: null }),
+    enter: () => Promise.resolve({ ok: false, reason: 'Nowhere', instead: null }),
     detach: () => Promise.resolve({ ok: true }),
     subscribe: () => undefined,
     rename: () => Promise.resolve({ ok: true }),
     abandon: () => Promise.resolve({ ok: true }),
+    crew: () => Promise.resolve({ ok: true }),
+    give: () => Promise.resolve({ ok: true }),
     prepare: () => Promise.resolve({ ok: true }),
     quick: () => undefined,
   };

@@ -38,7 +38,7 @@ export interface SiteMapsFile {
 }
 
 /** The map of a site, or null when the library has none for it. */
-export function siteMapOf(sections: Record<string, unknown>, siteId: string): SiteMap | null {
+export function siteMapOf(sections: Readonly<Record<string, unknown>>, siteId: string): SiteMap | null {
   const file = sections[SITE_MAPS_SECTION] as SiteMapsFile | undefined;
   const map = file?.sites?.[siteId];
   return map && Array.isArray(map.coast) ? map : null;

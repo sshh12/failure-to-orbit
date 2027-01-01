@@ -1,12 +1,16 @@
 /**
  * Application entry point: THE SMALL CHUNK the capability gate (src/gate, inlined in index.html) requests when
- * its checks have passed. It installs window.__test (error capture starts before anything can fail), reads what
+ * its checks are done. It installs window.__test (error capture starts before anything can fail), reads what
  * the page was asked for (settings.ts: the menu path or the direct path), puts the boot's progress on the page
  * (the first paint's boot screen with a live status line on the menu path; the loading screen on the direct
- * path) and only then asks for the program (boot.ts: the renderer, the simulation, the shell and everything
- * else, one large chunk).
+ * path) and only then asks for the rest, in the order a player needs it:
  *
- * WHY TWO CHUNKS: the first paint after the gate is this module and what it
+ *   the menu's chunk, the link's chunk and the menu's file of ships and places (start/): the player signs in and chooses
+ *   the program (boot.ts: the renderer, the simulation and everything else, one large chunk) and the definitions
+ *
+ * A DEVICE THAT CANNOT DRAW THE WORLD is given the first line only: its menu opens and says why.
+ *
+ * WHY CHUNKS: the first paint after the gate is this module and what it
  * imports statically, a few tens of kilobytes, so the page's first status line does not wait for the megabytes
  * of the program, and what the boot set's budget counts as the first paint is small. Nothing here may import the
  * renderer, the simulation or the shell statically (tests/unit/app/entry.test.ts holds the list).
@@ -14,15 +18,21 @@
 import { installTestApi } from '@/core/testing/testApi';
 import { bundledDefinitions } from '@/core/defs/bundle';
 import { refusalWords } from '@/gate/refusal';
+import { reasonWords } from '@/gate/report';
+import { keepGame, newestWorker } from '@/sw/page';
 import { createBootProgress } from './bootProgress';
 import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
 import { definitionsAhead } from './defsAhead';
-import { deliveryAhead, servedByDevServer } from './deliveryAhead';
+import { deliveryAhead, ENDPOINTS_URL, endpointsOfPage, servedByDevServer } from './deliveryAhead';
+import { createVisits } from './device/seen';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
+import { openedFromStore, serverAnswers } from './network';
 import type { PictureModule } from './picture';
 import { isDirectPath, readSettings } from './settings';
 import { fitSmallScreen } from './smallScreen';
-import { graphicsTier } from './tier';
+import type { MenuEntry } from './start/menuEntry';
+import { menuFactsOfPage } from './start/menuFacts';
+import { pictureChoice } from './tier';
 
 declare global {
   interface Window {
@@ -67,38 +77,107 @@ function showLast(said: LastScreen, leave: () => void = () => location.reload())
   button.focus();
 }
 
-// WHAT THE ENTRY ASKS FOR BESIDE THE PROGRAM'S DOWNLOAD (the cold start's first seconds: nothing waits for the
-// megabytes of the program that does not need them).
-// FIRST, where the data comes from (deliveryAhead.ts): the endpoint document, and when it answers the pack list.
-// Asked for by the program they were queued behind the definitions' files (run c12: the document answered a
-// second late, the boot pack was asked for at 2.33 s, the terrain's start stood 1.58 s for it). THE BOOT PACK
-// ITSELF IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (below): beside the program its megabytes delayed the
-// program's start and the title on black (run c14).
-// THEN THE DEFINITIONS: the one file a built page names (src/core/defs/bundle.ts), or on a page that names none their
-// listing and files, behind those two requests (defsAhead.ts).
+// WHAT THE ENTRY ASKS FOR, AND WHEN. Nothing but the menu before there is a server to ask (network.ts). First where the data comes from (deliveryAhead.ts): the endpoint document, and when
+// it answers the pack list and the server's status. With it on the menu path the menu, the link and the file of ships and
+// places: a player who wants to fly holds a pad before the program is here.
+// THE BOOT PACK ITSELF IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (below): beside the program its megabytes delayed the
+// program's start.
 const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
-const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints, bootPack: settings.bootPack });
-const definitions = bundledDefinitions() ?? definitionsAhead('/defs', ahead.issued);
-// THE RENDERER beside the program: the one of the two this page draws with.
-let kept: Storage | null = null;
-try {
-  kept = window.localStorage;
-} catch {
-  // This browser keeps nothing.
+const kept = openedFromStore();
+/** Not there yet: the game is not asked for. */
+let away = kept;
+const serverHere: Promise<void> = kept ? serverAnswers().then(() => void (away = false)) : Promise.resolve();
+const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints: askEndpoints && !kept, bootPack: settings.bootPack, inPage: endpointsOfPage() });
+const gate = window.__ftoGate?.report ?? null;
+const withoutPicture = (why: string): string => `${why} Your ships and your friends are here all the same.`;
+/** Why this device draws no picture; null: it can try. */
+const trouble = gate?.result === 'none' && gate.reasonText !== null ? withoutPicture(gate.reasonText) : null;
+
+async function putMenu(progress: NonNullable<typeof bootProgress>): Promise<{ menu: MenuEntry; game: Promise<AskedGame> | null }> {
+  const [{ openMenu }, link, facts] = await Promise.all([import('./start/menuEntry'), import('./start/linkEntry'), menuFactsOfPage()]);
+  const menu = openMenu({
+    canvas: document.getElementById('viewport')!,
+    uiRoot: document.getElementById('ui-root')!,
+    facts,
+    link,
+    // (A page that asks for an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
+    platform: askEndpoints ? (reload) => link.browserPlatform(ahead.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
+    invitedBy: settings.join,
+    progress: () => ({ steps: progress.steps(), pictureFinal: !progress.active }),
+    trouble,
+    waiting: () => (away ? 'No connection. The game loads as soon as there is one.' : null),
+    // (The next page is the new version's: the worker that has it takes over first.)
+    loadAnew: () => void newestWorker().finally(() => location.reload()),
+    comeBack,
+    silent: settings.mute,
+    mounting: () => progress.mounting(),
+    reportError: testApi.reportError,
+    reducedMotion: settings.reducedMotion,
+    uiScale: settings.uiScale,
+  });
+  // (Beside the menu's type faces, not behind them: the line is free from here on.)
+  const game = trouble === null ? serverHere.then(askForGame) : null;
+  return { menu: await menu, game };
 }
-const tier = graphicsTier(settings.graphics, window.__ftoGate?.report.tier ?? null, kept);
-document.documentElement.dataset['graphics'] = tier;
-const picture: Promise<PictureModule> = tier === 'lite' ? import('./litePicture') : import('./fullPicture');
-// (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
-picture.catch(() => undefined);
-import('./boot')
-  .then((program) => {
+
+/** The program, what it draws with and the definitions, all on their way. */
+function askForGame() {
+  // The definitions: the one file a built page names (src/core/defs/bundle.ts), or on a page that names none their
+  // listing and files (defsAhead.ts).
+  const definitions = bundledDefinitions() ?? definitionsAhead('/defs', ahead.issued);
+  let kept: Storage | null = null;
+  try {
+    kept = window.localStorage;
+  } catch {
+    // This browser keeps nothing.
+  }
+  // THE RENDERER beside the program: the one of the two this page's first picture is drawn with.
+  const visits = createVisits(kept);
+  const fixed = direct || settings.governorOff || settings.renderScale !== null || settings.deterministic;
+  const choice = pictureChoice({ asked: settings.graphics, best: gate?.result === 'lite' ? 'lite' : 'full', fixed, fullFell: visits.before.fell === 'desk-full', store: kept });
+  document.documentElement.dataset['graphics'] = choice.first;
+  const load = (tier: typeof choice.first): Promise<PictureModule> => (tier === 'lite' ? import('./litePicture') : import('./fullPicture'));
+  const first = load(choice.first);
+  // (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
+  first.catch(() => undefined);
+  const picture = { first, load, best: choice.best, goesOn: choice.goesOn, heldBack: choice.heldBack, changes: !fixed && settings.graphics === null, visits };
+  const program = import('./boot').then((arrived) => {
     // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
     ahead.programArrived();
     // (The boot's steps as user-timing measures, `app.boot.<step>`: the cold-start spec reads them into its record.)
     performance.measure('app.boot.program (requested by the entry, loaded and run)', { start: entryAt, end: performance.now() });
-    return program.bootGame({ settings, direct, testApi, loading, bootProgress, tier, picture, definitions, askEndpoints, fetch: ahead.fetch, comeBack, onFatal: showLast });
+    return arrived;
+  });
+  program.catch(() => undefined);
+  return { definitions, picture, program };
+}
+type AskedGame = ReturnType<typeof askForGame>;
+
+/** Boots the game. A graphics card that gives no device after all leaves the menu as it stands on a device without one. */
+async function play(menu: MenuEntry | null, asked: Promise<AskedGame>): Promise<void> {
+  const { program, ...game } = await asked;
+  const { bootGame } = await program;
+  try {
+    await bootGame({ ...game, settings, direct, testApi, loading, menu, bootProgress, fetch: ahead.fetch, askEndpoints, comeBack, onFatal: showLast });
+  } catch (e) {
+    if (!(e instanceof Error) || e.name !== 'GpuUnavailableError' || !menu?.cannotDraw(withoutPicture(reasonWords('noAdapter', gate?.browser ?? '', '', gate?.mobile === true)))) throw e;
+    console.warn(`[app] no picture: ${e.message}`);
+    loading.abort();
+  }
+}
+
+/** The game's files are kept for the next visit this long after the player has it, ms: until then the line has the ground to carry. */
+const KEEP_AFTER_MS = 5000;
+
+(bootProgress ? putMenu(bootProgress) : serverHere.then(() => ({ menu: null, game: Promise.resolve(askForGame()) })))
+  .then(async ({ menu, game }) => {
+    if (game) await play(menu, game);
+    if (menu && !servedByDevServer()) {
+      const flying = (): boolean => ['transit', 'flight'].includes(menu.shell.machine.state().main);
+      // (A browser that keeps nothing plays all the same.)
+      setTimeout(() => keepGame(() => !flying()).catch((e: unknown) => console.info(`[app] nothing is kept for the next visit: ${e instanceof Error ? e.message : String(e)}`)), KEEP_AFTER_MS);
+    }
   })
   .then(
     () => testApi.markReady(testApi.api.errors.length === 0),

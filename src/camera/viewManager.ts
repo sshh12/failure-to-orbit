@@ -40,19 +40,15 @@ export const VIEW_BLEND_SECONDS = 0.6;
 export const VIEW_BLEND_AT_SEAT = 1e-3;
 
 /**
- * WHICH END OF A BLEND THE PRESENTED CAMERA'S mode / kind / insideVesselId ARE TAKEN FROM at the blend's weight
- * `k`. Between two views of one kind, or an exterior and the map: the midpoint. BETWEEN AN INTERIOR AND AN
- * EXTERIOR VIEW the eye counts as inside only while it stands at its seat (`VIEW_BLEND_AT_SEAT`): the log-polar
- * path about the centre of mass leaves a cabin within a few frames of the interior end, and switched at the
- * midpoint the eye was a third of a second outside while the exposure was metered for the cabin - one frame of
- * the hull, then about 20 near-white frames (B22 of docs/qa/v2/trailer-platform-feedback.md: `c11-onetake-pad`
- * 3.13 to 3.43 s, mean luma 233). Switched where the eye leaves the seat, the core's cut between views
- * (the exposure on the metered target with a time constant of 0.06 s for 0.75 s after `kind` changes)
- * follows the eye through the hull and out over the whole blend; into the cabin it is the same the other way.
+ * Which end of a blend the presented camera's mode, kind and insideVesselId are taken from at the blend's weight `k`.
+ * Between two views outside, the map one of them: the midpoint. The eye counts as inside a craft only while it stands at
+ * its seat (`VIEW_BLEND_AT_SEAT`), whatever view it goes to or comes from: the path about the centre of mass leaves the
+ * cabin within a few frames, and an eye outside whose exposure is still the cabin's sees nearly white frames. Switched
+ * where it leaves the seat, the exposure's cut between views falls to the first pictures of the way.
  */
 export function presentedEnd(fromKind: ViewKind, toKind: ViewKind, k: number): 'from' | 'to' {
-  if (fromKind === 'interior' && toKind === 'external') return k > VIEW_BLEND_AT_SEAT ? 'to' : 'from';
-  if (fromKind === 'external' && toKind === 'interior') return k >= 1 - VIEW_BLEND_AT_SEAT ? 'to' : 'from';
+  if (fromKind === 'interior' && toKind !== 'interior') return k > VIEW_BLEND_AT_SEAT ? 'to' : 'from';
+  if (fromKind !== 'interior' && toKind === 'interior') return k >= 1 - VIEW_BLEND_AT_SEAT ? 'to' : 'from';
   return k >= 0.5 ? 'to' : 'from';
 }
 
@@ -133,7 +129,8 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
   let activated = false;
   let last: CameraState | null = null;
   let lastSnapshot: SimSnapshot | null = null;
-  let blend: { from: Frozen; t: number } | null = null;
+  /** `map`: the way leads to or from the map, or began as such a one and was turned back. */
+  let blend: { from: Frozen; t: number; map: boolean } | null = null;
   /** The epoch of the ROOT frame the presented camera (`last`) and its snapshot are held in. */
   const frameEpochs = new FrameEpochTracker();
 
@@ -192,7 +189,8 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     rig.activate(last, s);
     // Freeze against the snapshot the presented camera was computed from (the vessel has moved since).
     const from = last && lastSnapshot ? freeze(last, lastSnapshot) : null;
-    blend = from ? { from, t: 0 } : null;
+    const map = kindOf(rig, s) === 'map' || (prevRig !== undefined && kindOf(prevRig, s) === 'map') || (blend?.map ?? false);
+    blend = from ? { from, t: 0, map } : null;
     mode = next;
     return true;
   };
@@ -265,9 +263,12 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
     const dist = Math.exp(Math.log(la) + (Math.log(lb) - Math.log(la)) * k);
     const second = presentedEnd(from.state.kind, to.kind, k) === 'to' ? to : from.state;
     const fs = from.state;
+    // Between a cabin and the map the eye is outside the craft for a while and not yet where a map begins: its lines over the
+    // hull and its floor of the exposure wait for the map's half of the way.
+    const outside = second.kind === 'map' && (fs.kind === 'interior' ? k < 0.5 : to.kind === 'interior' && k >= 0.5);
     return {
       mode: second.mode,
-      kind: second.kind,
+      kind: outside ? 'external' : second.kind,
       positionRoot: v3.addScaled(pivot, dir, dist),
       qViewToRoot: quat.normalize(quat.slerp(a.q, to.qViewToRoot, k)),
       fovY: fs.fovY + (to.fovY - fs.fovY) * k,
@@ -275,7 +276,7 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
       focusVesselId: second.focusVesselId,
       focusBodyId: second.focusBodyId,
       exposureCompensation: fs.exposureCompensation + (to.exposureCompensation - fs.exposureCompensation) * k,
-      minEv100: fs.minEv100 !== null && to.minEv100 !== null ? fs.minEv100 + (to.minEv100 - fs.minEv100) * k : second.minEv100,
+      minEv100: fs.minEv100 !== null && to.minEv100 !== null ? fs.minEv100 + (to.minEv100 - fs.minEv100) * k : outside ? null : second.minEv100,
       fillLight: fs.fillLight + (to.fillLight - fs.fillLight) * k,
       // The lens shift moves with the blend; the exposure hint is the one of the view blended to (its rig
       // drives the exposure along the way). Neither is stated when neither view states it.
@@ -335,13 +336,15 @@ export function createViewManager(rigs: readonly CameraRig[], opts: ViewManagerO
           camera = target;
         }
       }
+      // An eye on its way between a craft and the map is no place to listen from: once out of the cabin the map's ears are taken,
+      // which stay where the craft was last heard from outside.
       last = camera;
       lastSnapshot = s;
       return {
         camera,
         target,
         observers: buildLodObservers(opts.defs, s, camera, opts.terrain),
-        listener: buildAudioListener(opts.defs, s, camera),
+        listener: buildAudioListener(opts.defs, s, blend?.map && camera.kind !== 'interior' ? { ...camera, kind: 'map' } : camera),
       };
     },
   };

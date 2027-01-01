@@ -1,17 +1,13 @@
 /**
- * THE FLEET'S TEN FLIGHTS, PINNED TO THEIR STATE (review 1 of session-switch, finding 7). Until the switch
- * `tests/unit/session/gate.test.ts` flew these flights on both hosts and compared them; it was retired with
- * the old host, and tests/unit/fleet asserts outcomes, no state. Since then nothing said that the flights are
- * bit for bit what they were. Here each is flown as that test flew it (the fleet's own scenarios and pilots,
- * the fleet's flat terrain, the headless runner to its end) and compared with a recording of this package's
- * own, `fleetFlights.json`: the state hash of the session at the end, the runner's counts, the vessels in view
- * and the milestones at their instants.
+ * THE FLEET'S TEN FLIGHTS, PINNED TO THEIR STATE. tests/unit/fleet asserts how these flights turn out; here each is flown to its
+ * end with the fleet's own scenarios, pilots and flat terrain and compared with its recording in fleetFlights.json: the state
+ * hash of the session, the runner's counts, the milestones at their instants, and every vessel in view with where it is.
  *
- * THE RECORDING was made once on the session over the universe (2026-12-03) and is, flight for flight, what
- * the reviewer measured on the old host AND on the session (`out/scratch/review-session-switch/fleet-world.txt`
- * and `fleet-head.txt`: the ten state hashes equal). It is not the mission's golden and has no other reader. A
- * flight that moves fails here on its own line; whoever means to move one records anew, with the reason in the
- * commit: `SESSION_RECORD_FLEET=1 npx vitest run tests/unit/session/fleetFlights.test.ts`.
+ * Bit for bit where they were recorded, on Windows. The transcendental functions of another platform's Node differ in the last
+ * bit, so elsewhere position, velocity and mass may differ by ELSEWHERE and the hash is not asked; everything else is exact.
+ *
+ * Whoever means to move a flight records anew on Windows, with the reason in the commit:
+ * `SESSION_RECORD_FLEET=1 npx vitest run tests/unit/session/fleetFlights.slow.test.ts`.
  *
  * The seven ascents (each vehicle to orbit from its fleet-<vehicle>.json scenario), the Kestrel's entry and
  * splashdown, the Egret's lunar landing and return, the Albatross's departure burn at 4x.
@@ -38,8 +34,16 @@ interface Pin {
   steps: number;
   railsAdvances: number;
   vessels: string[];
+  /** Position (m), velocity (m/s) and mass (kg) of each of `vessels`, about its body. */
+  states: number[][];
   milestones: string[];
 }
+
+const EXACT = process.platform === 'win32';
+/** Bounds of a vessel's position (m), velocity (m/s) and mass (kg) on another platform. */
+const ELSEWHERE = [5, 0.05, 0.1] as const;
+/** How far two of `states` are apart in each of the three. */
+const between = (a: number[], b: number[]): number[] => [[0, 3], [3, 6], [6, 7]].map(([from, to]) => Math.hypot(...a.slice(from, to).map((x, k) => x - b[from! + k]!)));
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fleetFlights.json');
 const RECORD = process.env['SESSION_RECORD_FLEET'] === '1';
@@ -65,6 +69,7 @@ async function fly(scenarioId: string, pilot: Pilot, maxSimTime: number): Promis
     steps: result.stats.steps,
     railsAdvances: result.stats.railsAdvances,
     vessels: s.vessels.map((v) => `${v.id} ${v.situation} ${v.tier}`),
+    states: s.vessels.map((v) => [v.r.x, v.r.y, v.r.z, v.v.x, v.v.y, v.v.z, v.mass]),
     milestones: s.milestones.map((m) => `${m.id}@${m.ut}`),
   };
   session.dispose();
@@ -78,6 +83,14 @@ function pinned(scenarioId: string, pilot: () => Pilot, maxSimTime: number): voi
     if (RECORD) return;
     const was = recorded[scenarioId];
     expect(was, `${scenarioId} has no recording in tests/unit/session/fleetFlights.json`).toBeDefined();
+    if (!EXACT) {
+      expect({ ...pin, hash: '', states: [] }).toEqual({ ...was, hash: '', states: [] });
+      const apart = pin.states.map((state, i) => between(state, was!.states[i]!));
+      const told = apart.map((x, i) => `${pin.vessels[i]}: ${x.map((d) => d.toExponential(1)).join(', ')}`);
+      console.log(`${scenarioId}, from its recording (m, m/s, kg)\n  ${told.join('\n  ')}`);
+      expect(told.filter((_, i) => !apart[i]!.every((d, k) => d < ELSEWHERE[k]!)), `THE FLIGHT MOVED: ${scenarioId} ends elsewhere than its recording`).toEqual([]);
+      return;
+    }
     expect(pin.hash, `THE FLIGHT MOVED: ${scenarioId} ends in another state than its recording (${pin.steps} steps, recorded ${was!.steps})`).toBe(was!.hash);
     expect(pin).toEqual(was);
   }, 300_000);

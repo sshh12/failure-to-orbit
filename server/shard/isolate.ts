@@ -21,6 +21,7 @@ import type { FromShard, ToShard } from '../link/messages';
 import { portLink } from '../link/port';
 import { ShardCore, type ShardSettings } from './core';
 import { homeGround, shardTerrainOptions } from './ground';
+import { PlannerThread } from './planner';
 import { shardTiles, type TileSupply } from './tiles';
 import { tellWhereabouts } from './whereabouts';
 
@@ -94,6 +95,7 @@ export async function runIsolate(): Promise<void> {
       defs,
       terrain,
       settings: shardSettings(init, rules),
+      plan: new PlannerThread({ defsDir: init.defsDir, log }).plan,
       now: () => performance.now(),
       wall: () => Date.now(),
       send: (messages) => {

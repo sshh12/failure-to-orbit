@@ -46,8 +46,7 @@ import {
   encodeCaptureState,
   measurePorts,
   missedLimit,
-  pairEnvelope,
-  portFrame,
+  meeting,
   portsCompatible,
   type CapturePhase,
   type CaptureState,
@@ -69,6 +68,7 @@ import { fresh, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { exempt } from './pairs';
 import { envAt } from './reference';
+import { settlePumps } from './pumps';
 import { pushEvents, pushOp } from './report';
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -102,6 +102,20 @@ export function portsOf(vessel: Vessel): readonly PortRef[] {
     portCache.set(key, list);
   }
   return list;
+}
+
+const byPart = new WeakMap<readonly PortRef[], (PortRef | undefined)[]>();
+
+/** The first port of each part that has one, by part. */
+function portByPart(vessel: Vessel): readonly (PortRef | undefined)[] {
+  const list = portsOf(vessel);
+  let ports = byPart.get(list);
+  if (ports === undefined) {
+    ports = [];
+    for (const p of list) ports[p.part] ??= p;
+    byPart.set(list, ports);
+  }
+  return ports;
 }
 
 function portAt(vessel: Vessel, part: number, module: number): PortRef | null {
@@ -165,6 +179,8 @@ function gapAt(e: Ends, ageTicks: number): number {
   return Math.max(0, e.state.gap - (rate * ageTicks) / TICKS_PER_SECOND);
 }
 
+const meetingOf = (e: Ends): ReturnType<typeof meeting> => meeting(e.a.vessel.parts[e.pa.part]!, e.pa.def, e.b.vessel.parts[e.pb.part]!, e.pb.def);
+
 /** The soft capture between two members as the pair pass takes it (`PairPass.soft`), or null. */
 export function softSpecOf(island: IslandImpl, a: Rec, b: Rec): SoftSpec | null {
   if (island.captures.length === 0) return null;
@@ -174,12 +190,13 @@ export function softSpecOf(island: IslandImpl, a: Rec, b: Rec): SoftSpec | null 
     if (c.a !== ia || c.b !== ib || !ours(c) || c.state[0] !== SOFT) continue;
     const e = endsOf(island, c);
     if (!e) return null;
-    const step = pairEnvelope(e.pa.def, e.pb.def).rollStepDeg * DEG;
+    const { fa, fb, envelope } = meetingOf(e);
+    const step = envelope.rollStepDeg * DEG;
     return {
       aPort: c.aPort,
       bPort: c.bPort,
-      fa: portFrame(a.vessel.parts[c.aPort]!, e.pa.def),
-      fb: portFrame(b.vessel.parts[c.bPort]!, e.pb.def),
+      fa,
+      fb,
       gap: gapAt(e, c.ageTicks),
       roll: step > 0 ? e.state.rollStep * step : null,
       frequencyHz: Math.min(e.pa.def.soft.frequencyHz, e.pb.def.soft.frequencyHz),
@@ -193,8 +210,8 @@ export function softSpecOf(island: IslandImpl, a: Rec, b: Rec): SoftSpec | null 
 
 /** The measure between the two ports of an item as the vessels stand. */
 function measureOf(e: Ends): PortMeasure {
-  const env = pairEnvelope(e.pa.def, e.pb.def);
-  return measurePorts(e.a.vessel, portFrame(e.a.vessel.parts[e.pa.part]!, e.pa.def), e.b.vessel, portFrame(e.b.vessel.parts[e.pb.part]!, e.pb.def), env.rollStepDeg);
+  const { fa, fb, envelope } = meetingOf(e);
+  return measurePorts(e.a.vessel, fa, e.b.vessel, fb, envelope.rollStepDeg);
 }
 
 // --------------------------------------------------------------------------------- the list of items
@@ -331,6 +348,44 @@ function atTheFaces(m: PortMeasure, range: number, reach: number): boolean {
   return m.axial <= range && m.axial >= -range && m.lateral <= reach && m.angle < Math.PI / 2;
 }
 
+interface Attempt {
+  pa: PortRef;
+  pb: PortRef;
+  m: PortMeasure;
+  env: DockingPortModuleDef['capture'];
+}
+
+/**
+ * The two ports of two vessels that are at the faces, if they are the ones to be judged now. A craft that comes into a corner has
+ * more than one pair face to face: the one that is inside the envelope is captured whichever else is near; and while one pair
+ * comes in, another that only slides past is no attempt - of all that face each other the one that closes fastest is.
+ */
+function attemptOf(a: Vessel, portsA: readonly PortRef[], b: Vessel, portsB: readonly PortRef[]): Attempt | null {
+  let best: Attempt | null = null;
+  let there = false;
+  for (const pa of portsA) {
+    if (pa.state.state !== 'ready' && pa.state.state !== 'soft') continue;
+    for (const pb of portsB) {
+      if (pb.state.state !== 'ready' && pb.state.state !== 'soft') continue;
+      if (pa.state.state === 'soft' && pb.state.state === 'soft') continue;
+      const partA = a.parts[pa.part]!;
+      const partB = b.parts[pb.part]!;
+      if (!portsCompatible(partA.def, pa.def, partB.def, pb.def)) continue;
+      const { fa, fb, envelope: env } = meeting(partA, pa.def, partB, pb.def);
+      const m = measurePorts(a, fa, b, fb, env.rollStepDeg);
+      const reach = partA.def.bounds.radius + partB.def.bounds.radius;
+      const at = atTheFaces(m, env.range, reach);
+      if (!at && !(m.axial > 0 && atTheFaces(m, env.range + reach, reach))) continue;
+      const found = { pa, pb, m, env };
+      if (at && pa.state.state === 'ready' && pb.state.state === 'ready' && missedLimit(m, env) === null) return found;
+      if (best !== null && m.closing <= best.m.closing) continue;
+      best = found;
+      there = at;
+    }
+  }
+  return there ? best : null;
+}
+
 /**
  * At the head of a step of the AUTHORITATIVE island, on the states of the tick: cooldowns that are over, and
  * every pair of ports that has come to the faces (`atTheFaces`) is judged ONCE: inside the envelope it is
@@ -374,56 +429,44 @@ export function dockingHead(island: IslandImpl): void {
       const sb = structureOf(b.vessel);
       if (v3.dist(a.vessel.r, b.vessel.r) > sa.boundingRadius + sb.boundingRadius + 1) continue;
       if (exempt(island, a.vessel.id, b.vessel.id) || slotIndex(island, a.vessel.id, b.vessel.id) >= 0) continue;
-      judge: for (const pa of portsA) {
-        if (pa.state.state !== 'ready' && pa.state.state !== 'soft') continue;
-        for (const pb of portsB) {
-          if (pb.state.state !== 'ready' && pb.state.state !== 'soft') continue;
-          if (pa.state.state === 'soft' && pb.state.state === 'soft') continue;
-          if (!portsCompatible(pa.def, pb.def)) continue;
-          const env = pairEnvelope(pa.def, pb.def);
-          const fa = portFrame(a.vessel.parts[pa.part]!, pa.def);
-          const fb = portFrame(b.vessel.parts[pb.part]!, pb.def);
-          const m = measurePorts(a.vessel, fa, b.vessel, fb, env.rollStepDeg);
-          const reach = a.vessel.parts[pa.part]!.def.bounds.radius + b.vessel.parts[pb.part]!.def.bounds.radius;
-          if (!atTheFaces(m, env.range, reach)) continue;
-          const keyA = partKeyOf(a.vessel, pa.part);
-          const keyB = partKeyOf(b.vessel, pb.part);
-          const lost = (reason: 'envelope' | 'occupied', limit: ReturnType<typeof missedLimit>, to: 'both' | 'a' | 'b'): void => {
-            const extra = limit !== null ? { limit } : {};
-            const events: SimEvent[] = [];
-            if (to !== 'b') events.push({ type: 'captureLost', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, reason, ...extra });
-            if (to !== 'a') events.push({ type: 'captureLost', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, reason, ...extra });
-            pushEvents(island, events);
-            coolDown(island, a, b, pa, pb, true);
-          };
-          // The port is taken by another craft's capture (this step's, or one under way): the one that came second is told so.
-          if (pa.state.state === 'soft' || pb.state.state === 'soft') {
-            lost('occupied', null, pa.state.state === 'soft' ? 'b' : 'a');
-            break judge;
-          }
-          const missed = missedLimit(m, env);
-          if (missed !== null) {
-            lost('envelope', missed, 'both');
-            break judge;
-          }
-          // An assembly beyond the rules' limits is not made.
-          if (a.vessel.crafts.length + b.vessel.crafts.length > rules.maxCraftPerAssembly || a.vessel.parts.length + b.vessel.parts.length > rules.maxPartsPerAssembly) {
-            lost('occupied', null, 'both');
-            break judge;
-          }
-          // CAPTURE: the latches close; the pair is in soft capture from this tick.
-          setPort(pa, 'soft', b.vessel, pb.part);
-          setPort(pb, 'soft', a.vessel, pa.part);
-          const c = makeSlot(a, b, pa, pb, 'soft', m.rollStep, Math.max(0, m.axial));
-          putSlot(island, c);
-          pushEvents(island, [
-            { type: 'dockCapture', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, otherPartId: keyB },
-            { type: 'dockCapture', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, otherPartId: keyA },
-          ]);
-          report(island, c);
-          break judge;
-        }
+      const met = attemptOf(a.vessel, portsA, b.vessel, portsB);
+      if (met === null) continue;
+      const { pa, pb, m, env } = met;
+      const keyA = partKeyOf(a.vessel, pa.part);
+      const keyB = partKeyOf(b.vessel, pb.part);
+      const lost = (reason: 'envelope' | 'occupied', limit: ReturnType<typeof missedLimit>, to: 'both' | 'a' | 'b'): void => {
+        const extra = limit !== null ? { limit } : {};
+        const events: SimEvent[] = [];
+        if (to !== 'b') events.push({ type: 'captureLost', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, reason, ...extra });
+        if (to !== 'a') events.push({ type: 'captureLost', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, reason, ...extra });
+        pushEvents(island, events);
+        coolDown(island, a, b, pa, pb, true);
+      };
+      // The port is taken by another craft's capture (this step's, or one under way): the one that came second is told so.
+      if (pa.state.state === 'soft' || pb.state.state === 'soft') {
+        lost('occupied', null, pa.state.state === 'soft' ? 'b' : 'a');
+        continue;
       }
+      const missed = missedLimit(m, env);
+      if (missed !== null) {
+        lost('envelope', missed, 'both');
+        continue;
+      }
+      // An assembly beyond the rules' limits is not made.
+      if (a.vessel.crafts.length + b.vessel.crafts.length > rules.maxCraftPerAssembly || a.vessel.parts.length + b.vessel.parts.length > rules.maxPartsPerAssembly) {
+        lost('occupied', null, 'both');
+        continue;
+      }
+      // CAPTURE: the latches close; the pair is in soft capture from this tick.
+      setPort(pa, 'soft', b.vessel, pb.part);
+      setPort(pb, 'soft', a.vessel, pa.part);
+      const c = makeSlot(a, b, pa, pb, 'soft', m.rollStep, Math.max(0, m.axial));
+      putSlot(island, c);
+      pushEvents(island, [
+        { type: 'dockCapture', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, otherPartId: keyB },
+        { type: 'dockCapture', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, otherPartId: keyA },
+      ]);
+      report(island, c);
     }
   }
 }
@@ -507,6 +550,8 @@ function matedPose(base: Vessel, fa: PortFrame, other: Vessel, fb: PortFrame, ro
  * seats of the merged vessel; a vacant helm of the base goes to the absorbed vessel's pilot.
  */
 function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boolean): void {
+  settlePumps(island, e.a);
+  settlePumps(island, e.b);
   computeMassProps(e.a.vessel);
   computeMassProps(e.b.vessel);
   const baseIsA = dockBase(e.a.vessel, e.b.vessel) === e.a.vessel;
@@ -514,13 +559,12 @@ function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boole
   const other = baseIsA ? e.b : e.a;
   const pBase = baseIsA ? e.pa : e.pb;
   const pOther = baseIsA ? e.pb : e.pa;
-  const step = pairEnvelope(e.pa.def, e.pb.def).rollStepDeg * DEG;
+  const { fa, fb, envelope } = meetingOf(e);
+  const step = envelope.rollStepDeg * DEG;
   const idBefore = base.vessel.id;
   const absorbed = other.vessel.id;
   const keyBase = partKeyOf(base.vessel, pBase.part);
   const keyOther = partKeyOf(other.vessel, pOther.part);
-  const fBase = portFrame(base.vessel.parts[pBase.part]!, pBase.def);
-  const fOther = portFrame(other.vessel.parts[pOther.part]!, pOther.def);
   const op: AppliedOp = { tick: island.tick, vesselId: idBefore, body: { op: 'merge', base: base.slot, other: other.slot, basePort: pBase.part, otherPort: pOther.part, rollStep: e.state.rollStep }, checksum: null };
   // The item goes first (the ports are 'hard' by the link from here).
   const i = island.captures.indexOf(c);
@@ -537,7 +581,7 @@ function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boole
   // piece that holds her part, and she leaves in it (`divided`). A base with a pilot of its own keeps its helm.
   const hers = base.pilot === null && other.pilot !== null ? { craft: base.vessel.crafts.length + other.vessel.helm.craft, controlPart: base.vessel.parts.length + other.vessel.helm.controlPart } : null;
   // (The roll is measured from port A to port B about A's axis, and is the same seen from B: `measurePorts`.)
-  dockMerge(base.vessel, other.vessel, pBase.part, pOther.part, island.tick, matedPose(base.vessel, fBase, other.vessel, fOther, step > 0 ? e.state.rollStep * step : null));
+  dockMerge(base.vessel, other.vessel, pBase.part, pOther.part, island.tick, matedPose(base.vessel, baseIsA ? fa : fb, other.vessel, baseIsA ? fb : fa, step > 0 ? e.state.rollStep * step : null));
   if (hers !== null) base.vessel.helm = hers;
   memberAbsorbed(island, base, other, idBefore, absorbed);
   pushEvents(island, [{ type: 'docked', ut: island.ut, vesselId: base.vessel.id, partId: keyBase, otherPartId: keyOther, absorbedVesselId: absorbed }]);
@@ -581,8 +625,10 @@ export function afterUndocked(island: IslandImpl, keyA: string, keyB: string): v
  */
 export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse = true): string | null {
   const v = rec.vessel;
-  const k = v.links.findIndex((l) => l.a === part || l.b === part);
+  // (What a latch holds is let go by the latch.)
+  const k = v.links.findIndex((l) => l.join !== 'latch' && (l.a === part || l.b === part));
   if (k < 0) return 'Not docked';
+  settlePumps(island, rec);
   const link = v.links[k]!;
   const keyA = partKeyOf(v, link.a);
   const keyB = partKeyOf(v, link.b);
@@ -610,7 +656,7 @@ export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse =
  * acceleration: the change of the body rate over the step) against `hard.maxTorque`, each the weaker port's.
  * Over the limit for `docking.linkBreakTime` in a row, the link breaks: the island's `release` operation on
  * the vessel (no spring), a `jointBroken` event, the pieces nascent. A link of a ring (its removal divides
- * nothing) carries no load by this rule. NOR DOES ANY LINK OF A VESSEL HELD ON THE BODY: the ground carries each part where
+ * nothing) carries no load by this rule, and a latch is as strong as what it is made to hold. NOR DOES ANY LINK OF A VESSEL HELD ON THE BODY: the ground carries each part where
  * it stands, and nothing accelerates one side of a link by the other. Both kinds of island keep the count; only the authoritative breaks.
  */
 export function strainOf(island: IslandImpl, rec: Rec): void {
@@ -628,13 +674,15 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
   const breakTicks = ticksOf(island.deps.rules.docking.linkBreakTime);
   let broke: number | null = null;
   const sides = lighterSides(v);
+  const ports = portByPart(v);
+  const counted = had ? island.captures.filter((c) => c.a === id && c.b === id) : [];
   for (let k = 0; k < v.links.length; k++) {
     const l = v.links[k]!;
-    const slot = island.captures.find((c) => c.a === id && c.b === id && c.aPort === l.a && c.bPort === l.b);
-    const pa = portsOf(v).find((p) => p.part === l.a);
-    const pb = portsOf(v).find((p) => p.part === l.b);
+    const slot = counted.find((c) => c.aPort === l.a && c.bPort === l.b);
+    const pa = ports[l.a];
+    const pb = ports[l.b];
     let over = false;
-    if (pa && pb) {
+    if (pa && pb && (l.join === 'mated' || l.join === 'stowed')) {
       const side = sides[k]!;
       if (side !== null) over = side.mass * accel > Math.min(pa.def.hard.maxForce, pb.def.hard.maxForce) || side.inertia * alpha > Math.min(pa.def.hard.maxTorque, pb.def.hard.maxTorque);
     }

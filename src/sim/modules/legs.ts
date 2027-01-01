@@ -113,12 +113,14 @@ export const legs: KindOf<'legs'> = {
   create: (def) => ({ type: 'legs', deploy: 0, compression: def.legs.map(() => 0), broken: def.legs.map(() => false), contact: def.legs.map(() => false) }),
   createRuntime: () => ({ type: 'legs', target: 0 }),
   fields: () => [
-    fast('deploy', 'f64', { quantum: 1e-3, save: true }),
+    fast('deploy', 'f64', { quantum: 1e-3, save: true, shown: true }),
     fast('compression', 'f64', { length: -1, quantum: 1e-3, save: true }),
     fast('broken', 'bool', { length: -1, save: true }),
-    fast('contact', 'bool', { length: -1, save: true }),
+    fast('contact', 'bool', { length: -1, save: true, shown: false }),
     fast('target', 'u8', SAVED),
   ],
+  channels: (def) => [{ name: `${def.id ?? 'legs'}.deploy`, min: 0, max: 1 }],
+  publish: (_def, state, out, at) => void (out[at] = state.deploy),
   fit(s, at, part) {
     // The part's contact points describe the foot pads; its structure is the hinges.
     part.ownProbes = true;

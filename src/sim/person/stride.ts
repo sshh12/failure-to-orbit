@@ -1,7 +1,8 @@
 /** What a person's step reads, what it is told, and what every mode of moving works on. */
 import type { SurfaceDef } from '@/core/contracts/defs';
+import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { FrameRef, FrameSource } from '@/core/contracts/frames';
-import type { PersonId } from '@/core/contracts/ids';
+import type { PartKey, PersonId } from '@/core/contracts/ids';
 import type { GearDef, Person, PersonRules } from '@/core/contracts/person';
 import type { Vec3 } from '@/core/math/vec3';
 import type { SupportWorld } from '../support/types';
@@ -29,6 +30,8 @@ export interface PersonWorld extends Neighbourhood {
    * needs one as well: only against an up of its own can people be thrown sideways.
    */
   room(ref: FrameRef, at: Vec3): { up: Vec3 | null } | null;
+  /** What a part offers hands and seats, and where its joints stand; null = there is no such part. `form` null: it states none of either. */
+  thing(key: PartKey): { form: FormDef | null; channels: PartChannels | null } | null;
   /** Other people within `reach`: their soles, in the axes of `ref`. */
   others(ref: FrameRef, at: Vec3, reach: number): readonly { id: PersonId; p: Vec3 }[];
 }
@@ -64,6 +67,18 @@ export interface PersonEvents {
   waits: boolean;
   /** The person's frame is gone and was not seen going: only the caller can say where they are now. Nothing but the look was changed. */
   frameLost: boolean;
+}
+
+/** What a mode works on that carries the person: they are put where hands, a seat or a timed line has them, and meet nothing. */
+export interface Carried {
+  readonly p: Person;
+  readonly input: BodyInput;
+  readonly world: PersonWorld;
+  readonly rules: PersonRules;
+  readonly dt: number;
+  /** What something let go would do, seen from the frame, m/s^2; frame axes. */
+  readonly pull: Vec3;
+  readonly out: PersonEvents;
 }
 
 export interface Stride {

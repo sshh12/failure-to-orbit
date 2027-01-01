@@ -61,7 +61,8 @@ export const itemName = (it: BootItem): string =>
  *     `import("./boot-....js")`, and the program is the megabytes (on the build of 2026-12-03: 14 kB and 3.98 MB;
  *     counted without it, the budget took the program for 0.04 MB);
  *   - every JavaScript chunk those import statically (`import ... from "./x.js"`), and the module workers they
- *     start (`new Worker(new URL("/assets/x.js", ...))`: the reader of packs and the tile workers draw the planet).
+ *     start (`new Worker(new URL("/assets/x.js", ...))`: the reader of packs and the tile workers draw the planet;
+ *     the constructor's name is a shortened one, src/core/pageWorker.ts hands it in).
  * A chunk the program itself imports lazily is not first paint.
  */
 export function firstPaintBytes(buildDir: string): { bytes: number; files: string[] } {
@@ -83,7 +84,7 @@ export function firstPaintBytes(buildDir: string): { bytes: number; files: strin
     const beside = (name: string): string => path.posix.join(path.posix.dirname(f), name);
     for (const m of text.matchAll(/(?:^|[;\n}])\s*import\s*(?:[\w*{}\s,$]+from\s*)?["']\.\/([^"']+\.js)["']/g)) queue.push(beside(m[1]!));
     if (entries.has(f)) for (const m of text.matchAll(/import\(\s*[`"']\.\/([^`"']+\.js)[`"']\s*\)/g)) queue.push(beside(m[1]!));
-    for (const m of text.matchAll(/new Worker\(\s*new URL\(\s*[`"']\/?([^`"']+\.js)[`"']/g)) queue.push(m[1]!.startsWith('.') ? beside(m[1]!) : m[1]!);
+    for (const m of text.matchAll(/new [\w$]+\(\s*new URL\(\s*[`"']\/?([^`"']+\.js)[`"']/g)) queue.push(m[1]!.startsWith('.') ? beside(m[1]!) : m[1]!);
   }
   let bytes = 0;
   for (const f of files) bytes += fs.statSync(path.join(buildDir, f)).size;

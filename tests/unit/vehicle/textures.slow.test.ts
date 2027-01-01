@@ -147,7 +147,7 @@ beforeAll(async () => {
 
 function contextFor(store: ReturnType<typeof recordingStore>, library: DefLibrary = defs): RenderContext {
   const ctx = { defs: library, perf: { cpuBegin() {}, cpuEnd() {}, counter() {} } } as unknown as RenderContext;
-  registerCore(ctx, { meshes: store.meshes } as unknown as CoreApi);
+  registerCore(ctx, { meshes: store.meshes, completeWhen() {} } as unknown as CoreApi);
   return ctx;
 }
 
@@ -221,11 +221,12 @@ describe('when the vehicle feature asks for textures', () => {
     expect([store.models(), store.asked.size, feature.isIdle!()]).toEqual([0, 0, true]);
     // The craft enters the scene: its parts are asked for, the feature is busy, and nothing of the craft is
     // drawn - not the parts that are in already - until every part of it is in.
-    feature.prepare!(frameOf(pad, eye, 1));
+    const near = v3.addScaled(pad.vessels[0]!.rRoot, v3.normalize(pad.vessels[0]!.r), 400);
+    feature.prepare!(frameOf(pad, near, 1));
     expect([feature.stats.vessels, feature.stats.waiting, feature.isIdle!()]).toEqual([0, 1, false]);
     let waited = 0;
     let stepped = 0;
-    await framesUntilIdle(feature, (i) => frameOf(pad, eye, i), 2, () => {
+    await framesUntilIdle(feature, (i) => frameOf(pad, near, i), 2, () => {
       if (feature.stats.waiting === 0) return;
       waited++;
       if (store.models() > 0) stepped++;
@@ -253,7 +254,7 @@ describe('when the vehicle feature asks for textures', () => {
     );
     // A later frame asks for nothing more, and builds nothing more.
     const before = [store.asked.size, store.models()];
-    feature.prepare!(frameOf(pad, eye, 5000));
+    feature.prepare!(frameOf(pad, near, 5000));
     expect([store.asked.size, store.models()]).toEqual(before);
   });
 

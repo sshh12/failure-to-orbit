@@ -21,6 +21,8 @@ export interface WorkerLike {
   postMessage(message: unknown): void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onmessage: ((this: any, event: any) => unknown) | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onerror?: ((this: any, event: any) => unknown) | null;
   terminate(): void;
 }
 

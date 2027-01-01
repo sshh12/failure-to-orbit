@@ -126,9 +126,21 @@ export class WorldRoster {
   homePose(entry: string, k: number, tick: number): Home | null {
     const e = this.entry(entry);
     if ('route' in e.home) return { frame: { kind: 'body', body: this.sailing(e).route.body }, ...sailingAt(this.sailing(e), tick) };
-    if ('at' in e.home) return this.atPlace(e, this.place(e.home.at), k);
+    if ('at' in e.home) {
+      const home = this.atPlace(e, this.place(e.home.at), k);
+      return 'p' in home ? home : null;
+    }
     const craft = this.standing(e.home.on);
     return craft === null ? null : this.onStand(e, e.home.on, craft, e.home.spots[k]!);
+  }
+
+  /** Ground that has to be loaded before anybody can say where the home of thing `k` of an entry is, its own or what carries it. Null: none. */
+  groundDue(entry: string, k: number): { body: string; dir: Vec3 } | null {
+    const { home } = this.entry(entry);
+    if ('route' in home) return null;
+    if ('on' in home) return this.slot(home.on, 0).state === 'home' ? this.groundDue(home.on, 0) : null;
+    const at = this.atPlace(this.entry(entry), this.place(home.at), k);
+    return 'unloaded' in at ? at.unloaded : null;
   }
 
   /** The same in the axes that turn with the body, while everything it stands on is at home too. */
@@ -247,21 +259,26 @@ export class WorldRoster {
     return home;
   }
 
-  private atPlace(e: RosterEntry, place: PlaceDef, k: number): Home | null {
+  private atPlace(e: RosterEntry, place: PlaceDef, k: number): Home | NoSpot {
     const { onTail, afloat, height, feet } = this.build(e.vehicle);
     const site = 'settlement' in place.frame ? this.around.settlement(place.frame.settlement) : null;
     const key = `${e.id}/${k}/${'roster' in place.frame ? this.standing(place.frame.roster) : site ? `${site.lat}/${site.lon}/${site.heading}` : ''}`;
     const known = this.fixed.get(key);
     if (known) return known;
     const spot = this.spot(place, k);
-    if (!('p' in spot)) return null;
+    if (!('p' in spot)) return spot;
     let { p, up, ahead } = spot;
     if (spot.frame.kind === 'body' && !afloat) {
       // It stands on the four corners of its wheels, as it will when it is driven off.
       const { body } = spot.frame;
-      const under = (x: number, y: number): number | null => this.surface(body, v3.normalize(v3.addScaled(v3.addScaled(p, spot.right, x), spot.ahead, y)));
-      const [lb, rb, lf, rf] = [under(feet.left, feet.back), under(feet.right, feet.back), under(feet.left, feet.front), under(feet.right, feet.front)];
-      if (lb === null || rb === null || lf === null || rf === null) return null;
+      const corners = [[feet.left, feet.back], [feet.right, feet.back], [feet.left, feet.front], [feet.right, feet.front]].map(([x, y]) => v3.normalize(v3.addScaled(v3.addScaled(p, spot.right, x!), spot.ahead, y!)));
+      const under: number[] = [];
+      for (const dir of corners) {
+        const height = this.surface(body, dir);
+        if (height === null) return { unloaded: { body, dir } };
+        under.push(height);
+      }
+      const [lb, rb, lf, rf] = under as [number, number, number, number];
       const wide = feet.right - feet.left;
       const long = feet.front - feet.back;
       const toRight = wide > NARROW && !onTail ? (rb + rf - lb - lf) / (2 * wide) : 0;

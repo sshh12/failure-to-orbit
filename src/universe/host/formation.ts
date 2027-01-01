@@ -19,6 +19,7 @@ import { keepRange } from './range';
 import { canBeFlown, carriersOf, inAir, rowRadius, rowState } from './states';
 import { touch } from './store';
 import { reconcile } from './transfers';
+import { besideWalkers } from './walkers';
 import { farSetOf, inOrder, protects, reportFar } from './world';
 
 /** Control-tick cadence: the report, the reservations, formation, the Reduced pieces of the clock, the range. */
@@ -190,6 +191,8 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
       }
       if (!host.islands.has(h.id)) return;
     }
+    // (Beside whoever walks there it stays, and makes no island of its own.)
+    for (const id of besideWalkers(host, h)) keep.add(id);
     const beside = besideThoseThatStay(host, h, far, keep);
     for (const m of members.slice()) {
       const v = m.vessel;

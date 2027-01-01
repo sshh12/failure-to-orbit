@@ -30,23 +30,15 @@ import { hand } from '../../support/words';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import { CONTROL_TICK_STEPS, type SimSnapshot } from '@/core/contracts/sim';
+import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { hashLibrary } from '@/core/defs/hash';
-import { createAscentPilot } from '@/pilot/generic/ascent';
-import { runHeadless } from '@/pilot/runner';
-import { utOfTick } from '@/sim/clock';
 import { type IslandInput, type SeatWord } from '@/sim/island';
-import { analyzeVehicle } from '@/sim/vessel/analyze';
-import { PILOT_ACCOUNT } from '@/session/api';
-import type { UniverseHost } from '@/universe/host';
-import { createRealTerrain, loadLibrary, openSession, repoRoot } from '../../../tools/sim/realWorld';
-import { withScenario } from '../../unit/session/fixtures';
+import { loadLibrary, repoRoot } from '../../../tools/sim/realWorld';
 import { Db } from '../../../server/db/pool';
 import { PgStore } from '../../../server/db/store';
 import { WireClient } from './client';
-import { recordScript as keptScript, wireExact } from './script';
+import { recordScript, type ScriptEntry, wireExact } from './script';
 import { control, endpoints, servedCommit, sleep, stackState, until } from './stack';
 
 const SCENARIO = 'fleet-azimuth-pathfinder';
@@ -57,8 +49,6 @@ const LEAD_TICKS = 18;
 const BATCH_TICKS = (Number(process.env.STACK_GAME_BATCH_MS ?? 250) / 1000) * TICKS_PER_SECOND;
 /** How far past the newest frame of its island the player takes the pilot's clock to be, at most, after a resume and until the two agree, ticks (`play`). */
 const FRAME_SLACK_TICKS = 2 * CONTROL_TICK_STEPS;
-
-type ScriptEntry = { offset: number; input: SeatWord };
 
 interface Ops {
   state: string;
@@ -95,40 +85,6 @@ function lastLogged(event: string): Record<string, unknown> {
   throw new Error(`the game log has no "${event}" line`);
 }
 
-/** The reference flight from `startTick`: the island's inputs of the pilot's seat, by their offset from the start. */
-async function recordScript(startTick: number): Promise<{ script: ScriptEntry[]; orbitOffset: number; simSeconds: number; periapsis: number; apoapsis: number; cpuSeconds: number }> {
-  const t0 = performance.now();
-  const defs = await loadLibrary();
-  const base = defs.scenarios[SCENARIO]!;
-  const lib = withScenario(defs, { ...base, id: 'slice', startUt: utOfTick(startTick), milestones: [] });
-  const sim = openSession(lib, 'slice', { terrain: await createRealTerrain(defs) });
-  await sim.ready;
-  const script: ScriptEntry[] = [];
-  (sim as unknown as { universeHost: UniverseHost }).universeHost.taps.push({
-    journal: (_islandId, row) => {
-      if (row.kind !== 'input') return;
-      const input = row.input as IslandInput;
-      const word = input.accountId === PILOT_ACCOUNT ? heard(input) : null;
-      if (word !== null) script.push({ offset: input.tick - startTick, input: word });
-    },
-  });
-  const inner = createAscentPilot(analyzeVehicle(defs, defs.vehicles[base.vehicle]!), {});
-  // The levers on the wire's grid: the reference flies what the server will be sent, to the bit.
-  const pilot: Pilot = {
-    update: (snapshot: SimSnapshot, commands: PlayerCommands, dt: number): ControlInputs => wireExact(inner.update(snapshot, commands, dt)),
-    get done() {
-      return inner.done;
-    },
-    get failure() {
-      return inner.failure;
-    },
-  } as Pilot;
-  const result = await runHeadless(sim, pilot, { maxSimTime: 2400 });
-  if (result.reason !== 'done' || inner.orbitUt === null) throw new Error(`the reference flight did not reach orbit: ${result.reason} ${result.failure ?? ''}`);
-  const readouts = result.last.readouts;
-  return { script, orbitOffset: Math.round((inner.orbitUt - utOfTick(startTick)) * TICKS_PER_SECOND), simSeconds: result.simTime, periapsis: readouts.periapsisAltitude, apoapsis: readouts.apoapsisAltitude, cpuSeconds: (performance.now() - t0) / 1000 };
-}
-
 describe('the vertical slice: combined shape, host stack', () => {
   it('spawn, a scripted ascent, a drain and a restart during the ascent (and in orbit with SLICE_ORBIT=1): every island back at its durable tick with the same hash, held for its client', async () => {
     // (Refused on a stack whose server processes run the working tree: deploy/local/headSnapshot.ts.)
@@ -153,14 +109,9 @@ describe('the vertical slice: combined shape, host stack', () => {
     // (Online is the welcome; the pilot's clock needs the first time-sync answer as well: run of 2026-12-03 16:22Z read it one message early.)
     await until('the client reads its clock', () => client.tickNow() !== null, 5_000, 10);
     // The script, recorded for a start a little ahead of the live clock; then the craft on its pad.
-    let startTick = Math.ceil((client.tickNow()! + (ORBIT ? 75 : 25) * TICKS_PER_SECOND) / 4) * 4;
-    // THE SCRIPT: with `SLICE_ORBIT=1` the whole flight, flown here and now on the working tree's simulation; without
-    // it THE KEPT SCRIPT of the stack suites (`./script.ts`: its entries are offsets from lift-off), because a
-    // reference flown on the working tree is not the flight the server's HEAD makes while another builder has
-    // src/sim half edited (run of 2026-12-03 17:04Z: four files of src/sim uncommitted, the replay broke apart at
-    // T+55 s with the player at its levers 0.03 s after the restored island moved; the run of 16:36Z, no file of
-    // src/sim uncommitted, flew whole), and a replay cannot correct.
-    const reference = ORBIT ? await recordScript(startTick) : await keptScript(startTick, 95).then((k) => ({ ...k, orbitOffset: 0 }));
+    let startTick = Math.ceil((client.tickNow()! + (ORBIT ? 75 : 45) * TICKS_PER_SECOND) / 4) * 4;
+    // THE SCRIPT: with `SLICE_ORBIT=1` the whole flight, without it the first minute and a half (`./script.ts`).
+    const reference = await recordScript(startTick, ORBIT ? undefined : 95).then((r) => ({ ...r, orbitOffset: r.orbitOffset ?? 0 }));
     report.reference = { inputs: reference.script.length, orbitAtS: reference.orbitOffset / TICKS_PER_SECOND, simSeconds: reference.simSeconds, periapsisKm: reference.periapsis / 1000, apoapsisKm: reference.apoapsis / 1000, cpuSeconds: reference.cpuSeconds };
     expect(client.tickNow()!, 'the reference flight took longer than the start was set ahead').toBeLessThan(startTick - 20 * TICKS_PER_SECOND);
     await until('twenty seconds before the start', () => client.tickNow()! >= startTick - 20 * TICKS_PER_SECOND, 120_000, 50);

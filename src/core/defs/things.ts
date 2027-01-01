@@ -11,7 +11,7 @@
  * What a loaded library holds is hashed on the server and on every page, and the last digit of a sine is not the same in all
  * browsers: every length, direction and turn worked out here is rounded.
  */
-import type { CollisionShapeDef, ContactPointDef, MaterialLibrary, ModuleDef, PartDef, SurfaceLibrary } from '../contracts/defs';
+import type { CollisionShapeDef, ContactPointDef, MaterialLibrary, ModuleDef, PartDef, PartVisualDef, SurfaceLibrary } from '../contracts/defs';
 import type { DoorDef, DriveDef, FormDef, FormSource, JointDef, JointSource, KitDef, KitUse, LookDef, LookPiece, LookPieceSource, LookSource, PaneDef, PhysicsDef, SolidDef, StationDef, StationSource, WallDef } from '../contracts/form';
 import type { QuatTuple } from '../math/quat';
 import type { Vec3Tuple } from '../math/vec3';
@@ -641,6 +641,8 @@ function namesOf(m: ModuleDef): Named[] {
       return [joint('joint', m.joint), ...(m.waits?.equal ?? []).filter((z) => z !== '' && z !== '@parent').map((z): Named => ({ field: 'waits.equal', kind: 'zone', name: z })), ...(m.waits?.shut ?? []).map((j) => joint('waits.shut', j))];
     case 'valve':
       return [joint('joint', m.joint)];
+    case 'airEngine':
+      return (m.nozzle?.marks ?? []).map((name) => mark('nozzle.marks', name));
     case 'latch':
       return [mark('at', m.at), ...(m.on === undefined ? [] : [joint('on', m.on)])];
     case 'air':
@@ -740,7 +742,8 @@ export function composeThing(id: string, files: ThingFiles, kits: Readonly<Recor
     ...(collision.length > 0 ? { collision } : {}),
     contactPoints: form.contactPoints ?? cornersOf(collision, physics.crashTolerance!),
     thermal: thermal ?? { surfaces: [] },
-    visual: null,
+    // A look that a generator of parts makes is made and posed like every other part's.
+    visual: look && 'generator' in look.model ? (look.model as PartVisualDef) : null,
     form,
     look,
   };

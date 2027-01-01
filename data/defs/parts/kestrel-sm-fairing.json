@@ -180,12 +180,7 @@
     {
       "type": "fairing",
       "panels": 3,
-      "impulse": 2500,
-      "shields": [
-        "plover-sm",
-        "rcs-quad-220",
-        "heron-capsule-adapter"
-      ]
+      "impulse": 2500
     }
   ],
   "visual": {

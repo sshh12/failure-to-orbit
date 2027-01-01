@@ -9,14 +9,26 @@
 import type { DeltaPose, IslandEnterMessage } from '@/core/contracts/net';
 import type { IslandDeltaMessage, IslandKeyMessage, IslandOpMessage } from '@/core/contracts/wire';
 import { Prng } from '@/core/math/hash';
-import { v3 } from '@/core/math/vec3';
 import { quantizePose } from '@/net/codec/quant';
 import { helm, SCENE_CRAFT } from '@/net/testing/scenes';
 import type { Island, IslandInput } from '@/sim/island';
+import type { Vessel } from '@/sim/vessel';
 import { controls, input, islandAt, orbiter, PILOT, type Setup } from '../../sim-island/helpers';
 import { opOnWire } from './onWire';
 
 const EARTH_MU = 3.986004418e14;
+
+/** A second craft of a scene, whose pieces stand before the pilot's craft in the order of the slots. */
+const BESIDE = 'b3n8w5r1c6ys';
+
+export interface BreakupOptions {
+  /** The craft is piloted: a pitch input and two stage commands at seeded ticks, so that a replica's own step makes separations on a timer. */
+  pilot?: boolean;
+  /** The stack of 42 parts, its entry by this seed, burns 5 km beside it. */
+  beside?: number;
+  /** Ticks after the start of the first stage command, in place of the seeded one. */
+  stageAt?: number;
+}
 
 /** One 60 Hz step (two ticks) of a flown break-up. */
 export interface FlownStep {
@@ -27,8 +39,6 @@ export interface FlownStep {
   delta: IslandDeltaMessage | null;
   /** Vessel ids in slot order after the step. */
   members: string[];
-  /** The server island's hash after each of the two ticks that is a control tick (`tick % 4 = 0`), by tick. */
-  hashes: { tick: number; hash: string }[];
 }
 
 /** A flown break-up: the island as its pilot enters it, then every step. */
@@ -46,17 +56,22 @@ export interface Flight {
  * not only against its hashes (a member in contact is held to a tolerance: `Island.contactTolerance`): it steps
  * the island itself, as `flyBreakup` does (the inputs of a tick, then `step`).
  */
-export function startBreakup(s: Setup, stages: number, seed: number, islandNumber: number, options: { pilot?: boolean } = {}): { island: Island; enter: IslandEnterMessage; inputs: Flight['inputs'] } {
-  const rng = new Prng(seed);
+export function startBreakup(s: Setup, stages: number, seed: number, islandNumber: number, options: BreakupOptions = {}): { island: Island; enter: IslandEnterMessage; inputs: Flight['inputs'] } {
   const island: Island = islandAt(s, 'earth', 'authoritative');
   island.recordOps = true;
-  island.add(orbiter(s.defs, SCENE_CRAFT, stages, EARTH_MU, 6_371_000 + 35_000 + 25_000 * rng.next(), v3.zero(), { x: -2500 - 3500 * rng.next(), y: -4000 * rng.next(), z: 0 }), { pilot: PILOT, attended: true });
+  const thrown = (id: string, gone: number, by: number, z: number): Vessel => {
+    const rng = new Prng(by);
+    return orbiter(s.defs, id, gone, EARTH_MU, 6_371_000 + 35_000 + 25_000 * rng.next(), { x: 0, y: 0, z }, { x: -2500 - 3500 * rng.next(), y: -4000 * rng.next(), z: 0 });
+  };
+  island.add(thrown(SCENE_CRAFT, stages, seed, 0), { pilot: PILOT, attended: true });
+  if (options.beside !== undefined) island.add(thrown(BESIDE, 4, options.beside, 5000));
   const state = island.encode();
   const enter: IslandEnterMessage = { type: 'islandEnter', island: islandNumber, islandId: island.id, clockId: 'live', epoch: 1, tick: island.tick, members: island.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: state.length, bytes: state } };
   const inputs: Flight['inputs'] = [];
   if (options.pilot) {
     const p = new Prng(seed * 7919);
-    const first = 5 + Math.floor(60 * p.next());
+    const seeded = 5 + Math.floor(60 * p.next());
+    const first = options.stageAt ?? seeded;
     const second = first + 5 + Math.floor(60 * p.next());
     const pitch = controls({ pitch: 2 * p.next() - 1 });
     const t0 = island.tick;
@@ -69,11 +84,9 @@ export function startBreakup(s: Setup, stages: number, seed: number, islandNumbe
 /**
  * Fly it for `seconds`: `stages` stages gone (7: the capsule; 4: the stack of 42 parts), the entry seeded as
  * the replica tests seed it, the craft with an id as the directory issues them. `island` is the number the
- * messages carry. `pilot`: it is PILOTED as the replica tests pilot it (a pitch input and two stage commands at
- * seeded ticks, so a replica's own step makes separations on a timer). `hashes`: the island's hash at every
- * control tick is recorded, for a replica to be held against.
+ * messages carry.
  */
-export function flyBreakup(s: Setup, stages: number, seed: number, seconds: number, islandNumber: number, options: { pilot?: boolean; hashes?: boolean } = {}): Flight {
+export function flyBreakup(s: Setup, stages: number, seed: number, seconds: number, islandNumber: number, options: BreakupOptions = {}): Flight {
   const { island, enter, inputs } = startBreakup(s, stages, seed, islandNumber, options);
   const out: FlownStep[] = [];
   let seq = 0;
@@ -81,7 +94,6 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
   let keyIds = '';
   for (let k = 0; k < seconds * 60; k++) {
     const ops: IslandOpMessage[] = [];
-    const taken: { tick: number; hash: string }[] = [];
     for (let i = 0; i < 2 && island.members.length > 0; i++) {
       for (const given of inputs) {
         if (given.atTick !== island.tick) continue;
@@ -89,11 +101,10 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
         if ((island.applyInput(given.input).report?.ops.length ?? 0) > 0) throw new Error('an input reported operations: they would have to travel before the step of their tick');
       }
       for (const op of island.step().ops) ops.push(opOnWire({ type: 'islandOp', island: islandNumber, epoch: 1, tick: op.tick, seq: ++seq, vesselId: op.vesselId, body: op.body, checksum: op.checksum }));
-      if (options.hashes && island.tick % 4 === 0) taken.push({ tick: island.tick, hash: island.hash() });
     }
     const members = island.members;
     const ids = members.map((m) => m.vessel.id);
-    const step: FlownStep = { tick: island.tick, ops, key: null, delta: null, members: ids, hashes: taken };
+    const step: FlownStep = { tick: island.tick, ops, key: null, delta: null, members: ids };
     if (members.length > 0) {
       if (key === null || k % 60 === 0 || ids.join('\n') !== keyIds) {
         key = {
@@ -126,4 +137,20 @@ export function flyBreakup(s: Setup, stages: number, seed: number, seconds: numb
     out.push(step);
   }
   return { enter, steps: out, inputs };
+}
+
+/**
+ * When the pilot has to stage for the timed separation to fall in the very step in which a piece of the craft beside it is gone. That
+ * craft burns the same whatever the pilot does.
+ */
+export function stagingOnALoss(s: Setup, stages: number, seed: number, beside: number): number {
+  const flight = flyBreakup(s, stages, seed, 4, 1, { pilot: true, beside });
+  const ops = flight.steps.flatMap((st) => st.ops.map((op) => ({ op, members: st.members })));
+  const staged = flight.inputs[1]!.atTick;
+  const own = ops.find((x) => x.op.body.op === 'split' && x.op.vesselId === flight.enter.members.at(-1));
+  if (!own) throw new Error(`stages ${stages}, seed ${seed}, beside ${beside}: the ship beside does not stage`);
+  const delay = own.op.tick - staged;
+  const loss = ops.find((x) => x.op.body.op === 'destroy' && !x.members.includes(x.op.vesselId) && x.op.tick - delay > flight.enter.tick);
+  if (!loss) throw new Error(`stages ${stages}, seed ${seed}, beside ${beside}: no piece is lost after the ship beside has staged`);
+  return loss.op.tick - delay - flight.enter.tick;
 }

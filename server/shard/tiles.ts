@@ -14,9 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import type { PackList, TileSource } from '@/core/contracts/terrain';
+import { askAgain } from '@/core/patience';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { createPackTileSource } from '@/terrain/packSource';
-import { askAgain } from '@/terrain/patience';
 import { openTileCache } from './tileCache';
 
 /** What an isolate is told of its tiles: plain data and a port, over which it asks the process for the pack list. */

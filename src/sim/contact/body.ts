@@ -2,6 +2,7 @@
  * A rigid body as the contact solver sees it in one sub-step: where it is, the velocities the sub-step's forces and
  * gravity would give it, and what the solve adds to them.
  */
+import type { FrameState } from '@/core/contracts/frames';
 import { mat3 } from '@/core/math/mat';
 import { quat } from '@/core/math/quat';
 import { gravityDifference, type SubstepRun } from '../dynamics/integrator';
@@ -264,6 +265,33 @@ export function bodyOfHeldAt(v: Vessel, spin: { x: number; y: number; z: number 
   out.vx = cx + hh * (spin.y * cz - spin.z * cy);
   out.vy = cy + hh * (spin.z * cx - spin.x * cz);
   out.vz = cz + hh * (spin.x * cy - spin.y * cx);
+}
+
+/** A frame others only bump into, at the start of a sub-step of length `h`: immovable, at the velocity it has half way through it. */
+export function bodyOfFrame(f: FrameState, h: number, out: Body): void {
+  const m = mat3.fromQuat(f.r);
+  out.run = null;
+  out.invMass = 0;
+  for (let i = 0; i < 9; i++) {
+    out.m[i] = m[i]!;
+    out.I[i] = 0;
+  }
+  out.x = f.o.x;
+  out.y = f.o.y;
+  out.z = f.o.z;
+  out.bx = f.w.x;
+  out.by = f.w.y;
+  out.bz = f.w.z;
+  out.wx = m[0] * f.w.x + m[1] * f.w.y + m[2] * f.w.z;
+  out.wy = m[3] * f.w.x + m[4] * f.w.y + m[5] * f.w.z;
+  out.wz = m[6] * f.w.x + m[7] * f.w.y + m[8] * f.w.z;
+  // (What is carried round a planet, or turns under way, has its velocity turn with it.)
+  const hh = 0.5 * h;
+  out.vx = f.v.x + hh * (out.wy * f.v.z - out.wz * f.v.y);
+  out.vy = f.v.y + hh * (out.wz * f.v.x - out.wx * f.v.z);
+  out.vz = f.v.z + hh * (out.wx * f.v.y - out.wy * f.v.x);
+  out.cx = out.cy = out.cz = 0;
+  clear(out);
 }
 
 /** n . ((I^-1 (r x n)) x r): what a lever arm adds to the inverse effective mass along n. */

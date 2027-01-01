@@ -82,7 +82,7 @@ const kindOf = (pathname: string): string => {
   if (pathname.startsWith('/assets/ui/')) return 'ui (type, cards)';
   if (pathname.startsWith('/assets/terrain/')) return 'terrain materials';
   if (pathname.startsWith('/assets/')) return pathname.endsWith('.js') || pathname.endsWith('.css') ? 'program' : `assets/${pathname.split('/')[2] ?? ''}`;
-  if (pathname.startsWith('/boot/')) return 'the boot pack';
+  if (pathname.startsWith('/pack/')) return 'the boot pack';
   if (pathname.startsWith('/p/')) return 'packs (the mirror)';
   if (pathname === '/endpoints.json' || pathname === '/packs.json') return 'the endpoint document and the pack list';
   if (pathname.startsWith('/packs/') || pathname.includes('pack')) return 'packs';

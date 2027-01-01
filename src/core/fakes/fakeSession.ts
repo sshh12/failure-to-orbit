@@ -654,11 +654,14 @@ export class FakeSession implements LocalSession {
         return Promise.resolve(ok());
       },
       attach: () => Promise.resolve({ ok: false, reason: 'The fake session has one seat', alternative: null }),
+      enter: () => Promise.resolve({ ok: false, reason: 'The fake session has nowhere to stand', instead: null }),
       detach: () => Promise.resolve(refused('leave its seat')),
       subscribe: () => undefined,
       rename: () => Promise.resolve(refused('rename a craft')),
       abandon: () => Promise.resolve(refused('abandon a craft')),
       prepare: () => Promise.resolve(refused('stand a vehicle ready')),
+      crew: () => Promise.resolve(refused('have a crew')),
+      give: () => Promise.resolve(refused('give a craft away')),
       quick: () => undefined,
     });
   }
@@ -723,6 +726,15 @@ export class FakeSession implements LocalSession {
   setControls(inputs: ControlInputs): void {
     this.live();
     this.controls = { ...inputs, translate: v3.clone(inputs.translate), throttle: clamp(inputs.throttle, 0, 1) };
+  }
+
+  setHands(): void {
+    this.live();
+  }
+
+  act(): CommandResult {
+    this.live();
+    return { ok: false, reason: 'The fake session has no such button' };
   }
 
   advance(realDt: number, onControlTick?: () => void): void {

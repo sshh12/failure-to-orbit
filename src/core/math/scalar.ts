@@ -18,6 +18,8 @@ export const wrapPi = (a: number): number => {
 };
 /** Wrap an angle to [0, 2 pi). */
 export const wrapTwoPi = (a: number): number => a - TWO_PI * Math.floor(a / TWO_PI);
+/** The angle by which the wind bends a stack, rad, from its angle of attack: wind along it does not, from the front or from behind. */
+export const bendingAngle = (aoa: number): number => Math.min(Math.abs(aoa), Math.PI - Math.abs(aoa));
 
 /** Piecewise-linear table lookup with clamped ends. `xs` must be strictly increasing. */
 export function interpTable(xs: readonly number[], ys: readonly number[], x: number): number {

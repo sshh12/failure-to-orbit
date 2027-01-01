@@ -39,9 +39,12 @@ export interface Place {
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** A body's stable surface as it is held, decoded, bytes. */
+const BODY_HEIGHTS = 140e6;
+
 /** What practice cannot fly without: the page is its own server, and its ground is the whole body's. */
 export function wholeGround(s: ArrivalSources, moment: Arrival['moment']): Arrival {
-  return { what: "the rest of the sites' body's heights", moment, bytes: 32e6, ask: () => s.ground.then((g) => g.heights.whole()) };
+  return { what: "the rest of the sites' body's heights", moment, bytes: 32e6, holds: BODY_HEIGHTS, ask: () => s.ground.then((g) => g.heights.whole()) };
 }
 
 export function pageRows(s: ArrivalSources): Arrival[] {
@@ -61,18 +64,17 @@ export function pageRows(s: ArrivalSources): Arrival[] {
       bytes,
       needsScene: true,
       ask: () =>
-        Promise.all([s.delivery.let('ground', true), s.features().terrain.requestMaterials(sitesBody, scales)]).catch((e: unknown) => s.reportError(`terrain: the materials of ${sitesBody}: ${words(e)}`)),
-      may: (have) => void s.delivery.let('ground', have),
+        Promise.all([s.delivery.let('ground'), s.features().terrain.requestMaterials(sitesBody, scales)]).catch((e: unknown) => s.reportError(`terrain: the materials of ${sitesBody}: ${words(e)}`)),
     });
     rows.push(materials("the coarse scales of the ground's materials", 5.1e6, DETAIL_SCALES - 1), materials("the near scale of the ground's materials", 7e6, DETAIL_SCALES));
   }
   rows.push({ what: 'the sounds', moment: 'better', bytes: 1.6e6, ask: () => s.sounds() });
   rows.push({ what: "every craft's reduced maps", moment: 'better', bytes: 8.2e6, needsScene: true, ask: () => s.features().vessels.askTextures() });
   if (sitesBody !== undefined) rows.push(wholeGround(s, 'better'));
-  rows.push({ what: "the crafts' and pads' full maps", moment: 'better', bytes: 87e6, needsScene: true, ask: () => s.delivery.let('maps', true), may: (have) => void s.delivery.let('maps', have) });
-  rows.push({ what: "the clouds' full cover", moment: 'better', bytes: 38.4e6, ask: () => s.delivery.let('clouds', true), may: (have) => void s.delivery.let('clouds', have) });
-  for (const id of others) rows.push({ what: `the heights of ${id}`, moment: 'better', bytes: 67e6, ask: () => s.ground.then((g) => g.heights.hold(id)) });
-  rows.push({ what: 'the Milky Way', moment: 'better', bytes: 134.5e6, ask: () => s.delivery.let('milkyWay', true), may: (have) => void s.delivery.let('milkyWay', have) });
+  rows.push({ what: "the crafts' and pads' full maps", moment: 'better', bytes: 87e6, needsScene: true, ask: () => s.delivery.let('maps') });
+  rows.push({ what: "the clouds' full cover", moment: 'better', bytes: 38.4e6, ask: () => s.delivery.let('clouds') });
+  for (const id of others) rows.push({ what: `the heights of ${id}`, moment: 'better', bytes: 67e6, holds: BODY_HEIGHTS, ask: () => s.ground.then((g) => g.heights.hold(id)) });
+  rows.push({ what: 'the Milky Way', moment: 'better', bytes: 134.5e6, ask: () => s.delivery.let('milkyWay') });
   return rows;
 }
 

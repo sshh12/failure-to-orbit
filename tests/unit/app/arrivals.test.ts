@@ -3,7 +3,8 @@
  * afterwards and one at a time, large things out of the first minute, and nothing beside a player who waits for a ship.
  */
 import { describe, expect, it } from 'vitest';
-import { createArrivals, FIRST_MINUTE_MS, LARGE_BYTES, type Arrival } from '@/app/arrivals';
+import { createArrivals, LARGE_BYTES, type Arrival } from '@/app/arrivals';
+import { createLoadQueue, FIRST_MINUTE_MS } from '@/app/load';
 
 function page() {
   let now = 0;
@@ -16,9 +17,11 @@ function page() {
     ask: () => (asked.push(what), new Promise<void>((resolve) => answers.set(what, resolve))),
     ...more,
   });
-  const arrivals = createArrivals(() => now);
+  const queue = createLoadQueue({ now: () => now, requests: 6, onWay: 4e6 });
+  const arrivals = createArrivals(queue, () => now);
   return {
     arrivals,
+    queue,
     asked,
     row,
     at: (ms: number) => (now = ms),
@@ -66,17 +69,20 @@ describe("the page's table", () => {
 
   it('gives the link to a player who waits for a ship: nothing better is begun, and what is on its way in pieces stands back', async () => {
     const p = page();
-    const had: boolean[] = [];
-    p.arrivals.add(p.row('maps', 'better', 1e6, { may: (have) => had.push(have) }), p.row('sounds', 'better'));
+    const had: number[] = [];
+    const piece = (n: number): Promise<void> => p.queue.ask({ key: `maps ${n}`, lane: 'better', bytes: 1e5, by: n, part: true, run: async () => void had.push(n) });
+    p.arrivals.add(p.row('maps', 'better', 1e6), p.row('sounds', 'better'));
     p.arrivals.step(CALM);
+    void piece(1);
     p.arrivals.step({ scene: true, calm: false });
+    void piece(2);
     p.arrivals.add(p.row('the ground of another pad', 'controllable'));
     expect(p.asked).toEqual(['maps', 'the ground of another pad']);
     p.arrivals.step(CALM);
-    expect(had).toEqual([false]);
+    expect(had).toEqual([1]);
     await p.answer('the ground of another pad');
     p.arrivals.step(CALM);
-    expect(had).toEqual([false, true]);
+    expect(had).toEqual([1, 2]);
   });
 
   it('asks once for one thing, sooner when it turns out to be needed sooner, and goes on behind one that fails', async () => {

@@ -38,7 +38,7 @@ describe('review 1, finding 11: a rate request, a fork and a jump cost the direc
     const s = circular(rg.mu, 7_000_000, 0.7, 1.3, 0.4);
     const live = rg.u.liveTick();
     const crossAt = live + 5 * 3600 * TPS;
-    rg.u.addPassive({ id: 'crosser', kind: 'debris', crafts: [craft('crosser', null, { command: false })], tick: live, bodyId: rg.earth, landed: false, ...crossing(rg, s, live, crossAt, 4), radius: 2, massKg: 400 }, null);
+    rg.u.addPassive({ id: 'crosser', kind: 'debris', crafts: [craft('crosser', 'ann', { command: false })], tick: live, bodyId: rg.earth, landed: false, ...crossing(rg, s, live, crossAt, 4), radius: 2, massKg: 400 }, null);
     ship(rg, 'mover', 'ann', s);
     fly(rg, 'ann', 'mover');
     rg.effects();
@@ -75,7 +75,7 @@ describe('review 1, finding 11: a rate request, a fork and a jump cost the direc
     const mover = rg.u.vessel('mover')!;
     const now = aboutBody(rg, mover, at) ?? aboutBody(rg, mover, mover.headTick)!;
     const sooner = crossAt - 3600 * TPS;
-    rg.u.addPassive({ id: 'sooner', kind: 'debris', crafts: [craft('sooner', null, { command: false })], tick: at, bodyId: rg.earth, landed: false, ...crossing(rg, { r: now.r, v: now.v }, Math.max(at, mover.headTick), sooner, 4), radius: 2, massKg: 400 }, null);
+    rg.u.addPassive({ id: 'sooner', kind: 'debris', crafts: [craft('sooner', 'ann', { command: false })], tick: at, bodyId: rg.earth, landed: false, ...crossing(rg, { r: now.r, v: now.v }, Math.max(at, mover.headTick), sooner, 4), radius: 2, massKg: 400 }, null);
     const before = rg.u.screenWork.rowsAsked;
     rg.wait(1);
     expect(rg.u.timeRequest('ann', rg.u.tickOf(own), { kind: 'setRate', warpIndex: X1000 })).toMatchObject({ ok: true });

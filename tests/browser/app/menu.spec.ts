@@ -45,9 +45,11 @@ const state = async (page: Page): Promise<{ activeVesselId: string | null; vesse
 
 test('by keyboard from the title to the pad: craft, pad, briefing, the transit, the hand-over; the flight menu; leaving; the ship is in My Ships and is resumed', async ({ page, pageLog, request }) => {
   const { query, empty } = await menuQuery(request);
+  // (With the full renderer from the first frame: what is made at a first use, its profile and its exposure are read below. How
+  // it takes over from the simple one behind the menu: tests/browser/gate/picture.spec.ts.)
   // What the renderer makes, and when (menuDriver.ts `recordGpuMade`): every shader module and pipeline by its label.
   await recordGpuMade(page);
-  await openPage(page, `/?${query}`, { timeoutMs: BOOT_MS });
+  await openPage(page, `/?${query}&graphics=full`, { timeoutMs: BOOT_MS });
   await assertDiscreteGpu(page);
   const atTitle = await gpuMadeSince(page, Number.POSITIVE_INFINITY);
   const before = await state(page);
@@ -326,7 +328,8 @@ test("by mouse through Practice with every server but the page's own files refus
 test('the menu path: the boot reports its steps, the title stands over the live planet, a key opens the hub, every tab has its screen', async ({ page, pageLog, request }) => {
   const { query } = await menuQuery(request);
   const t0 = Date.now();
-  await openPage(page, `/?${query}`, { timeoutMs: BOOT_MS });
+  // (The full renderer from the first frame: its graphics profile is read at the title.)
+  await openPage(page, `/?${query}&graphics=full`, { timeoutMs: BOOT_MS });
   const bootS = (Date.now() - t0) / 1000;
   await assertDiscreteGpu(page);
   expect(await page.evaluate(() => document.documentElement.dataset['path'])).toBe('menu');

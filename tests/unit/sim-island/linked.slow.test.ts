@@ -9,6 +9,7 @@ import { Prng } from '@/core/math/hash';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { pairReach, type Island } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
+import { timed } from '../../support/speed';
 import { islandAt, loadLibrary, orbiter, setup, type Setup } from './helpers';
 
 describe('linkedTo on a large island', () => {
@@ -82,9 +83,10 @@ describe('linkedTo on a large island', () => {
     expect(partial).toBeGreaterThan(40);
   }, 120_000);
 
-  it('1,000 members in a chain 400 m apart are one set, found in a few milliseconds', () => {
+  /** A train of 1,000 on one circular orbit. */
+  const train = () => {
     const island = islandAt(s, 'earth');
-    // A train on one circular orbit: 400 km of it, the velocity turning with the track (455 m/s between its two ends).
+    // (400 km of it, the velocity turning with the track: 455 m/s between its two ends.)
     const speed = Math.sqrt(mu / leo);
     for (let k = 0; k < 1000; k++) {
       const vessel = orbiter(s.defs, `c${String(k).padStart(4, '0')}`, 7, mu, leo);
@@ -93,7 +95,15 @@ describe('linkedTo on a large island', () => {
       vessel.v = { x: -speed * Math.sin(a), y: speed * Math.cos(a), z: 0 };
       island.add(vessel);
     }
-    expect(island.linkedTo('c0500').size).toBe(1000);
+    return island;
+  };
+
+  it('1,000 members in a chain 400 m apart are one set', () => {
+    expect(train().linkedTo('c0500').size).toBe(1000);
+  }, 120_000);
+
+  timed('a chain of 1,000 members is found in a few milliseconds', () => {
+    const island = train();
     let best = Infinity;
     for (let k = 0; k < 7; k++) {
       const t0 = process.hrtime.bigint();

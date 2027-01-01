@@ -22,7 +22,7 @@ interface Fading extends Offset {
 }
 
 /** 1 at the correction, 0 at the end, and level at both, so nothing starts or stops with a jolt. */
-const left = (s: number): number => (s <= 0 ? 1 : s >= 1 ? 0 : (1 - s) * (1 - s) * (1 + 2 * s));
+export const left = (s: number): number => (s <= 0 ? 1 : s >= 1 ? 0 : (1 - s) * (1 - s) * (1 + 2 * s));
 
 /** The turn that takes `from` to `to` (both body to axes), the short way round. */
 export const turnBetween = (from: Quat, to: Quat): Vec3 => quat.toRotVec(quat.mul(to, quat.conj(from)));

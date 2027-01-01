@@ -16,7 +16,7 @@ import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import { AccountLimits, BudgetAccount, decodeFrame, encodeFrame, HandleTableIn, MAX_CLIENT_FRAME_MESSAGES, nodeWsTransport, RealScheduler, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport, type WsSocketLike } from '@/net';
 import type { FromShard, ToShard } from '../link/messages';
 import { AddressCount, DayBudget, DayShare, slowedWords } from '../pub/budget';
-import type { AdmissionQueue } from './admission';
+import { WATCH_SETTINGS, type AdmissionQueue, type WatchSettings } from './admission';
 import type { Accounts } from './identity';
 import { sessionToken } from './sessionToken';
 
@@ -38,6 +38,8 @@ export interface GatewayOptions {
   log: (event: string, fields?: Record<string, unknown>) => void;
   /** THE ADMISSION CAP (16.2): the sessions that may stand at once; null: lifted. A new session beyond it is refused `full`; a resume and a take-over of an account that is in are not. */
   admissionCap?: () => number | null;
+  /** The cap is this low because the server is busy, not because the lobby is full: whoever is refused is told which. */
+  busy?: () => boolean;
   /** The admission queue (`./admission.ts`): who waits for a place, and what a refused account is told of its own. */
   admission?: AdmissionQueue;
   /** SOCKETS WITHOUT A WELCOME (review 1, finding 10): how many may stand at once in all and from one address (absent: unbounded, a test's gateway). */
@@ -55,6 +57,8 @@ export interface GatewayOptions {
   scheduler?: Scheduler;
   wallMs?: () => number;
 }
+
+type Notice = Extract<ServerMessage, { type: 'notice' }>;
 
 /** What the sessions did with their pilots' input samples: accepted for the shard, or dropped and why. */
 export interface GatewayInputs {
@@ -82,6 +86,10 @@ interface Conn {
   /** The session's number on the link, once the identity check passed; null before. */
   n: number | null;
   accountId: string | null;
+  /** It only looks on. */
+  watches: boolean;
+  /** Whose rate windows and downstream budget are its own: the account's, or those of its place among the account's watchers. */
+  purse: string;
   callsign: string;
   token: string;
   /**
@@ -105,6 +113,9 @@ interface Conn {
 export interface GatewayStats {
   sockets: number;
   online: number;
+  /** Sessions that only look on, now; they are not among `online`. And those refused because as many did already. */
+  watching: number;
+  refusedWatching: number;
   accepted: number;
   refusedStandby: number;
   authFailed: number;
@@ -133,11 +144,17 @@ export class Gateway implements ServerHost {
   private readonly conns = new Map<ServerDriver, Conn>();
   private readonly bySession = new Map<number, Conn>();
   private readonly byAccount = new Map<string, Conn>();
+  /**
+   * WHO LOOKS ON, by the place among the account's watchers (`Conn.purse`). Every place has rate windows and a budget of its
+   * own, so that looking on takes nothing from the pilot's; a place that is left and taken again goes on with the same ones.
+   */
+  private readonly watchers = new Map<string, Conn>();
+  private readonly watch: WatchSettings;
   private readonly limits = new Map<string, AccountLimits>();
   private handles = new HandleTableIn();
   private nextSession = 1;
   private dirty = new Set<Conn>();
-  readonly stats: GatewayStats = { sockets: 0, online: 0, accepted: 0, refusedStandby: 0, authFailed: 0, takenOver: 0, framesToShard: 0, bytesOut: 0, refusedFull: 0, beforeWelcome: 0, refusedSockets: 0, refusedSocketsOfAddress: 0, replicasLost: 0, authBusy: 0 };
+  readonly stats: GatewayStats = { sockets: 0, online: 0, watching: 0, refusedWatching: 0, accepted: 0, refusedStandby: 0, authFailed: 0, takenOver: 0, framesToShard: 0, bytesOut: 0, refusedFull: 0, beforeWelcome: 0, refusedSockets: 0, refusedSocketsOfAddress: 0, replicasLost: 0, authBusy: 0 };
   /** Proofs presented per address in the last minute (`GatewayOptions.authPerAddressMinute`); null: unbounded. */
   private readonly authAttempts: AddressCount | null;
   /** The sockets that have no session yet, per address (their sum is `stats.beforeWelcome`). */
@@ -156,12 +173,15 @@ export class Gateway implements ServerHost {
   private readonly accountDay: DayShare;
   /** The daily limits that slowed somebody today, told once each: the operator's sign. */
   private readonly toldSlow = new Set<string>();
+  /** What everybody who comes is told (`noticeToAll`). */
+  private toAll: (() => Notice) | null = null;
   /** The bytes by class of the sessions that are closed (`bytesByClass`). */
   private readonly closedClassBytes: [number, number, number, number] = [0, 0, 0, 0];
 
   constructor(private readonly opts: GatewayOptions) {
     this.scheduler = opts.scheduler ?? new RealScheduler();
     this.wallMs = opts.wallMs ?? (() => Date.now());
+    this.watch = opts.admission?.settings.watch ?? WATCH_SETTINGS;
     this.day = new DayBudget(opts.admission?.settings.sockets?.bytesPerDay ?? Infinity, this.wallMs);
     this.accountDay = new DayShare(opts.admission?.settings.sockets?.perAccountBytesPerDay ?? Infinity, this.wallMs);
     this.authAttempts = opts.authPerAddressMinute !== undefined ? new AddressCount(opts.authPerAddressMinute, 60_000) : null;
@@ -276,7 +296,7 @@ export class Gateway implements ServerHost {
       host: this,
       config: { build: opts.build, defsHash: opts.defsHash, serverId: opts.serverId, rules: opts.rules, nonce: () => new Uint8Array(randomBytes(16)), standby },
     });
-    conn = { driver, address, n: null, accountId: null, callsign: '', token: '', claimed: null, pending: null, waiting: true, open: false, over: false, slowed: false, forward: [] };
+    conn = { driver, address, n: null, accountId: null, watches: false, purse: '', callsign: '', token: '', claimed: null, pending: null, waiting: true, open: false, over: false, slowed: false, forward: [] };
     this.conns.set(driver, conn);
     stats.beforeWelcome++;
     this.waitingBy.set(address, (this.waitingBy.get(address) ?? 0) + 1);
@@ -290,13 +310,18 @@ export class Gateway implements ServerHost {
    * last catch-up an input-buffer span ago; review 2's finding 9: every account that ever connected kept its set for the
    * process's life) - looked at whenever an account's windows are asked for, as the buckets are.
    */
-  private limitsOf(accountId: string): AccountLimits {
+  private limitsOf(purse: string): AccountLimits {
     const now = this.wallMs();
     const up = this.opts.upMs();
-    for (const [id, w] of this.limits) if (id !== accountId && !this.byAccount.has(id) && w.idle(now, up)) this.limits.delete(id);
-    let l = this.limits.get(accountId);
-    if (!l) this.limits.set(accountId, (l = new AccountLimits(this.opts.rules)));
+    for (const [id, w] of this.limits) if (id !== purse && !this.stands(id) && w.idle(now, up)) this.limits.delete(id);
+    let l = this.limits.get(purse);
+    if (!l) this.limits.set(purse, (l = new AccountLimits(this.opts.rules)));
     return l;
+  }
+
+  /** Whether a session with this purse is in. */
+  private stands(purse: string): boolean {
+    return this.byAccount.has(purse) || this.watchers.has(purse);
   }
 
   /** How many accounts' rate windows are kept (the metrics; review 2's finding 9). */
@@ -305,12 +330,12 @@ export class Gateway implements ServerHost {
   }
 
   /** The account's part of the downstream budget; the buckets of accounts with no socket and no use for a burst window are forgotten here. */
-  private bucketOf(accountId: string): BudgetAccount {
+  private bucketOf(purse: string): BudgetAccount {
     const now = this.wallMs();
     const keepMs = this.opts.rules.limits.downstreamBurstWindow * 1000;
-    for (const [id, b] of this.buckets) if (id !== accountId && !this.byAccount.has(id) && b.last !== null && now - b.last > keepMs) this.buckets.delete(id);
-    let b = this.buckets.get(accountId);
-    if (!b) this.buckets.set(accountId, (b = new BudgetAccount()));
+    for (const [id, b] of this.buckets) if (id !== purse && !this.stands(id) && b.last !== null && now - b.last > keepMs) this.buckets.delete(id);
+    let b = this.buckets.get(purse);
+    if (!b) this.buckets.set(purse, (b = new BudgetAccount()));
     return b;
   }
 
@@ -322,7 +347,7 @@ export class Gateway implements ServerHost {
     if (!settings || !conn || !account) return;
     this.accountDay.add(account, bytes);
     const of = !this.day.open ? 'day' : !this.accountDay.open(account) ? 'account' : null;
-    const bucket = this.buckets.get(account);
+    const bucket = this.buckets.get(conn.purse);
     if (bucket) bucket.slow = of === null ? null : settings.slowBytesPerS;
     if (of === null) conn.slowed = false;
     if (of === null || conn.slowed || !conn.open) return;
@@ -399,8 +424,8 @@ export class Gateway implements ServerHost {
           refuse();
           return;
         }
-        // (A session taken up again is sent its island whole.)
-        const owes = this.buckets.get(account.accountId)?.enterWaitMs(this.wallMs(), this.opts.rules.limits.downstreamBytesPerSecond) ?? 0;
+        // (A session taken up again is sent its island whole; who only looks on is sent none.)
+        const owes = req.watching ? 0 : this.buckets.get(account.accountId)?.enterWaitMs(this.wallMs(), this.opts.rules.limits.downstreamBytesPerSecond) ?? 0;
         if (owes > 0) {
           busy(owes, `You have been sent more than one pilot may be for now. The game tries again in ${Math.ceil(owes / 1000)} s.`);
           return;
@@ -424,7 +449,7 @@ export class Gateway implements ServerHost {
     if (kind === 'auth') this.takeOverFor(conn, account.accountId);
     this.welcomed(conn);
     conn.n = this.nextSession++;
-    conn.accountId = account.accountId;
+    conn.accountId = conn.purse = account.accountId;
     conn.callsign = account.callsign;
     conn.token = kind === 'auth' ? token : '';
     conn.claimed = kind === 'resume' ? token : null;
@@ -433,6 +458,42 @@ export class Gateway implements ServerHost {
     this.bySession.set(conn.n, conn);
     if (kind === 'auth') this.byAccount.set(account.accountId, conn);
     this.opts.toShard({ t: 'open', session: conn.n, accountId: account.accountId, callsign: account.callsign, token, resume: kind === 'resume' });
+  }
+
+  /**
+   * ONE MORE LOOKS ON: any number of an account's devices up to the setting, beside its pilot and never instead of them. `again`:
+   * the token of the watch session its socket was lost of, whose place it takes when that socket still stands. A watch session
+   * holds nothing, so it is a new one every time. Null: it is in; otherwise what it is refused with.
+   */
+  private openWatch(conn: Conn, account: { accountId: string; callsign: string }, kind: 'auth' | 'resume', again: string | null): { ok: false; reason: 'full'; text: string; retryAfterMs: number } | null {
+    const { accountId, callsign } = account;
+    const { total, perAccount, perAddress, retryMs } = this.watch;
+    const all = [...this.watchers.values()];
+    const old = again === null ? undefined : all.find((w) => w.accountId === accountId && w.token === again);
+    const others = all.filter((w) => w !== old);
+    const mine = others.filter((w) => w.accountId === accountId).length;
+    const text =
+      mine >= perAccount
+        ? `You are watching on ${mine} devices already, as many as may be at once. Close one of them to watch here.`
+        : others.length >= total
+          ? `${others.length} people are watching already, as many as may be at once. The game keeps trying.`
+          : others.filter((w) => w.address === conn.address).length >= perAddress
+            ? 'As many are watching from your network address as may be at once. The game keeps trying.'
+            : null;
+    if (text !== null) {
+      this.stats.refusedWatching++;
+      return { ok: false, reason: 'full', text, retryAfterMs: retryMs };
+    }
+    const places = Array.from({ length: perAccount }, (_, i) => `${accountId}#${i}`);
+    const purse = old?.purse ?? places.find((p) => !this.watchers.has(p))!;
+    this.welcomed(conn);
+    Object.assign(conn, { n: this.nextSession++, accountId, callsign, watches: true, purse, token: sessionToken(accountId), pending: kind, open: true } satisfies Partial<Conn>);
+    this.watchers.set(purse, conn);
+    this.bySession.set(conn.n!, conn);
+    this.stats.watching = this.watchers.size;
+    old?.driver.enter((s) => s.takeOver());
+    this.opts.toShard({ t: 'open', session: conn.n!, accountId, callsign, token: conn.token, resume: false, watches: true });
+    return null;
   }
 
   /** The account's session that stands, if another than `conn`, is told it is taken over and closed, and the shard hears of it (`over`: another session has the account). */
@@ -454,8 +515,8 @@ export class Gateway implements ServerHost {
     const queue = this.opts.admission;
     if (!queue) return null;
     const others = new Set<string>();
-    for (const c of this.conns.values()) if (c.open && c.address === conn.address && c.accountId !== null && c.accountId !== accountId) others.add(c.accountId);
-    if (others.size < queue.settings.perAddress) return null;
+    for (const c of this.conns.values()) if (c.open && !c.watches && c.address === conn.address && c.accountId !== null && c.accountId !== accountId) others.add(c.accountId);
+    if (others.size < queue.perAddress(conn.address, this.wallMs())) return null;
     this.stats.refusedSocketsOfAddress++;
     return { ok: false, reason: 'full', text: `${others.size} pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.`, retryAfterMs: queue.settings.retryMs };
   }
@@ -463,12 +524,15 @@ export class Gateway implements ServerHost {
   // ------------------------------------------------------------------------------ the session layer's host
 
   verifyAuth(req: IdentityProof, driver: ServerDriver): void {
-    // (There is nothing to look on with yet, and a session is a pilot's: it would take the one that flies over.)
-    if (req.watching) return driver.authResult({ ok: false, reason: 'maintenance', text: 'Looking on is not open yet.' });
     this.identify(
       req,
       driver,
       (conn, account) => {
+        if (req.watching) {
+          const refused = this.openWatch(conn, account, 'auth', null);
+          if (refused) driver.authResult({ ...refused, queue: null });
+          return;
+        }
         const crowded = this.addressFull(conn, account.accountId);
         if (crowded) return driver.authResult({ ...crowded, queue: null });
         // THE ADMISSION CAP: a new session of an account that is not in is refused once the lobby is full (no
@@ -482,7 +546,8 @@ export class Gateway implements ServerHost {
             const answer = queue.ask(account.accountId, this.byAccount.size, cap, this.wallMs());
             if (!answer.admit) {
               this.stats.refusedFull++;
-              driver.authResult({ ok: false, reason: 'full', text: `The lobby is full (${cap} pilots): you are number ${answer.position} in the queue.`, retryAfterMs: answer.retryAfterMs, queue: { position: answer.position, etaSeconds: answer.etaSeconds } });
+              const why = this.opts.busy?.() ? 'The server is busy and lets nobody new in for the moment' : `The lobby is full (${cap} pilots)`;
+              driver.authResult({ ok: false, reason: 'full', text: `${why}: you are number ${answer.position} in the queue.`, retryAfterMs: answer.retryAfterMs, queue: { position: answer.position, etaSeconds: answer.etaSeconds } });
               return;
             }
           } else if (this.byAccount.size >= cap) {
@@ -510,20 +575,19 @@ export class Gateway implements ServerHost {
    */
   accountOfToken(token: string): string | null {
     if (token.length === 0) return null;
-    for (const conn of this.byAccount.values()) if (conn.open && conn.pending === null && conn.token === token) return conn.accountId;
+    for (const kept of [this.byAccount, this.watchers]) for (const conn of kept.values()) if (conn.open && conn.pending === null && conn.token === token) return conn.accountId;
     return null;
   }
 
   resume(req: IdentityProof & { session: string; relevantSeq: number | null }, driver: ServerDriver): void {
-    if (req.watching) return driver.resumeResult({ ok: false, text: 'Looking on is not open yet.' });
     // The token alone takes no flight: the device key signs the fresh nonce, and the shard holds the token's session.
     this.identify(
       req,
       driver,
       (conn, account) => {
-        const crowded = this.addressFull(conn, account.accountId);
-        if (crowded) driver.resumeResult(crowded);
-        else this.open(conn, account, req.session, 'resume');
+        const refused = req.watching ? this.openWatch(conn, account, 'resume', req.session) : this.addressFull(conn, account.accountId);
+        if (refused) driver.resumeResult(refused);
+        else if (!req.watching) this.open(conn, account, req.session, 'resume');
       },
       () => driver.resumeResult({ ok: false, reason: 'auth', text: 'This device key is not known.' }),
       (retryAfterMs, text = BUSY) => driver.resumeResult({ ok: false, reason: 'rateLimited', text, retryAfterMs }),
@@ -561,6 +625,8 @@ export class Gateway implements ServerHost {
       // (A place is free: the queue's estimate is made of when places free.)
       this.opts.admission?.freed(this.wallMs());
     }
+    if (this.watchers.get(conn.purse) === conn) this.watchers.delete(conn.purse);
+    this.stats.watching = this.watchers.size;
     this.dirty.delete(conn);
     this.stats.sockets = this.conns.size;
     this.stats.online = this.byAccount.size;
@@ -646,15 +712,16 @@ export class Gateway implements ServerHost {
           else d.authResult({ ok: false, reason: 'auth', text: m.text });
           return;
         }
-        if (kind === 'resume') {
+        if (kind === 'resume' && !conn.watches) {
           // THE SHARD SAID THE TOKEN IS THE ACCOUNT's SESSION: now it is taken over, and the token is this session's.
           this.takeOverFor(conn, conn.accountId!);
           conn.token = claimed ?? '';
           this.byAccount.set(conn.accountId!, conn);
         }
-        const base = { ok: true as const, accountId: conn.accountId!, callsign: conn.callsign, session: conn.token, liveTick: m.liveTick, serverMs: this.wallMs(), upMs: m.upMs, limits: this.limitsOf(conn.accountId!), budget: this.bucketOf(conn.accountId!) };
+        const base = { ok: true as const, accountId: conn.accountId!, callsign: conn.callsign, session: conn.token, liveTick: m.liveTick, serverMs: this.wallMs(), upMs: m.upMs, limits: this.limitsOf(conn.purse), budget: this.bucketOf(conn.purse) };
         if (kind === 'resume') d.resumeResult({ ...base, seat: m.seat });
         else d.authResult(base);
+        if (this.toAll !== null) d.push(this.toAll());
         this.stats.online = this.byAccount.size;
         return;
       }
@@ -700,7 +767,13 @@ export class Gateway implements ServerHost {
   }
 
   /** A notice to every session that is online (`recovering`, `draining`). */
-  notice(message: Extract<ServerMessage, { type: 'notice' }>): void {
+  notice(message: Notice): void {
     for (const conn of this.conns.values()) if (conn.open) conn.driver.push(message);
+  }
+
+  /** One that whoever comes from now on is told too, as it reads then. */
+  noticeToAll(of: () => Notice): void {
+    this.toAll = of;
+    this.notice(of());
   }
 }

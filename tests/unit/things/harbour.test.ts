@@ -78,6 +78,7 @@ function harbour(): PersonWorld {
     surfaces: Object.values(defs.surfaces.classes),
     gear: () => null,
     room: () => ({ up: v3.unitZ() }),
+    thing: () => null,
     others: () => [],
     outside: () => 0,
     craftAt: () => null,

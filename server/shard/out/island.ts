@@ -1,4 +1,4 @@
-/** The island a session flies in: a key once a second, deltas between, and what changes slowly. */
+/** The island a session flies or walks in: a key once a second, deltas between, and what changes slowly. */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { IslandDeltaMessage, IslandKeyMessage, ServerMessage } from '@/core/contracts/wire';
 import { isControlFrame, quantizePose } from '@/net';
@@ -103,10 +103,8 @@ export class IslandOut implements Out {
   }
 
   private islandOf(s: ShardSession) {
-    const { u, islands } = this.host;
-    const vesselId = u.pilots.get(s.accountId)?.vesselId ?? null;
-    const islandId = vesselId === null ? null : (u.vessels.get(vesselId)?.islandId ?? null);
-    return islandId === null ? null : (islands.get(islandId) ?? null);
+    const islandId = this.stream.islandOf(s.accountId);
+    return islandId === null ? null : (this.host.islands.get(islandId) ?? null);
   }
 }
 

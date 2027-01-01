@@ -133,7 +133,7 @@ function flyLeg(x: Ship, l: Leg, most = Infinity): { done: boolean; last: LegOut
     }
     const state = stateOf(x);
     last = blank();
-    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0 }, last) === 'done') return { done: true, last };
+    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0, craft: () => null }, last) === 'done') return { done: true, last };
     if (last.time?.kind === 'jump') put(x, makeOrbit(env.bodyId, env.mu, state.r, state.v, env.ut), last.time.tick / TICKS_PER_SECOND);
     else act(x, last);
   }
@@ -413,7 +413,7 @@ describe('from the ground', () => {
     const first = (height: number, v: Vec3, dockedTo: string | null = null): string => {
       const r = v3.scale(up, radius + height);
       const x = ship('meridian-egret', 5, 'moon');
-      const beside = { r: v3.add(r, { x: 0, y: 40, z: 0 }), v, q: quat.identity(), body: 'moon', radius: 5, ports: [] };
+      const beside = { r: v3.add(r, { x: 0, y: 40, z: 0 }), v, q: quat.identity(), w: v3.zero(), body: 'moon', radius: 5, ports: [] };
       put(x, makeOrbit('moon', system.body('moon').mu, r, v, 0), 0);
       const next = nextLeg(LADDERS)({ ...stateOf(x), dockedTo }, x.caps, { ...world, near: () => 'other', craft: () => beside }, goal, 0);
       return next !== null && typeof next === 'object' && 'kind' in next ? next.kind : JSON.stringify(next);
@@ -471,7 +471,7 @@ describe('the engines there are', () => {
   it('bring an oval orbit into the plane of another craft', () => {
     const { radius } = system.body('earth');
     const other = orbitOf('earth', radius + 500e3, radius + 520e3, v3.normalize({ x: 0.4, y: 0.45, z: 0.8 }), dice(4));
-    const seen: PlanWorld = { ...world, craft: (id, tick) => (id === 'station' ? { ...propagate(other, tick / TICKS_PER_SECOND), q: quat.identity(), body: 'earth', radius: 10, ports: [] } : null) };
+    const seen: PlanWorld = { ...world, craft: (id, tick) => (id === 'station' ? { ...propagate(other, tick / TICKS_PER_SECOND), q: quat.identity(), w: v3.zero(), body: 'earth', radius: 10, ports: [] } : null) };
     for (const [id, fired] of movers(2500)) {
       const x = ship(id, fired);
       put(x, orbitOf('earth', radius + 400e3, radius + 3000e3, v3.normalize({ x: 0.3, y: 0.5, z: 0.8 }), dice(fired)), 0);

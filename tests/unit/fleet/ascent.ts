@@ -42,6 +42,8 @@ export async function ascentToOrbit(defs: DefLibrary, vehicleId: string, separat
   // Max-q under the structural limits of the stack: q x angle of attack against its weakest joint.
   const weakest = weakestJoint(defs, vehicleId);
   expect(rec.maxQAlpha, vehicleId).toBeLessThan(weakest);
+  // The pilot spares its crew: 4 g, and what the engines still give while they come down to the new lever.
+  expect(rec.maxG, vehicleId).toBeLessThan(4.2);
   // Every separation: the pieces part within PART_WITHIN s and stay apart for the CLEARANCE_WINDOW.
   expect(rec.separations.length, vehicleId).toBeGreaterThanOrEqual(3);
   const lines: string[] = [];

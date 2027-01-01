@@ -7,8 +7,9 @@
  * Packing: four complex inverse FFTs per cascade carry eight real fields, two per transform
  * (IFFT(A + iB) = a + ib for Hermitian A, B):
  *   P0 = Dx + i Dy, P1 = h + i Dxy, P2 = dh/dx + i dh/dy, P3 = dDx/dx + i dDy/dy
- * with Dx = -i kx/k H lambda, Dxy = kx ky/k H lambda, dDx/dx = kx^2/k H lambda (lambda = choppiness), x = east,
- * y = north of the chart. Outputs per cascade layer:
+ * with Dx = i kx/k H lambda, Dxy = -kx ky/k H lambda, dDx/dx = -kx^2/k H lambda (lambda = choppiness), x = east,
+ * y = north of the chart: the water draws together under a crest and apart in a trough, as in the swell (waves.ts),
+ * so crests are narrow and troughs wide. Outputs per cascade layer:
  *   'ocean.displacement'  rgba16float: Dx, h, Dy, dDx/dy   (m)
  *   'ocean.derivatives'   rgba16float: dh/dx, dh/dy, dDx/dx, dDy/dy
  */
@@ -54,13 +55,13 @@ fn spectrum(@builtin(global_invocation_id) id: vec3u) {
   var p3 = vec2f(0.0);
   if (k > 0.0) {
     let lam = fp.time.y;
-    let dx = ci(H) * (-kx / k * lam);
-    let dy = ci(H) * (-ky / k * lam);
-    let dxy = H * (kx * ky / k * lam);
+    let dx = ci(H) * (kx / k * lam);
+    let dy = ci(H) * (ky / k * lam);
+    let dxy = H * (-kx * ky / k * lam);
     let hx = ci(H) * kx;
     let hy = ci(H) * ky;
-    let dxx = H * (kx * kx / k * lam);
-    let dyy = H * (ky * ky / k * lam);
+    let dxx = H * (-kx * kx / k * lam);
+    let dyy = H * (-ky * ky / k * lam);
     p0 = dx + ci(dy);
     p1 = H + ci(dxy);
     p2 = hx + ci(hy);

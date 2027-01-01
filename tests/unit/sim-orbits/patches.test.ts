@@ -6,7 +6,7 @@ import { DEG, RAD, TWO_PI } from '../../../src/core/math/scalar';
 import { v3, type Vec3 } from '../../../src/core/math/vec3';
 import type { BodySystem } from '../../../src/sim/bodies/bodySystem';
 import { conicStateAtTime, makeOrbit, propagate } from '../../../src/sim/orbit/kepler';
-import { estimateBurnTime, nodeBurnInfo, nodeDeltaVInertial } from '../../../src/sim/orbit/maneuver';
+import { burnLead, estimateBurnTime, nodeBurnInfo, nodeDeltaVInertial } from '../../../src/sim/orbit/maneuver';
 import { patchOrbit, predictPatches, predictPatchesWithOrbits, stateOnPatches } from '../../../src/sim/orbit/patches';
 import { nextWarpEvent } from '../../../src/sim/orbit/warp';
 import { meanAnomalyFromTrue } from '../../../src/sim/orbit/anomaly';
@@ -307,14 +307,32 @@ describe('multi-revolution maneuver nodes', () => {
     const bt = estimateBurnTime(25, 20000, 1e5, 450);
     expect(info.timeToNode).toBeCloseTo(revs * P, 6);
     expect(info.burnTime).toBeCloseTo(bt, 12);
-    expect(info.timeToBurnStart!).toBeCloseTo(n.ut - bt / 2 - ut, 6);
+    const lead = burnLead(25, 20000, 1e5, 450);
+    expect(info.timeToBurnStart!).toBeCloseTo(n.ut - lead - ut, 6);
     expect(info.insufficientDeltaV).toBe(false);
     // the warp look-ahead reports the node, however many revolutions ahead
     // (5x: its 140 km altitude limit is below this 300 km perigee, so only the node limits warp)
-    const ev = nextWarpEvent({ system: sys, ut, bodyId: EARTH, r: s.r, v: s.v, patches: current, nodes: [{ node: n, burnTime: bt }], warpIndex: 4 });
+    const ev = nextWarpEvent({ system: sys, ut, bodyId: EARTH, r: s.r, v: s.v, patches: current, nodes: [{ node: n, burnLead: lead }], warpIndex: 4 });
     expect(ev?.kind).toBe('node');
-    expect(ev!.ut).toBeCloseTo(n.ut - bt / 2 - 30, 6);
+    expect(ev!.ut).toBeCloseTo(n.ut - lead - 30, 6);
   }
+
+  it('a long burn begun when the read-out says ends where the instant push of its node would have led', () => {
+    const [mass, thrust, isp, dv] = [120000, 1e6, 421, 3150];
+    const flow = thrust / (isp * 9.80665);
+    const burn = estimateBurnTime(dv, mass, thrust, isp);
+    const h = burn / 100000;
+    let speed = 0;
+    let way = 0;
+    for (let i = 0; i < 100000; i++) {
+      const a = thrust / (mass - flow * (i + 0.5) * h);
+      way += speed * h + 0.5 * a * h * h;
+      speed += a * h;
+    }
+    expect(speed).toBeCloseTo(dv, 3);
+    // (In free space, over 400 km of it.)
+    expect(Math.abs(way - dv * (burn - burnLead(dv, mass, thrust, isp)))).toBeLessThan(1);
+  });
 
   it('node 3.4 periods ahead on a circular orbit', () => check(T0, T0, 3.4, 0));
   it('node 3.4 periods ahead on an eccentric orbit', () => check(T0, T0, 3.4, 0.2));

@@ -18,8 +18,9 @@ beforeAll(async () => {
 
 const nose = (v: Vessel): Vec3 => quat.rotate(v.q, { x: 0, y: 1, z: 0 });
 
-function inOrbit(fired: number, env: FakeEnv): Vessel {
-  const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: fired });
+function inOrbit(fired: number, env: FakeEnv, vehicle = VEHICLE): Vessel {
+  const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: fired });
+  v.hold = null;
   v.r = { x: 0, y: env.radius + 400000, z: 0 };
   v.v = { x: 7600, y: 0, z: 0 };
   // RCS on (the thrusters armed by the stages fired so far take part).
@@ -174,6 +175,30 @@ describe('modes and overrides', () => {
     expect(v3.angle(nose(v), target) / DEG).toBeLessThan(0.3);
   });
 
+  it('a craft whose engine swings slowly comes to rest on a new direction in mid-burn, and does not wag about it', () => {
+    const env = makeEnv({});
+    const seconds = (id: string): number => Math.max(0, ...defs.parts[id]!.modules.map((m) => (m.type === 'engine' && m.gimbal ? m.gimbal.rangeDeg / m.gimbal.rateDegPerS : 0)));
+    const slowest = Object.keys(defs.parts).reduce((a, b) => (seconds(b) > seconds(a) ? b : a));
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        run(v, env, 3, controls({ throttle: 1 }));
+        if (!v.parts.some((p) => p.def.id === slowest && p.modules.some((m) => m.type === 'engine' && m.thrust > 0))) continue;
+        flown++;
+        const target = quat.rotate(v.q, { x: 0, y: Math.cos(10 * DEG), z: Math.sin(10 * DEG) });
+        setSasMode(v, 'prograde');
+        setSasHoldDirection(v, target);
+        let worst = 0;
+        run(v, env, 45, controls({ throttle: 1 }), (t) => {
+          if (t > 30) worst = Math.max(worst, v3.angle(nose(v), target) / DEG);
+        });
+        expect(worst, `${vehicle} after stage ${fired}`).toBeLessThan(0.5);
+      }
+    }
+    expect(flown).toBeGreaterThan(0);
+  });
+
   it('control signs: pitch raises the nose toward +Z, yaw turns it toward +X, roll is about +Y', () => {
     const env = makeEnv({});
     for (const [input, check] of [
@@ -198,6 +223,75 @@ describe('modes and overrides', () => {
     const engine = v.parts.find((p) => p.instanceId === 'lyra-d')!.modules[0]!;
     if (engine.type !== 'engine') throw new Error('no engine');
     expect(Math.abs(engine.gimbal[0])).toBeCloseTo(6 * DEG, 3);
+  });
+
+  it('the roll key rolls: with any engines of any vehicle burning, it does not swing the nose', () => {
+    const env = makeEnv({});
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const fly = (roll: number): Vessel => {
+          const v = inOrbit(fired, env, vehicle);
+          run(v, env, 3, controls({ throttle: 1 }));
+          setSasEnabled(v, false);
+          run(v, env, 1, controls({ throttle: 1, roll }));
+          return v;
+        };
+        const rolled = fly(1);
+        if (!rolled.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.thrust > 0))) continue;
+        const left = fly(0);
+        const where = `${vehicle} after stage ${fired}`;
+        expect(v3.angle(nose(rolled), nose(left)) / DEG, where).toBeLessThan(0.2);
+        expect(rolled.w.y - left.w.y, where).toBeGreaterThan(0.1 * DEG);
+      }
+    }
+  });
+
+  it('with one of its engines dead a craft does not begin to spin when the pitch key is tapped', () => {
+    const env = makeEnv({});
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        run(v, env, 4, controls({ throttle: 1 }));
+        const lit = v.parts.flatMap((p) => p.modules).filter((m) => m.type === 'engine' && m.thrust > 0);
+        if (lit.length < 2 || lit[0]!.type !== 'engine') continue;
+        lit[0]!.active = false;
+        run(v, env, 15, controls({ throttle: 1 }));
+        // (One that the others push over by themselves turns whatever is tapped.)
+        if (v3.len(v.w) / DEG > 5) continue;
+        run(v, env, 2, controls({ throttle: 1, pitch: 1 }));
+        run(v, env, 40, controls({ throttle: 1 }));
+        expect(Math.abs(v.w.y) / DEG, `${vehicle} after stage ${fired}`).toBeLessThan(5);
+        flown++;
+      }
+    }
+    expect(flown).toBeGreaterThan(5);
+  });
+
+  it('with one of two engines dead it turns to a new direction on either side, and stops there', () => {
+    let flown = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        for (const angle of [-10, 10]) {
+          const env = makeEnv({});
+          const v = inOrbit(fired, env, vehicle);
+          run(v, env, 4, controls({ throttle: 1 }));
+          const lit = v.parts.flatMap((p) => p.modules).filter((m) => m.type === 'engine' && m.thrust > 0);
+          if (lit.length !== 2 || lit[0]!.type !== 'engine') continue;
+          lit[0]!.active = false;
+          run(v, env, 15, controls({ throttle: 1 }));
+          const aim = quat.rotate(v.q, { x: -Math.sin(angle * DEG), y: Math.cos(angle * DEG), z: 0 });
+          setSasMode(v, 'prograde');
+          setSasHoldDirection(v, aim);
+          let farthest = 0;
+          run(v, env, 25, controls({ throttle: 1 }), () => (farthest = Math.max(farthest, v3.angle(nose(v), aim) / DEG)));
+          expect(farthest, `${vehicle} after stage ${fired}, ${angle} deg`).toBeLessThan(15);
+          expect(v3.angle(nose(v), aim) / DEG, `${vehicle} after stage ${fired}, ${angle} deg`).toBeLessThan(1);
+          flown++;
+        }
+      }
+    }
+    expect(flown).toBeGreaterThan(5);
   });
 
   it('fine control scales player input to 30 %', () => {
@@ -226,6 +320,22 @@ describe('modes and overrides', () => {
     expect(fired).toBe(0);
     expect(v.parts[0]!.resources[0]!).toBe(prop);
     expect(prop).toBeLessThan(150);
+  });
+
+  it('holding a direction in space costs next to no propellant, whatever the craft', () => {
+    const env = makeEnv({});
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        const v = inOrbit(fired, env, vehicle);
+        const aboard = (): number => v.parts.reduce((sum, p) => sum + p.resources.reduce((a, b) => a + b, 0), 0);
+        setSasMode(v, 'prograde');
+        setSasHoldDirection(v, quat.rotate(v.q, { x: 0, y: Math.cos(5 * DEG), z: Math.sin(5 * DEG) }));
+        run(v, env, 90, controls());
+        const turned = aboard();
+        run(v, env, 90, controls());
+        expect(turned - aboard(), `${vehicle} after stage ${fired}`).toBeLessThan(1);
+      }
+    }
   });
 
   it('RCS translation moves the vessel along the commanded axis and stays quiet during a main-engine burn', () => {

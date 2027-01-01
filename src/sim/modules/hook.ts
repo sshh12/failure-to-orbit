@@ -10,8 +10,8 @@ export const hook: KindOf<'hook'> = {
     inner('engaged', 'text', { none: true }),
     inner('wire', 'i32'),
     slow('force', 'f32', { quantum: 100 }),
-    inner('since', 'f64'),
+    inner('since', 'f64', { dated: true }),
     fast('run', 'f32', { quantum: 0.01 }),
-    inner('resetUntil', 'f64'),
+    inner('resetUntil', 'f64', { dated: true }),
   ],
 };

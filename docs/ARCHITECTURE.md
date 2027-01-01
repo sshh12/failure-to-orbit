@@ -11,15 +11,15 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 ## 1. What must always work
 
 1. Two browsers on different machines see each other's named ships launch, stage and orbit.
-2. A first-time player reaches orbit by following on-screen guidance, or by pressing *Autopilot to orbit*.
+2. A first-time player reaches orbit by following on-screen guidance, or by *Auto* (in practice a goal; on a server the climb to orbit until W2).
 3. A reload, a lost connection and a server redeploy all give people back their ship, and later their place and their town (W2).
 4. A destroyed ship is one click away from another launch.
-5. A device that cannot draw the world says why; it still opens the menu (W1).
+5. A device that cannot draw the world says why; it still opens the menu.
 6. With nobody online and nothing due the server sleeps. It costs what an empty process costs.
 
 ## 2. Decisions that hold everything together
 
-- **One authority.** The server owns every craft, clock, collision and dock, and every person (W2). A client predicts its own
+- **One authority.** The server owns every craft, clock, collision and dock, and every person. A client predicts its own
   surroundings and is corrected. Nothing cosmetic is shown as if it had happened.
 - **One simulation, shared.** `src/sim` and `src/plan` are headless TypeScript with no DOM, GPU, timers, `Date` or
   `Math.random`. The server and the browser run the same code. `tools/dev/boundaries.test.ts` enforces the import rules.
@@ -42,15 +42,16 @@ that wave of the present pass. Whoever lands it removes the mark. What carries n
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, forms and joints, `rights.ts` |
 | `src/sim` | Vessels, modules, orbits, contact, damage, `island`, `control`. Beside them, not stepped yet: `assembly`, `settlement`, `person`, wheels, hulls and wings |
-| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; nothing in the game asks it yet (W1) |
+| `src/plan` | The autopilot: from a goal and the state of a craft to a plan, its cost and its odds, and the legs that fly it. Pure; practice flies by it |
 | `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping. Pure and headless. `host/` runs the islands |
 | `src/terrain` | Height authority, earthworks and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync, both ends of a session |
-| `src/client` | The browser's network side: `NetSession`, tracks, documents, identity |
+| `src/client` | The browser's network side. `link`: the socket, the account's stores and the requests, without simulation; `net`: `NetSession`, the flight that comes aboard the link; tracks, documents, identity |
 | `src/session` | `LocalSession` (practice) and what both sessions share |
-| `src/app`, `src/shell` | The program, the menu and the start |
+| `src/app`, `src/shell` | The program, the menu and the start. `app/start` holds what the menu needs before the program is there |
 | `src/render` (`lite`, `shared`, the rest is full), `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, until `src/plan` has replaced them (W7) |
+| `src/sw` | The service worker: which files of a build a browser keeps, and when it answers with them |
 | `src/gate`, `src/bench`, `src/probe` | Device check, automatic graphics settings, the page that measures any device |
 | `server` | Gateway, shard, Postgres store, public documents, sleep; the house of goals (W2) |
 | `bots` | Players without a page: missions that send only what a page can send |
@@ -85,7 +86,8 @@ their forms by `npm run things`; the game steps none of them yet (W3). Rockets a
 A **part** does what its **modules** do. A module kind declares its fields, its channels and its phases in one file of
 `src/sim/modules`; codec, wire, documents and snapshot read that table. No switch knows the kinds.
 
-Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock; a latch or a weld (W1). What
+Crafts that are joined are one **assembly**: parts, crafts and the links between them. A link is a dock; a latch or a weld (W1);
+a load stowed in a bay by its port, which its carrier takes along where it would leave a ship that docked there. What
 walks, flows, conducts or breathes through an assembly is one question, `reach`, with another word for what passes. A cargo is a
 craft with its own id from the pad on, in a rocket's bay, on a truck, in a town (W1). An assembly has one of two carriers:
 
@@ -96,6 +98,8 @@ craft with its own id from the pad on, in a rocket's bay, on a truck, in a town 
 
 People ask a town for something (`SettlementAsk`); what has happened is a `SettlementChange`, which server and client apply with
 the same function. Orders to a door or a crane come only from the server's own code, after it has judged who stands where.
+A page is told once which towns are near, takes their documents, and from then on hears only what changes: its own island stands
+against the same walls, and its doors move by the same law of time.
 A town follows a **plan**, which is data: slots, and sites that were measured on the real ground. It belongs to no world: what a
 module meets (pressure, air, heat, weight, ground) comes from the body at that point. A station is a vessel; its project is a
 settlement without a site, whose slots are filled by docking, the first one by reaching the plan's orbit.
@@ -114,7 +118,15 @@ in a turn (W2). There is no rider mode. What rests on something is **held** by i
 disturbed (on the ground; on what moves: W2; wheels, ships, aircraft, lifts and latches: W3).
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
-float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place.
+float or sleep. A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a
+document of the directory (`src/universe/persons.ts`), and whoever comes back is where it says, in a seat or on their feet
+(`src/universe/enter.ts`).
+
+Whoever is on their feet is in an **island** like a ship, with the ships near them or with people alone, and the island steps only while
+somebody in it moves: who stands costs nothing. They follow what they stand on, else whoever is near, and go over from one island to
+another where they are (`src/universe/host/walkers.ts`); the directory says in which island somebody is (`src/universe/walkers.ts`).
+Sitting down at a helm takes the craft as a launch does, getting up gives it back. On foot nobody goes faster than physics is stepped,
+and a clock that nobody flies on any more is left for the live one. An island ends when the last has gone.
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are integrated.
 Bodies follow ephemerides fitted to JPL Horizons. A blow is judged by the speed along the normal.
@@ -126,7 +138,7 @@ rest where it is, and the log says what it was (`src/universe/host/forcedRest.ts
 
 One sits down at a **station**, a seat of a part; the station names a **profile**: channels, acts, assists, all data
 (`data/defs/controls`). Keys, pad and thumbs are mapped to it by a **scheme**, data too; the page still maps its keys to the rocket's
-profile in code (W1). A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
+profile in code (W1), and whoever has the numbers of another profile gives them with `SimSession.setHands` and `act`. A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
 names another station than its sender's steers nothing and is answered. A channel is moved by the hand, by an **assist law** (hold a
 heading) or by a plan; what a hand takes, the other gives up, group by group, and a plan gets it back only when asked. The state of the
 controls stands in the vessel, so it is saved, carried and followed like the rest of it. Practice and the shared universe rest levers on
@@ -136,14 +148,15 @@ Several people can sit at several stations of one ship. Two docked ships are one
 keeps it, and when that pilot leaves it passes to the other pilot aboard. The helm alone steers; each pilot still fires, lights and
 undocks their own craft, so nobody can be held. Capture needs both ports open, and each is its owner's to open.
 
-On foot there is one verb, **Use** (W3). Things offer what can be done with them; the server judges it at the tick of the press. Kinds of
+On foot there is a station too, number 0, with a profile of its own, and one verb, **Use**. Things offer what can be done with them; the server judges it at the tick of the press and answers then. Kinds of
 input whose work is still to come have their bytes and answer "Not yet".
 
 **The autopilot** takes a **goal** ("land there", "dock to that", "put this in slot 4") and makes a plan from the state the craft
-is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. A plan is a list of
-**legs**; one file a leg predicts, flies and shows it. In practice it flies from W1 on; a goal is a row on the server and flies with
-the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
-mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers.
+is in now: `plan()` is pure and keeps nothing. So engaging again after any interruption is just another call. The server makes plans on a
+thread beside the shard, there only while somebody asks, which asks the shard for what it has to know (`src/plan/world.ts`); in practice a worker of the page does the same (`src/app/planner`). That world, with the ways there, is made in one place for both (`src/plan/universe.ts`). A plan is a list of
+**legs**; one file a leg predicts, flies and shows it. In practice it flies, or looks on as a ghost while the page tells the player which
+key does what it would do (*Guide me*, `src/app/guide.ts`); a goal is a row on the server and flies with the page closed (W2). It acts through the same stations, rights and messages as a person. A fleet is goals that wait for goals, and a
+mission is a script of `bots/`; the engine knows neither. Until then the page's own ascent autopilot (`src/pilot`) moves the levers of a ship on a server.
 
 ## 8. Whose it is
 
@@ -151,7 +164,8 @@ Whoever acts is a **principal** (`src/universe/principal.ts`): an account's sess
 notices go by its account. A thing has an owner (an account, a crew, the world, nobody) and three levels: who may **use** it, **take**
 it, **edit** it; what it does not say is usual for its kind. `mayUse` in `src/core/rights.ts` is the only place where owners are
 compared, and one table in `src/universe/access.ts` says which deed asks for which. An owner named in a message is a wish: the server
-takes the asker or one of the asker's crews, never another. Crews are made and joined on the page (W3).
+takes the asker or one of the asker's crews, never another. Crews are made and joined on the page, in the menu and in a flight, and the
+server tells each player the ships of others that they may fly beside their own.
 
 **World things** (carriers, jets, jeeps at their stands) are formulas until somebody touches them, are vessels while they are
 used, and go home when nobody can see either end of it (W3). They are never anybody's.
@@ -159,8 +173,9 @@ used, and go home when nobody can see either end of it (W3). They are never anyb
 How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an account and
 its crews own. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
 until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A universe that runs full takes what was
-left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. Whoever
-gives a ship up scraps it for good; one that is docked, or that somebody else sits in, stays and is nobody's.
+left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. What a crew
+owns counts for the member who gave it, and for the crew's lead once that member is out. Whoever gives a ship up scraps it for good;
+one that is docked, or that somebody else sits in, stays and is nobody's.
 
 ## 9. Time in a shared universe
 
@@ -174,11 +189,11 @@ Four rules, which are all a player needs:
 
 Coming home is the only way in which a moment stored with a craft ever goes back, and it is refused when something stands in that place
 now. Never under thrust, in the air or between two bodies. What a pilot leaves behind ahead of the live clock comes home by itself. It
-takes one vessel with what is docked to it; a whole **company**, with what is latched or riding and the people, all or none (W1).
+takes the whole **company**, all or none: what is docked, latched or riding, whoever is aboard, and friends on foot beside it.
 
 Ships touch only when they are at the same moment. A ship left coasting is solid to anyone who arrives after its last commit. **What rests
-is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid (W1). Towns are
-solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
+is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid, and nobody goes
+ahead from on top of one. Towns are solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
 in `src/universe/{timeRules,clockPlan,homecoming}.ts`. The engine also has meetings, ask-to-advance, hold and follow; the interface does
 not offer them.
 
@@ -206,11 +221,16 @@ cross a threshold (breakage, touchdown, docking, a seat) are never predicted. A 
 that disturbs nobody (W3). When a client is in any doubt it asks for the island again: a full launch stack is about 7 kB. Do not add
 reconciliation special cases to avoid a resync.
 
-What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, 10 Hz, less often further off), what is said once (who
+What travels falls in four classes: my island (exact, 30 Hz), what is near (rounded, up to 20 Hz, less often further off, what rests only once), what is said once (who
 is near and how it is built, names, clocks), and documents, asked for by id and revision (W1). An operation of an island carries a member's
 whole state or only what differs from what the replica holds: a whole one gives way to a later one while it waits, a difference must arrive.
-A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing;
-wire and gateway know one, the page is none yet (W3). A device says what it wants to be sent and the server keeps to it within the rules. Each
+A thing at rest is said once and then costs nothing (W1). A **watcher** has a view and no person, no seat and no island, and changes nothing:
+nothing is stepped for it, it takes no pilot's place, and it is let go while its page is hidden. Its picture stands a moment behind the
+server's clock, so that all of it lies between two samples. When the craft it follows is no more the view goes on from where that was, for
+the wreck and whoever flew beside it are still there. So does the view of a pilot whose own ship ended, for some minutes or until they
+leave. A session is a watcher's when its link asks for `WATCH_RATES`; `SimSnapshot.viewer` says from where it looks, and of a player where they
+stand or sit and what their hands do; the page has no way in for a watcher yet (W3). A device says what it wants to be sent and the server
+keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
@@ -239,14 +259,15 @@ set aside and logged; it must never keep the universe from opening.
 |---|---|
 | protocol | pages load anew |
 | tables | wiped (from the day the live town stands: migrated step by step) |
-| island and vessel bytes | islands that cannot be read are dropped; each vessel goes back to its document |
+| island and vessel bytes | the server before waits up to ten minutes for ships under way; then islands that cannot be read are dropped, and each vessel goes back to its document |
 | each kind of document | read by the definitions of the day |
 
 What rests or coasts is a **document** (`src/universe/documents.ts`): JSON that names a ship's vehicle and says only what differs from it,
 so any later build makes the ship by its own definitions: a heavier part is heavier everywhere, and what no longer exists stands as a solid
 box with its owner. Bytes of a codec are stored only of flights under way, and every flying ship has a document too, of where it last could
 be put away. A document is written whenever a craft comes to rest **and in the same batch as every deed that moves a craft from one carrier
-to another**: no craft is ever in two places and none in none. A walk is not in the journal; what came of it is (W2).
+to another**: no craft is ever in two places and none in none. A walk is not in the journal; what came of it is, and where they
+stand is written once a second and when they stop.
 
 **Asleep.** With nobody online and nothing in flight the game process ends the worker that holds the universe and gives its memory back
 (`server/roles/idle.ts`). The universe is not away then: its clock runs on in the process, and at the next wake it is restored from the
@@ -255,20 +276,32 @@ so it runs while the page loads. A timer that somebody has to be there for says 
 `src/universe/timers.ts`). A ship that has been in the air for hours with nobody there is a row that no clock paces: its flight goes on
 when somebody connects (`src/universe/fates.ts`).
 
-Identity is an anonymous device credential with a recovery code. An account record is separate from the credential.
+Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, and may have several.
+Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
+**ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
+the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in thirty days unless
+the browser it came from vouches for it, which it does each time the game comes into view there and every few minutes after. So a page
+first opened months later has its pilot once the game was looked at in the browser again.
 
 ## 12. Pictures
 
 Two renderers draw the same snapshot through one interface (`src/app/picture.ts`). **Lite** (`src/render/lite`) is small, needs no optional
 feature of the GPU, and is what a phone or a small graphics chip gets, or whoever chooses it in the settings. **Full** (raw WebGPU,
-deferred, camera-relative, one continuous scene from pad to deep space) is what a machine gets that can carry it. That lite comes first on
-every device and full takes over by a cross-fade is W1; full learns the new things in W6. What both must decide alike (exposure, looks,
+deferred, camera-relative, one continuous scene from pad to deep space) is what a machine gets that can carry it. A page that opens in the
+menu draws lite first on every device; full is made behind it on a canvas of its own and takes over by a cross-fade, in a calm moment, and
+goes back the same way when it is too much or the player says so (`src/app/device/pictures.ts`). Whoever asks the picture for a renderer or a
+feature asks each time. Full learns the new things in W6. What both must decide alike (exposure, looks,
 people, where things stand) is plain TypeScript in `src/render/shared`; they differ in shaders only. See [RENDER_API.md](RENDER_API.md).
 Rendering never feeds back into the simulation. The ground that is drawn is the ground that is hit, because both read `src/terrain`.
 
-No page repairs a lost graphics device or a frame that threw: it is loaded anew, back into its flight (`src/app/comeBack.ts`), by itself for
-a lost device, else at the press of the last screen's button. A **device class** that sets megapixels, triangles, memory and workers and is
-corrected by what the device does, and lite once more before the page loads anew, are W1; one owner of memory that takes it back is W2.
+The gate (`src/gate`) says what a device can draw: `none`, `lite` or `full`. A **device class** (`src/app/device/tier.ts`, one table) then sets
+megapixels, frames a second, triangles, shadows and workers of lite, and the page's memory. A phone starts in the lowest class and climbs one
+after a visit that held its pace; within a visit a governor takes pixels, lamps and frames away and gives them back.
+Frames are drawn on an even share of the display's own beats (`src/app/device/pacer.ts`): 45 a second at most on one of 90 Hz. What was too
+much for a device is forgotten after a week.
+
+A lost graphics device is got over on the page: the game goes on, and lite draws it on another device. Lost again within a minute, or when a
+frame threw, the page is loaded anew, back into its flight (`src/app/comeBack.ts`). One owner of memory that takes it back is W2.
 
 ## 13. Start, assets and ground
 
@@ -281,18 +314,29 @@ its size, and a browser opens six connections to it. So six requests are out at 
 pack, and ranges are read past the browser's HTTP cache, which would answer those of one pack one after another. What a pilot waits for
 leaves first: the ground the craft is simulated on, and on the way down to it the tiles by the craft. A long file goes in pieces, so nothing
 waits for the whole of it. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only
-what is new. A read the network failed is asked again for as long as it takes. An island waits for ground late, and alone: nobody else
-stands still for it.
+what is new. A read the network failed is asked again for as long as it takes, and so is the file of a worker, which a browser asks for
+only once (`src/core/pageWorker.ts`). A worker's file that the server does not have, or that does not run, is an error its asker hears of
+within seconds. An island waits for ground late, and alone: nobody else stands still for it.
 
-The page becomes a baked picture with a menu that needs no GPU, no simulation and no definitions (W1). Behind it come the link, one renderer
-and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a journey is loaded in
-the same way before one gets there (W5).
+The page is small and holds the endpoint document, so its first script wakes the server before any other file is there. What it asks
+for ahead is listed in `src/app/start/early.json`; the build turns the list into the page's preloads. Names of files are hashes, so
+everything but the page may be kept for good. The **service worker** (`src/sw`) keeps the page of a build together with all its menu needs, or
+none of it, and packs by their hash up to a limit. The network's page always comes first. The kept one answers when there is no network,
+opens the menu, and asks for the game as soon as the server answers; a page that is too old for the server gives way to the newest kept one.
+A page of a build the browser had before may be an old one from the edge or a release taken back, so the worker then asks the server itself.
+
+The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
+build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,
+no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way. The
+scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
+behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
+journey is loaded in the same way before one gets there (W5).
 
 ## 14. Tests
 
 | Suite | Command | When |
 |---|---|---|
-| Types, boundaries, fast units | `npm run check` | every commit, and CI |
+| Types, boundaries, fast units | `npm run check`, or `node tools/dev/remote.mjs` for a commit | every commit, and CI |
 | All units, including slow ones | `npm run test:slow` | before a deploy |
 | Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |

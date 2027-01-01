@@ -6,7 +6,7 @@
 import { AttrSlot, bar, el, hiddenFlag, hudButton, TextSlot } from './dom';
 
 /** What to do with the keys of an instruction. */
-export type GuideVerb = 'Press' | 'Hold' | 'Tap';
+export type GuideVerb = 'Press' | 'Hold' | 'Tap' | 'Pull' | 'Push' | 'Nudge' | 'Twist';
 
 export interface GuideGoalStep {
   text: string;

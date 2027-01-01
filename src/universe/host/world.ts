@@ -4,13 +4,15 @@ import type { StoredValue } from '@/core/contracts/universe';
 import type { VesselDoc } from '@/core/contracts/versions';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { type FarObject, FarSet, railsStateAt, setFromCom } from '@/sim/island';
+import { type FarObject, FarSet, IslandEnv, railsStateAt, setFromCom } from '@/sim/island';
 import { orbitClearForEver } from '@/sim/orbit/conjunction';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import { holdOnGround, structureOf, type Vessel } from '@/sim/vessel';
+import { restsAs } from '../footprint';
 import type { HostImpl } from '../host';
 import { isCraft } from '../kinds';
 import type { PortVessel } from '../port';
 import { TPS, type VesselRec } from '../records';
+import { builtThing, isThing } from '../rosterKeeper';
 import { byId, type HostedIsland, type HostFate } from './api';
 import type { Away, Figures } from './documents';
 import { drain, farSaid, settle } from './effects';
@@ -128,7 +130,7 @@ export function enterVessel(host: HostImpl, vessel: Vessel, bodyId: string, tick
   const crafts = craftsOf(host, vessel);
   // (`seated`: the craft a session is about to be seated in is its pilot's whether or not it has authority yet.)
   if (options.seated && !crafts.some((c) => c.command)) crafts[0]!.command = true;
-  const s = rowState(host, vessel, bodyId, vessel.r, vessel.v, tick, carriersNear(host, vessel, bodyId));
+  const s = rowState(host, vessel, bodyId, vessel.r, vessel.v, tick, carriersNear(host, vessel, bodyId, tick));
   const rec = host.u.addPassive({ id: vessel.id, kind: vesselKind(host, vessel, crafts), crafts, tick, bodyId, landed: s.landed, r: s.r, v: s.v, radius: rowRadius(vessel), massKg: vessel.mp.mass, foot: s.foot }, clockId);
   orderOf(host, vessel.id);
   // `seated`: the vessel goes into the island of the seat exactly as it was given (no far set touches it between).
@@ -143,12 +145,13 @@ export function enterVessel(host: HostImpl, vessel: Vessel, bodyId: string, tick
 
 /**
  * A row the host holds no vessel for yet (a universe restored from its store, a row entered at the directory
- * alone): the vessel is asked for (`HostOptions.materialise`) and held from here like every other. Null when
- * nothing is stored of it.
+ * alone): the vessel is asked for (`HostOptions.materialise`) and held from here like every other; one of the
+ * world's things that has just been taken is built from its file. Null when nothing is stored of it.
  */
 export function loadRow(host: HostImpl, rec: PortVessel): { far: FarSet; object: FarObject; clockId: string } | null {
   if (rec.status === 'tombstone') return null;
-  const vessel = host.materialise?.(rec) ?? null;
+  const given = host.materialise?.(rec) ?? null;
+  const vessel = given ?? takenFromHome(host, rec);
   if (!vessel) return null;
   if (!(vessel.mp.mass > 0)) structureOf(vessel);
   const clockId = rec.clockId ?? host.u.live.id;
@@ -160,9 +163,25 @@ export function loadRow(host: HostImpl, rec: PortVessel): { far: FarSet; object:
       vessel.v = v3.sub(s.v, about.v);
     } else setFromCom(vessel, v3.sub(s.r, about.r), v3.sub(s.v, about.v));
   }
+  if (given === null) stand(host, vessel, rec);
   farSetOf(host, clockId).add(vessel, rec.bodyId, rec.headTick, { bornTick: rec.headTick, revision: 0, orbit: null, railsEvent: null, order: orderOf(host, rec.id) });
   host.home.set(rec.id, clockId);
   return farObject(host, rec.id);
+}
+
+/** One of the world's things whose row the directory has just made of its place at home; null: the row is none of those. */
+function takenFromHome(host: HostImpl, rec: PortVessel): Vessel | null {
+  const craft = rec.crafts[0];
+  if (!craft || rec.crafts.length > 1 || !isThing(host.u, craft) || !rec.landed || rec.pad !== null) return null;
+  return builtThing(host.u, craft, rec.id);
+}
+
+/** It rests where its row has it, turned as that says. */
+function stand(host: HostImpl, vessel: Vessel, rec: PortVessel): void {
+  const ut = rec.headTick / TPS;
+  vessel.q = quat.normalize(quat.mul(host.frames.orientAt(rec.bodyId, ut), restsAs(rec)));
+  holdOnGround(vessel, host.frames.aim(new IslandEnv(host.frames.terrain, null), rec.bodyId, vessel.r, ut));
+  vessel.sun = host.frames.sunSample(rec.bodyId, vessel.r, ut);
 }
 
 /**

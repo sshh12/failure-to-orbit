@@ -71,6 +71,8 @@ async function scene(): Promise<Scene> {
     const live = rg.u.liveTick();
     const tick = rg.u.tickOf(clock);
     for (const rec of carried()) {
+      // (What nobody owns has nobody to agree.)
+      if (rec.crafts.every((c) => c.ownerId === null)) continue;
       const policy = advanceLimitTicks(rg.u, rec, accountsOf(rg.u, clock.acceptedBy));
       if (policy === null) continue;
       expect(tick, `the clock stands past the limit of ${rec.id}`).toBeLessThanOrEqual(live + policy);

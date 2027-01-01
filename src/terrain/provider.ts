@@ -64,6 +64,7 @@ import { TerrainNotLoadedError } from '../core/contracts/terrain';
 import type { RockField, RockInstance, SurfaceKind, TerrainHolding, TerrainLoadResult, TerrainProvider, TerrainResidency, TileSource } from '../core/contracts/terrain';
 import type { TileKey } from '../core/geo/cubeSphere';
 import type { Vec3 } from '../core/math/vec3';
+import type { MemoryOwner } from '../core/memory';
 import { TileBaker, type GeometryBake, type NormalMaterialBake } from './baker';
 import { BodyTerrain } from './body';
 import { CollisionSurface } from './collision';
@@ -84,6 +85,8 @@ export interface TerrainProviderOptions {
    * bodies, default 384 MiB (the module comment: THE BUDGET).
    */
   cacheBytes?: number;
+  /** What the page may hold: the store counts against it and gives back what nobody holds when it is asked. */
+  memory?: MemoryOwner;
   /**
    * How far the store may grow while more than `cacheBytes` is pinned, bytes; it shrinks back to `cacheBytes` as soon as
    * the pins go (tileStore.ts, ELASTIC). Default: it does not grow.
@@ -315,7 +318,9 @@ const memoOwner = (bodyId: string): string => `memo:${bodyId}`;
 export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSource, opts: TerrainProviderOptions = {}): Promise<TerrainAuthority> {
   if (opts.intakeSliceBytes !== undefined && !opts.yieldTurn) throw new Error('createTerrainProvider: intakeSliceBytes is the size of the slices between two turns of the host; it needs yieldTurn');
   // The intake exists only for a host that gave its turn; without one the store takes every answer up where it arrives.
-  const store = new TileStore(tileSource, opts.cacheBytes ?? DEFAULT_CACHE_BYTES, opts.sharedStore ?? null, opts.yieldTurn ? new TileIntake(opts.yieldTurn, opts.intakeSliceBytes) : null, opts.cacheMaxBytes);
+  // (A page's store keeps `cacheBytes` of what nobody holds, and what is held may take what it needs.)
+  const most = opts.cacheMaxBytes ?? (opts.memory ? DEFAULT_CACHE_BYTES : undefined);
+  const store = new TileStore(tileSource, opts.cacheBytes ?? DEFAULT_CACHE_BYTES, opts.sharedStore ?? null, opts.yieldTurn ? new TileIntake(opts.yieldTurn, opts.intakeSliceBytes) : null, most, opts.memory);
   const sites = Object.values(defs.sites);
   const ids = (opts.bodies ?? Object.keys(defs.bodies).filter((id) => defs.bodies[id]!.terrain !== null)).slice().sort();
   for (const id of ids) {

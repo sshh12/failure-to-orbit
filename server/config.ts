@@ -8,7 +8,7 @@ import path from 'node:path';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence } from '@/core/contracts/universe';
 import { trustedProxiesFor, type TrustedProxy } from './address';
 import type { ApiSettings } from './api/api';
-import type { AdmissionSettings } from './gate/admission';
+import { LOAD_LIMITS, WATCH_SETTINGS, type AdmissionSettings, type LoadLimits } from './gate/admission';
 import type { PublisherSettings } from './pub/publisher';
 
 export type Env = Record<string, string | undefined>;
@@ -122,22 +122,27 @@ export interface ServerSettings {
   /** Days between two renames of an account. */
   renameDays: number;
   /**
-   * THE ADMISSION CAP (16.2: 20 at stage 0): sessions beyond it are refused `full`. Null: LIFTED, which only the
-   * operator switch allows (a rehearsal's compute ramps): a role told `ADMISSION_CAP=off` with the switch off
-   * refuses to start.
+   * THE ADMISSION CAP: sessions beyond it are refused `full`. Null: LIFTED, which only the operator switch allows (a
+   * rehearsal's compute ramps): a role told `ADMISSION_CAP=off` with the switch off refuses to start. `admissionLoad`: what the
+   * server may be under for one more to be let in, however few are there (server/gate/admission.ts `LoadGate`).
    */
   admissionCap: number | null;
-  /** THE ADMISSION QUEUE (server/gate/admission.ts): how often a refused client asks again, what a place is estimated to take before two have been seen to free, the longest queue kept, and the pilots who may be in at once from one address. */
+  admissionLoad: LoadLimits;
+  /** THE ADMISSION QUEUE (server/gate/admission.ts): how often a refused client asks again, what a place is estimated to take before two have been seen to free, the longest queue kept, and the pilots who may be in and the watchers who may look on at once. */
   admissionQueue: AdmissionSettings;
   /**
    * LIVENESS (review 1, finding 14). `isolateSilenceMs`: a shard isolate that has work (it did not say idle or
    * frozen) and reports nothing for this long is a fault: the process ends without draining and recovers from
-   * the store (0: not watched). `drainMaxS`: the longest a drain waits for its freeze and its last batch; past it
-   * the process ends as after a crash, and every island comes back at its durable tick (the platform's own
-   * deadline, where it states one, is kept as well).
+   * the store (0: not watched). `drainMaxS`: the longest it goes on for the flights under way when it is told to stop and
+   * its successor cannot take them up (roles/leaving.ts). `freezeMaxS`: the longest a drain waits for its freeze and its
+   * last batch; past it the process ends as after a crash, and every island comes back at its durable tick. (The platform's
+   * own deadline, where it states one, is kept by both.)
    */
   isolateSilenceMs: number;
   drainMaxS: number;
+  freezeMaxS: number;
+  /** The heap the shard's isolate may have, MB. */
+  isolateHeapMb: number;
   /** How often the log states the refusals that moved (failed recoveries, wrong operator tokens, refused sockets, the publisher's and the API's refusals), s (review 1, finding 13: one line a minute while a counter moves). */
   refusalLogS: number;
   /** How often a connected pilot is sent its ships without a change of a seat, s (My Ships states the orbit; a deployment's setting, not a rule: review 1, finding 15). */
@@ -204,14 +209,14 @@ function operatorDoorOf(env: Env): { opsToken: string | null; operatorSwitch: bo
   return { opsToken: token, operatorSwitch: on };
 }
 
-/** `ADMISSION_CAP`: a whole number of sessions (20 by default), or `off` for none, which needs the operator switch. */
+/** `ADMISSION_CAP`: a whole number of sessions (60 by default), or `off` for none, which needs the operator switch. */
 function admissionCapOf(env: Env): number | null {
   const v = env.ADMISSION_CAP;
   if (v === 'off') {
     if (env.OPERATOR_SWITCH !== 'on') throw new Error('ADMISSION_CAP=off lifts the admission cap: only a rehearsal environment with OPERATOR_SWITCH=on may');
     return null;
   }
-  const n = numberOf(env, 'ADMISSION_CAP', 20);
+  const n = numberOf(env, 'ADMISSION_CAP', 60);
   if (!Number.isInteger(n) || n < 1) throw new Error(`ADMISSION_CAP must be a whole number of sessions or "off", not "${v}"`);
   return n;
 }
@@ -269,9 +274,12 @@ export function settingsFromEnv(env: Env): ServerSettings {
     trustedProxies: trustedProxiesFor(env.TRUSTED_PROXIES, env.ENVIRONMENT ?? env.RAILWAY_ENVIRONMENT_NAME ?? ''),
     renameDays: numberOf(env, 'RENAME_DAYS', 30),
     admissionCap: admissionCapOf(env),
-    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 8), sockets: { bytesPerDay: numberOf(env, 'SOCKET_BYTES_PER_DAY', 3e9), perAccountBytesPerDay: numberOf(env, 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY', 0.5e9), slowBytesPerS: numberOf(env, 'SOCKET_SLOW_BYTES_PER_S', 8000) } },
+    admissionLoad: { passMs: numberOf(env, 'ADMISSION_PASS_MS', LOAD_LIMITS.passMs), memoryShare: numberOf(env, 'ADMISSION_MEMORY_SHARE', LOAD_LIMITS.memoryShare) },
+    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 12), watch: { total: numberOf(env, 'WATCHERS_MAX', WATCH_SETTINGS.total), perAccount: numberOf(env, 'WATCHERS_PER_ACCOUNT', WATCH_SETTINGS.perAccount), perAddress: numberOf(env, 'WATCHERS_PER_ADDRESS', WATCH_SETTINGS.perAddress), retryMs: WATCH_SETTINGS.retryMs }, sockets: { bytesPerDay: numberOf(env, 'SOCKET_BYTES_PER_DAY', 20e9), perAccountBytesPerDay: numberOf(env, 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY', 2e9), slowBytesPerS: numberOf(env, 'SOCKET_SLOW_BYTES_PER_S', 8000) } },
     isolateSilenceMs: numberOf(env, 'ISOLATE_SILENCE_MS', 5000),
-    drainMaxS: numberOf(env, 'DRAIN_MAX_S', 40),
+    drainMaxS: numberOf(env, 'DRAIN_MAX_S', 600),
+    freezeMaxS: numberOf(env, 'FREEZE_MAX_S', 40),
+    isolateHeapMb: numberOf(env, 'ISOLATE_HEAP_MB', 3072),
     refusalLogS: numberOf(env, 'REFUSAL_LOG_S', 60),
     shipsEveryS: numberOf(env, 'SHIPS_EVERY_S', 10),
     padGroundMarginM: numberOf(env, 'PAD_GROUND_MARGIN_M', 600),

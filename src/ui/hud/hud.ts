@@ -94,6 +94,9 @@ import { DOCKING_CSS } from './docking';
 import type { FriendsHud } from './friends';
 import { FRIENDS_CSS } from './friendsStyles';
 import { HUD_CSS, HUD_STYLE_ID } from './hudStyles';
+import { createPhoneHud, type PhoneHud } from './layouts/phone';
+import { PHONE_CSS } from './layouts/phoneStyles';
+import type { ThumbScreen } from '@/core/defs/controlsSlots';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 
 /**
@@ -102,7 +105,7 @@ import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
  * the app's map obstacles follow the HUD's layout (pass `document.querySelectorAll(HUD_OBSTACLE_SELECTOR)` rects).
  * (Not the HUD's warm copies, `.hud.hud-warm`: in the page for three frames at its start, drawn at 0.001.)
  */
-export const HUD_OBSTACLE_SELECTOR = ['.panel', '.later', '.tile:not(.compact)', '.pill', '.helpbtn', '.more', '.housing', '.prw', '.toast', '.ball'].map((s) => `.hud:not(.hud-warm) ${s}`).join(', ');
+export const HUD_OBSTACLE_SELECTOR = ['.panel', '.later', '.tile:not(.compact)', '.pill', '.helpbtn', '.more', '.housing', '.prw', '.toast', '.ball', '.gstep', '.ph-strip', '.ph-sheet'].map((s) => `.hud:not(.hud-warm) ${s}`).join(', ');
 
 /** One line of the key-help overlay (structurally the input system's KeyHelpEntry). */
 export interface HudKeyHelpEntry {
@@ -119,9 +122,8 @@ export interface HudKeyHelpEntry {
 
 export interface HudOptions {
   defs: DefLibrary;
-  /** GPU handle and navball renderer; the HUD renders the navball every update. */
-  gpu: GpuHandle;
-  navball: NavballRendererImpl;
+  /** The GPU handle and the navball renderer now (the picture may change its renderer, or its device); the HUD renders the navball every update. */
+  ball(): { gpu: GpuHandle; navball: NavballRendererImpl };
   /** On-screen controls fire ButtonActions here (the app connects InputSystem.trigger). */
   dispatch: (action: ButtonAction) => void;
   /**
@@ -151,6 +153,10 @@ export interface HudOptions {
   friends?: FriendsHud;
   /** Further buttons on the key card's head (the launch guide). */
   helpActions?: readonly HudFailureAction[];
+  /** A press on the sheet of the phone's layout. */
+  onAct?: (act: string) => void;
+  /** The words of a note as this player's hands know them. */
+  words?: (text: string) => string;
   /**
    * Raster the HUD's later looks ahead, once, at `mount` (src/core/ui/warmRoots.ts and `warm` below).
    * Default true; false leaves it out (the flight-ui lab's `&warm=0`, the A/B of its trace).
@@ -181,6 +187,11 @@ export interface HudImpl extends Hud {
    * capture is on; without the lock when the browser refused it). Default for `fullscreen`: `locked`.
    */
   setKeyboardLocked(locked: boolean, fullscreen?: boolean): void;
+  /**
+   * The HUD for a screen held in the hands (layouts/phone.ts), or for a desk (null). `text`: the player's size of text, 1 to 2.
+   */
+  arrange(on: ThumbScreen | null, text?: number): void;
+  readonly phone: Pick<PhoneHud, 'boxes' | 'news' | 'card' | 'offer' | 'open'>;
   /** A notification: 'caution' (default, amber edge: refusals, failures) or 'info' (a seat change, a milestone). */
   notify(message: string, tone?: 'caution' | 'info'): void;
   /** Show or hide the keyboard-capture switch (clean footage); the key-help button stays. */
@@ -394,13 +405,13 @@ interface StageSlot {
 }
 
 export function createHud(opts: HudOptions): HudImpl {
-  const { defs, gpu, navball, dispatch } = opts;
+  const { defs, dispatch } = opts;
   const keyFor = opts.keyFor ?? (() => null);
 
   if (!document.getElementById(HUD_STYLE_ID)) {
     const style = document.createElement('style');
     style.id = HUD_STYLE_ID;
-    style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS;
+    style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS + PHONE_CSS;
     document.head.appendChild(style);
   }
 
@@ -475,7 +486,6 @@ export function createHud(opts: HudOptions): HudImpl {
       title: 'Click: automatic / sea level (datum on bodies without an ocean) / radar altitude',
     },
   );
-  altPanel.style.display = 'block';
   altPanel.querySelector('.ptitle')!.setAttribute('style', 'justify-content:center');
   altPanel.addEventListener('click', () => {
     altMode = altMode === 'auto' ? 'asl' : altMode === 'asl' ? 'radar' : 'auto';
@@ -862,11 +872,13 @@ export function createHud(opts: HudOptions): HudImpl {
     lcol.append(friends.left);
     bottom.before(...friends.over);
   }
+  const phone = createPhoneHud(root, { ball, centre: tc, feed: friends?.over[0] ?? null, columns: [tr, rcol, lcol] }, (act) => opts.onAct?.(act));
+  root.append(phone.root);
 
   // ---------------------------------------------------------------------------------- navball canvas
   const ctx = ballCanvas.getContext('webgpu');
   if (!ctx) throw new Error('HUD: cannot create a WebGPU context for the navball canvas');
-  ctx.configure({ device: gpu.device, format: gpu.canvasFormat, alphaMode: 'premultiplied' });
+  let ballOn: GPUDevice | null = null;
   const bezelCtx = bezelCanvas.getContext('2d');
   let ballPx = 0;
   let bezelPx = 0;
@@ -908,7 +920,8 @@ export function createHud(opts: HudOptions): HudImpl {
   const toasts: Toast[] = [];
   /** Incremented at the end of every update: notifications between two updates belong to one frame. */
   let frameNo = 0;
-  const notify = (message: string, tone: 'caution' | 'info' = 'caution'): Toast => {
+  const notify = (said: string, tone: 'caution' | 'info' = 'caution'): Toast => {
+    const message = opts.words?.(said) ?? said;
     const existing = toasts.find((t) => t.text === message);
     if (existing) {
       // The same message reported twice for one event (e.g. a command result and a sim event) is one toast.
@@ -1178,6 +1191,11 @@ export function createHud(opts: HudOptions): HudImpl {
   }
 
   function renderNavball(s: SimSnapshot, showBall: boolean): void {
+    const { gpu, navball } = opts.ball();
+    if (ballOn !== gpu.device) {
+      ballOn = gpu.device;
+      ctx!.configure({ device: gpu.device, format: gpu.canvasFormat, alphaMode: 'premultiplied' });
+    }
     const encoder = gpu.device.createCommandEncoder({ label: 'hud.navball' });
     navball.render(encoder, s);
     if (showBall && ballPx > 1) navball.renderTo(encoder, s.navball, ctx!.getCurrentTexture().createView(), gpu.canvasFormat, ballPx, ballOpts);
@@ -1475,7 +1493,7 @@ export function createHud(opts: HudOptions): HudImpl {
       node.start.set(nbv.startIn);
       nodeDvTone.set(nbv.insufficient ? 'warning' : 'accent');
     }
-
+    phone.read({ s, defs, viewer: null });
   }
 
   // ------------------------------------------------------------------------- the later looks, rastered ahead
@@ -1612,6 +1630,7 @@ export function createHud(opts: HudOptions): HudImpl {
   let freeLast: HudFreeArea | null = null;
   const freeArea = (): HudFreeArea | null => {
     if (!visible || !root.isConnected) return null;
+    if (phone.boxes) return phone.boxes.free;
     const key = `${window.innerWidth}x${window.innerHeight}|${window.devicePixelRatio}|${root.dataset['kind'] ?? ''}`;
     if (key === freeKey) return freeLast;
     const R = root.getBoundingClientRect();
@@ -1645,6 +1664,11 @@ export function createHud(opts: HudOptions): HudImpl {
       return { ...warm, outside: warmOutside, outsideWhat: warmOutsideWhat.slice() };
     },
     freeArea,
+    phone,
+    arrange(on, text = 1) {
+      phone.arrange(on, text);
+      forceText = true;
+    },
     get visible() {
       return visible;
     },

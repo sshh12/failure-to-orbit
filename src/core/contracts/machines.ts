@@ -224,6 +224,24 @@ export interface AirEngineModuleDef extends ModuleDefBase {
   fuel?: ResourceId;
   /** Share of its push that can be turned round. */
   reverse?: number;
+  /** jet: where its exhaust leaves. What is seen and heard of it; the push is `mil` and `max`. */
+  nozzle?: JetNozzleDef;
+}
+
+/** The exhaust of a jet, or of the few alike that one module stands for: each carries an equal share. */
+export interface JetNozzleDef {
+  /** Marks of the form: where each ends, its `out` the way the gas goes. */
+  marks: readonly string[];
+  /**
+   * Across the narrowest place of each and across its exit, m, at full dry power. With reheat both open so far that the
+   * pressure before them stays: their AREA goes with the push, so what is across them with the root of push / `mil`.
+   */
+  throatDiameter: number;
+  exitDiameter: number;
+  /** Total pressure before the nozzle over the total pressure at the intake, at full dry power (standing still: over the air's). */
+  pressureRatio: number;
+  /** How it looks: an id in data/defs/visuals/plumes.json. */
+  look: string;
 }
 
 export interface AirEngineModuleState {

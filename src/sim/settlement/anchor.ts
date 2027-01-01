@@ -42,7 +42,7 @@ export function modulesOf(vessel: Vessel, documentOf: DocumentOf, make: Makers):
   const key = (i: number): LinkDoc['a'] => ({ craft: vessel.crafts[vessel.parts[i]!.craft]!.craftId, part: vessel.parts[i]!.instanceId });
   return {
     modules: vessel.crafts.map((_, i) => moduleOf(vessel, i, documentOf, make)),
-    links: vessel.links.map((l) => ({ a: key(l.a), b: key(l.b), roll: l.roll, join: 'mated', gap: 0 })),
+    links: vessel.links.map((l) => ({ a: key(l.a), b: key(l.b), roll: l.roll, join: l.join, gap: l.gap })),
   };
 }
 

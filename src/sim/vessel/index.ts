@@ -2,7 +2,7 @@
  * Vessel dynamics package: everything the world orchestrator (src/sim/world) integrates.
  * Call order and semantics are documented in docs/handoff/sim-vessel.md.
  */
-export type { HoldKind, MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, DockLink, CommandRuntime, CarriedState, ProbeState } from './types';
+export type { HoldKind, MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, CommandRuntime, CarriedState, ProbeState } from './types';
 export { canonIdent, defaultRooted, identStated, originOf, parseSoloId, rootedOf, setRooted, soloIdFor, soloIdOf, type PartOrigin } from './ident';
 export { G_DOSE_LIMIT, STAGE_LOCKOUT } from './types';
 export { assembleVessel, vesselPartSnapshots, setModuleStateForLab, splitForStage } from './public';
@@ -49,6 +49,8 @@ export {
   setLights,
   toggleLights,
   setRcsEnabled,
+  switchedThrusters,
+  thrustersAnswer,
   setFineControl,
   type StagingResult,
 } from './staging';

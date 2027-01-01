@@ -213,15 +213,7 @@
     {
       "type": "fairing",
       "panels": 2,
-      "impulse": 12000,
-      "shields": [
-        "albatross-hab",
-        "truss-9m",
-        "dock-port-c",
-        "dock-port-h",
-        "rcs-quad-440",
-        "avionics-ring-4"
-      ]
+      "impulse": 12000
     }
   ],
   "visual": {

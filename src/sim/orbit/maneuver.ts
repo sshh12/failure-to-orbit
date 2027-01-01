@@ -52,6 +52,17 @@ export function estimateBurnTime(dv: number, mass: number, thrust: number, isp: 
   return (mass - m1) / (thrust / ve);
 }
 
+/**
+ * How long before its node the burn for `dv` begins, s: then the middle of its push falls on the node. That is later than the
+ * middle of its time, for a craft grows lighter as it burns and gains most at the end. Exact in free space, and good as long as the
+ * burn is a small part of a revolution; a burn that goes on into another stage is counted as if this engine made all of it.
+ */
+export function burnLead(dv: number, mass: number, thrust: number, isp: number): number {
+  const ve = isp * G0;
+  const x = Math.abs(dv) / ve;
+  return x > 0 ? (((mass * ve) / thrust) * (x + Math.expm1(-x))) / x : 0;
+}
+
 /** Engine data for the burn estimate (the current, or else the next stage's, engines). */
 export interface BurnEngine {
   /** Current vessel mass, kg. */
@@ -77,7 +88,7 @@ export function nodeBurnInfo(node: ManeuverNode, dvRemaining: Vec3, ut: number, 
     dvRemaining: v3.clone(dvRemaining),
     dvRemainingMag: mag,
     burnTime,
-    timeToBurnStart: burnTime === null ? null : node.ut - burnTime / 2 - ut,
+    timeToBurnStart: engine ? node.ut - burnLead(mag, engine.mass, engine.thrust, engine.isp) - ut : null,
     timeToNode: node.ut - ut,
     insufficientDeltaV: engine ? engine.availableDeltaV < mag : mag > 0,
   };

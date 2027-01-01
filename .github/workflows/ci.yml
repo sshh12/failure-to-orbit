@@ -1,12 +1,17 @@
-# On pushes to main, pull requests into main, and by hand. Every action is pinned by commit SHA; the comment names
-# its tag.
-#   checks   `npm run check`, the same command a contributor runs. CI has no planet data and no GPU: the tests that
-#            need the data skip themselves, and the browser tests do not run here
+# On pushes to main, pull requests into main, and by hand (tools/dev/remote.mjs, for any commit). Every action is pinned
+# by commit SHA; the comment names its tag.
+#   static, builds, tests   `npm run check`, the same as a contributor runs, in parts beside each other. CI has no planet
+#                           data and no GPU: the tests that need them skip themselves and are listed in the run's summary,
+#                           and the browser tests and the mission do not run here. By hand, `suite` chooses other tests, which
+#                           then run alone
+#   checks                  whether all of those passed
 #   image    the one image from deploy/Dockerfile, then a flight in it: the game role with a real Postgres and
 #            production's variables, on made-up terrain, flown by tools/dev/smoke.ts and stopped by SIGTERM. Its buildId
 #            in the job summary is what /version.json states on Railway, which builds the same Dockerfile
 #   publish  pushes the image of a tag to GHCR when the repository variable PUBLISH_IMAGE is true
 name: ci
+# (Empty is GitHub's own name for the run.)
+run-name: ${{ inputs.key && format('check {0} {1}', inputs.suite, inputs.key) || '' }}
 
 on:
   push:
@@ -23,10 +28,22 @@ on:
       - '**/*.md'
       - 'out/**'
       - '.claude/**'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which tests
+        type: choice
+        options: [fast, slow, files]
+        default: fast
+      files:
+        description: The test files, with spaces between them (suite "files")
+        default: ''
+      key:
+        description: The name by which tools/dev/remote.mjs finds the run again
+        default: ''
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.key }}
   cancel-in-progress: true
 
 permissions:
@@ -36,21 +53,84 @@ env:
   NODE_VERSION: 24.16.0
 
 jobs:
-  checks:
+  static:
+    if: ${{ (inputs.suite || 'fast') == 'fast' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - name: Install
+      - &install
+        name: Install
         run: npm ci --no-audit --no-fund --ignore-scripts && npm rebuild esbuild
-      - name: Checks (secrets, types, import rules, fast tests, both builds)
-        run: npm run check
+      - name: Secrets
+        run: npm run check:secrets
+      - name: Types
+        run: npm run typecheck
+      - name: Import rules
+        run: npm run check:boundaries
+
+  builds:
+    if: ${{ (inputs.suite || 'fast') == 'fast' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: Page and server
+        run: npm run build
+
+  tests:
+    name: tests ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ (inputs.suite || 'fast') == 'fast' && 10 || 190 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.suite == 'slow' && '["1/10","2/10","3/10","4/10","5/10","6/10","7/10","8/10","9/10","10/10"]' || inputs.suite == 'files' && '["1/1"]' || '["1/6","2/6","3/6","4/6","5/6","6/6"]') }}
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: Tests
+        env:
+          VITEST_MAX_WORKERS: 4
+          SUITE: ${{ inputs.suite || 'fast' }}
+          SHARD: ${{ matrix.shard }}
+          FILES: ${{ inputs.files }}
+          MINUTES: ${{ (inputs.suite || 'fast') == 'fast' && 8 || 180 }}
+        run: node deploy/ci/run-tests.mjs --minutes="$MINUTES" --suite="$SUITE" --shard="$SHARD"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tests-${{ strategy.job-index }}
+          path: out/ci/tests
+          retention-days: 3
+
+  checks:
+    # (A run of chosen tests alone does not go by the name that stands for everything.)
+    name: ${{ (inputs.suite || 'fast') == 'fast' && 'checks' || format('checks ({0} tests alone)', inputs.suite) }}
+    needs: [static, builds, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Whether all of them passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SUITE: ${{ inputs.suite || 'fast' }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e --arg suite "$SUITE" 'if $suite == "fast" then all(.[]; .result == "success") else .tests.result == "success" end' <<< "$NEEDS"
 
   image:
+    if: ${{ !startsWith(github.ref, 'refs/heads/check/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -62,11 +142,8 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+      - *checkout
+      - *node
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -107,7 +184,7 @@ jobs:
           path: build-info.json
 
   publish:
-    if: vars.PUBLISH_IMAGE == 'true' && github.ref_type == 'tag'
+    if: vars.PUBLISH_IMAGE == 'true' && github.ref_type == 'tag' && (inputs.suite || 'fast') == 'fast'
     needs: [checks, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -115,7 +192,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - *checkout
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:

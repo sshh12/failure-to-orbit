@@ -6,18 +6,22 @@
  * The directory never steps anything. An island's host (a shard, or the in-process session) steps it and
  * REPORTS; the directory answers with effects: stamped inputs for the island, hand-overs, notices.
  */
+import type { PersonId } from '@/core/contracts/ids';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
-import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
+import { admitUnder, beginClearing, refreshHold, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
-import type { UniverseCore } from './core';
+import type { PersonRec, UniverseCore } from './core';
 import { watchFate } from './fates';
 import { sameFoot, type Footing } from './footprint';
 import { sendHome } from './homecoming';
 import { hasCraft } from './kinds';
+import { onClock } from './persons';
+import { sessionOf } from './principal';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
 import { isLost, removeVessel } from './removal';
 import { rescreenAgainst } from './screening';
+import { broughtAhead } from './solid';
 
 /** Nothing is faster, m/s. */
 const LIGHT_SPEED = 299_792_458;
@@ -97,15 +101,15 @@ export function handOver(u: UniverseCore, rec: VesselRec, toIsland: IslandRec | 
   u.write({ kind: 'holder', vesselId: rec.id, holder: rec.holder, epoch: rec.epoch, tick });
 }
 
-/** Open an island of `clock` at `tick` holding `vesselIds` (they are handed over to it). */
-export function openIsland(u: UniverseCore, clock: ClockRec, vesselIds: string[], tick: number, reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split'): IslandRec {
+/** Open an island of `clock` at `tick` holding `vesselIds` (they are handed over to it); `bodyId`: where it is, when it is people alone who need one. */
+export function openIsland(u: UniverseCore, clock: ClockRec, vesselIds: string[], tick: number, reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' | 'walk', bodyId?: string): IslandRec {
   const first = u.vessels.get(vesselIds[0] ?? '');
   const island: IslandRec = {
     id: `i${u.nextNumber()}`,
     clockId: clock.id,
     epoch: 1,
     tick,
-    bodyId: first ? first.bodyId : u.system.rootId,
+    bodyId: bodyId ?? (first ? first.bodyId : u.system.rootId),
     vessels: new Set(),
     copies: new Map(),
     mergeTick: null,
@@ -233,6 +237,11 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
 /** An island goes onto another clock (a re-pacing, U18): what it has reserved is reserved by that clock from now on. */
 export function reclockIsland(u: UniverseCore, island: IslandRec, clockId: string): void {
   island.clockId = clockId;
+  // (Whoever sits goes with their vessel.)
+  for (const { doc } of peopleOf(u, island.id)) {
+    const pilot = sessionOf(u, doc.account);
+    if (pilot && pilot.vesselId === null) onClock(u, pilot, clockId);
+  }
   for (const copy of island.copies.values()) {
     const rec = u.vessels.get(copy.vesselId);
     if (rec?.reservation && rec.reservation.islandId === island.id) {
@@ -292,6 +301,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   leftEveryIsland(u, rec);
   handOver(u, rec, null, island.tick);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   // GOING PASSIVE COMMITS NOTHING ANEW (U5's order, the second review's finding N2): the vessel coasts on from
@@ -300,7 +310,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   // ship and left it is where she was all along: a ship that was parked inside hers meanwhile came later, at
   // her next seating as at this one. (Before, leaving the seat made her the later arrival for good.)
   if (!waits) appeared(u, rec, pacing, false);
-  if (island.vessels.size === 0) dissolveIsland(u, island);
+  emptied(u, island);
   // (A run that nobody flies has come to rest ahead of the live clock, its owner gone before it ended.)
   if (!allowAttended && rec.status === 'passive' && rec.headTick > u.liveTick()) for (const owner of u.ownersOf(rec)) sendHome(u, owner);
   return true;
@@ -353,7 +363,7 @@ export function toReduced(u: UniverseCore, vesselId: string, measuredDebris = fa
   u.chains.delete(rec.id);
   u.writeRow(rec);
   u.effect({ kind: 'reduced', vesselId: rec.id, clockId: rec.clockId, tick: island.tick, from: island.id });
-  if (island.vessels.size === 0) dissolveIsland(u, island);
+  emptied(u, island);
   return true;
 }
 
@@ -378,6 +388,7 @@ export function reportReduced(u: UniverseCore, vesselId: string, tick: number, s
   u.passiveCount++;
   leftEveryIsland(u, rec);
   u.write({ kind: 'worldline', row: { vesselId: rec.id, kind: rec.landed ? 'landed' : 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: rec.headTick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
+  broughtAhead(u, rec, pacing !== null ? u.clocks.get(pacing) : null, rec.headTick);
   u.indexPassive(rec);
   u.writeRow(rec);
   appeared(u, rec, pacing);
@@ -407,6 +418,25 @@ export function absorb(u: UniverseCore, islandId: string, vesselId: string): boo
   u.writeRow(rec);
   u.effect({ kind: 'absorbed', islandId, vesselId, tick: island.tick });
   return true;
+}
+
+/** The people an island has. */
+export const peopleOf = (u: UniverseCore, islandId: string): PersonRec[] => [...u.persons.values()].filter((p) => p.island === islandId);
+
+/** Something or somebody left an island: with nobody and nothing of its own in it any more it is gone. */
+export function emptied(u: UniverseCore, island: IslandRec): void {
+  if (island.vessels.size === 0 && peopleOf(u, island.id).length === 0) dissolveIsland(u, island);
+}
+
+/** Whoever has an island is taken out of it: they are elsewhere from here, or gone. */
+export function outOfIsland(u: UniverseCore, id: PersonId): void {
+  const rec = u.persons.get(id);
+  if (!rec || rec.island === null) return;
+  const island = u.islandRec(rec.island);
+  rec.island = null;
+  if (!island || island.dissolved) return;
+  islandInput(u, island, { ...stamp(island), kind: 'exit', account: rec.doc.account });
+  emptied(u, island);
 }
 
 /** The island is gone: its uncommitted reservations end (U4), its copies are dropped, its merge is withdrawn. */
@@ -502,6 +532,7 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
   gone.copies.clear();
   const pairs = [...gone.clearing.keys()].sort().map((key) => gone.clearing.get(key)!);
   for (const [key, pair] of gone.clearing) keep.clearing.set(key, pair);
+  for (const p of peopleOf(u, gone.id)) p.island = keep.id;
   keep.mergeTick = null;
   keep.mergeWith = null;
   keep.heldFor.delete('merge');
@@ -520,6 +551,8 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
     const [first, second] = [u.vessels.get(pair.a), u.vessels.get(pair.b)];
     if (first && second) beginClearing(u, keep, first, second);
   }
+  // (A copy it stood waiting for may have come with its grant: nothing else would ask again, and it would stand for good.)
+  refreshHold(u, keep);
   return keep;
 }
 

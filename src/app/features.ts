@@ -13,15 +13,28 @@ import type { TileSourceSpec } from '@/core/contracts/terrain';
 import type { TerrainAuthority } from '@/terrain';
 import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
+import type { MemoryOwner } from '@/core/memory';
 import type { createMapView, MapViewApi } from '@/map';
-import { createAtmosphereFeature, type AtmosphereFeature } from '@/render/atmosphere';
-import { createCockpitFeature, type CockpitFeature } from '@/render/cockpit';
-import { createGiantsFeature, type GiantsFeature } from '@/render/giants';
-import { createOceanFeature, type OceanFeature } from '@/render/ocean';
-import { createSkyFeature, type SkyFeature } from '@/render/sky';
-import { createTerrainFeature, type TerrainFeature } from '@/render/terrain';
-import { createSiteFeature, createVesselVisualFeature, type SiteFeature, type VesselVisualFeature } from '@/render/vehicle';
-import { createVfxFeature, type VfxFeature } from '@/render/vfx';
+import {
+  createAtmosphereFeature,
+  createCockpitFeature,
+  createGiantsFeature,
+  createOceanFeature,
+  createSiteFeature,
+  createSkyFeature,
+  createTerrainFeature,
+  createVesselVisualFeature,
+  createVfxFeature,
+  type AtmosphereFeature,
+  type CockpitFeature,
+  type GiantsFeature,
+  type OceanFeature,
+  type SiteFeature,
+  type SkyFeature,
+  type TerrainFeature,
+  type VesselVisualFeature,
+  type VfxFeature,
+} from '@/render/full';
 import { startsBeforeFirstFrame } from './startStages';
 
 /**
@@ -86,6 +99,8 @@ export interface FeatureDeps {
    * the pack itself).
    */
   readerReady: Promise<void>;
+  /** What the page may hold; without it the terrain has its full size. */
+  memory?: MemoryOwner;
   /** The navball texture the HUD renders and the cockpit instrument shows. */
   navball: NavballRenderer;
   mfdPainter: MfdPainter;
@@ -98,7 +113,7 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const { ctx, gpu, defs } = deps;
   // (The feature waits for the reader in front of its first read through it, and makes everything else of its
   // start beside that wait - its chunks, its pipelines, its pools and workers: terrain-render's b141ea8b.)
-  const terrain = createTerrainFeature(ctx, () => deps.terrain, { tileSource: deps.tileSource, readerReady: deps.readerReady });
+  const terrain = createTerrainFeature(ctx, () => deps.terrain, { tileSource: deps.tileSource, readerReady: deps.readerReady, ...(deps.memory ? { memory: deps.memory } : {}) });
   const giants = createGiantsFeature({ mapsUrl: GIANT_MAPS_URL });
   // The cockpit shows its interior through its own transparent glazing, also from outside: the vehicle must not
   // close the capsule's windows with its opaque outer panes.
@@ -109,7 +124,7 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const ocean = createOceanFeature();
   const sky = createSkyFeature({ milkyWayFaceSize: MILKY_WAY_FACE_SIZE });
   const atmosphere = createAtmosphereFeature();
-  const vfx = createVfxFeature(ctx);
+  const vfx = createVfxFeature(ctx, { groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null) });
   const cockpit = createCockpitFeature(ctx, { navball: deps.navball, mfdPainter: deps.mfdPainter });
   const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot });
 

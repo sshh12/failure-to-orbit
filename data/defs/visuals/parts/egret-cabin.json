@@ -2,6 +2,7 @@
   "generator": "capsule.mouldline",
   "params": {
     "mouldLine": "visuals/shared/kestrel-mouldline",
+    "hatchJoint": "hatch",
     "backShell": "blanket",
     "closeOut": "shell-panel",
     "heatShield": "blanket-base",

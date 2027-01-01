@@ -2,19 +2,20 @@
  * WebGPU adapter/device acquisition shared by the app and every lab page.
  *
  * Facts this encodes:
- *  - The HARD failures stay errors: no WebGPU, no adapter, a fallback (software) adapter, and for the full renderer
- *    a missing feature or limit. The lite renderer (`tier`) asks for nothing an adapter may lack, and takes one that has
- *    only WebGPU's compatibility mode. Whether an integrated GPU, an older card or a laptop is enough is NOT decided here:
- * `adapterClass` is a hint from the vendor and architecture tables, and the calibration
- *    on the real renderer decides (src/bench). Production Chrome leaves `adapter.info.description` empty, so
- *    a name test classed every Intel adapter, Arc included, as integrated; the description is used only when
- *    the browser gives one, and never alone against the architecture.
+ *  - The HARD failures stay errors: no WebGPU, no adapter, no answer within `ANSWER_MS`. Everything else has a renderer: a
+ *    device with what the full one needs is made ready for BOTH (`want: 'best'`), so that one can take over from the other on
+ *    it; any other adapter, one of WebGPU's compatibility mode or in software among them, carries the lite one alone, which
+ *    asks for nothing an adapter may lack. Whether a card is quick enough for the full one is NOT decided here:
+ *    `adapterClass` is a hint from the vendor and architecture tables, and the calibration on the real renderer decides
+ *    (src/bench). Production Chrome leaves `adapter.info.description` empty, so the description is used only when the browser
+ *    gives one, and never alone against the architecture.
  *  - `powerPreference` is ignored by Chrome on Windows (crbug 369219127): a hybrid laptop may run on the
  *    iGPU; the class says so and the calibration measures it.
  *  - Limits default to the WebGPU minimums unless requested: everything the engine relies on is raised
  *    here and checked, with a clear message when the adapter falls short.
- *  - Uncaptured GPU errors and device loss are surfaced through `onError` (tests fail on any of them).
- * The inline capability gate (src/gate/classify.ts) holds the same table: it imports nothing, and
+ *  - Uncaptured GPU errors and device loss are surfaced through `onError` (tests fail on any of them); a page that gets over a
+ *    loss names `onLoss`.
+ * The inline capability gate (src/gate/report.ts) holds the same table: it imports nothing, and
  * tests/unit/bench/gate.test.ts checks that both give the same class for every fixture.
  */
 import type { CapabilityReport } from '../contracts/net';
@@ -30,7 +31,7 @@ export class GpuUnavailableError extends Error {
   }
 }
 
-/** Which of the two renderers a device is for: `full` (src/render/core), or `lite` (src/render/lite), which every WebGPU device can run. */
+/** The two renderers: `full` (src/render/core), and `lite` (src/render/lite), which every WebGPU device can run. */
 export type GraphicsTier = 'full' | 'lite';
 
 /** Features the full renderer cannot run without. */
@@ -74,6 +75,14 @@ export interface GpuHandle {
   /** navigator.gpu.getPreferredCanvasFormat() */
   canvasFormat: GPUTextureFormat;
   hasFeature(name: GPUFeatureName): boolean;
+  /** What this device can draw with at best. */
+  readonly tier: GraphicsTier;
+  /** The device is gone and the page did not let go of it; the browser's words. */
+  readonly lost: Promise<string>;
+  /** Told each time something did not fit in its memory. */
+  onOutOfMemory(told: () => void): void;
+  /** The page lets go of it. */
+  release(): void;
 }
 
 /** What makes textures and buffers: the device, or an owner of memory that counts them. */
@@ -82,8 +91,34 @@ export type GpuMaker = Pick<GPUDevice, 'createTexture' | 'createBuffer'>;
 export interface AcquireOptions {
   /** Called for uncaptured GPU errors and device loss. */
   onError?: (message: string) => void;
-  /** The renderer the device is for (default `full`). */
-  tier?: GraphicsTier;
+  /** Told of a loss in place of `onError`. */
+  onLoss?: (message: string) => void;
+  /** `best` (the default): ready for the full renderer where the adapter has what it needs; `lite`: for the lite one alone. */
+  want?: 'lite' | 'best';
+}
+
+/** How long the browser has to answer for an adapter and for a device, each, ms: a graphics process that hangs answers neither. */
+const ANSWER_MS = 8000;
+
+function answered<T>(what: string, asked: Promise<T>, late?: (value: T) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => {
+      over = true;
+      reject(new GpuUnavailableError(`The browser did not answer the request for a graphics ${what} within ${ANSWER_MS / 1000} seconds.`));
+    }, ANSWER_MS);
+    asked.then(
+      (value) => {
+        clearTimeout(timer);
+        if (over) late?.(value);
+        else resolve(value);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(new GpuUnavailableError(`The browser refused a graphics ${what}: ${e instanceof Error ? e.message : String(e)}`));
+      },
+    );
+  });
 }
 
 function describeAdapter(adapter: GPUAdapter, device: GPUDevice | null): AdapterReport {
@@ -165,45 +200,44 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
   if (!('gpu' in navigator) || !navigator.gpu) {
     throw new GpuUnavailableError('WebGPU is not available in this browser.');
   }
-  const lite = opts.tier === 'lite';
-  const adapter =
-    (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) ??
-    (lite ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' } as GPURequestAdapterOptions) : null);
+  const { gpu } = navigator;
+  const ask = (o: object): Promise<GPUAdapter | null> => answered('adapter', gpu.requestAdapter({ powerPreference: 'high-performance', ...o }));
+  const core = await ask({});
+  const adapter = core ?? (await ask({ featureLevel: 'compatibility' }));
   if (!adapter) throw new GpuUnavailableError('No WebGPU adapter was returned by the browser.');
 
-  const pre = describeAdapter(adapter, null);
-  if (pre.isFallbackAdapter) {
-    throw new GpuUnavailableError(
-      'The browser offers only a software (fallback) WebGPU adapter. Update the graphics driver; on a laptop set the browser to ' +
-        '"High performance" in Windows Settings > System > Display > Graphics, then restart the browser.',
-    );
-  }
-
-  const missing = lite ? [] : REQUIRED_FEATURES.filter((f) => !adapter.features.has(f));
-  if (missing.length > 0) throw new GpuUnavailableError(`The GPU adapter lacks required WebGPU features: ${missing.join(', ')}`);
+  const adapterLimits = adapter.limits as unknown as Record<string, number>;
+  // (A limit the browser does not name is not judged; the gate does the same.)
+  const carriesFull = core !== null && !describeAdapter(adapter, null).isFallbackAdapter && REQUIRED_FEATURES.every((f) => adapter.features.has(f)) && Object.entries(MIN_LIMITS).every(([name, min]) => !(adapterLimits[name]! < min));
+  const tier: GraphicsTier = carriesFull && opts.want !== 'lite' ? 'full' : 'lite';
 
   const requiredLimits: Record<string, number> = {};
-  const adapterLimits = adapter.limits as unknown as Record<string, number>;
-  for (const [name, min] of Object.entries(lite ? {} : MIN_LIMITS)) {
-    const have = adapterLimits[name];
-    if (have === undefined) continue;
-    if (have < min) throw new GpuUnavailableError(`The GPU adapter limit ${name} = ${have} is below the required ${min}.`);
-    requiredLimits[name] = have;
+  if (tier === 'full') {
+    // The adapter's maximum, also of a few more limits the tile pools and compute passes benefit from.
+    for (const name of [...Object.keys(MIN_LIMITS), 'maxTextureDimension3D', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxUniformBufferBindingSize']) {
+      const have = adapterLimits[name];
+      if (have !== undefined) requiredLimits[name] = have;
+    }
   }
-  // Take the adapter maximum for a few more limits the tile pools and compute passes benefit from.
-  for (const name of lite ? [] : ['maxTextureDimension3D', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxUniformBufferBindingSize']) {
-    const have = adapterLimits[name];
-    if (have !== undefined) requiredLimits[name] = have;
-  }
+  const wanted = tier === 'full' ? [...new Set([...REQUIRED_FEATURES, ...OPTIONAL_FEATURES, ...LITE_FEATURES])] : LITE_FEATURES;
+  const device = await answered('device', adapter.requestDevice({ label: 'fto-main', requiredFeatures: wanted.filter((f) => adapter.features.has(f)), requiredLimits }), (d) => d.destroy());
 
-  const requiredFeatures = [...(lite ? [] : REQUIRED_FEATURES), ...(lite ? LITE_FEATURES : OPTIONAL_FEATURES).filter((f) => adapter.features.has(f))];
-  const device = await adapter.requestDevice({ label: 'fto-main', requiredFeatures, requiredLimits });
-
+  const full: (() => void)[] = [];
   device.addEventListener('uncapturederror', (ev) => {
-    opts.onError?.(`GPU uncaptured error: ${(ev as GPUUncapturedErrorEvent).error.message}`);
+    const { error } = ev as GPUUncapturedErrorEvent;
+    opts.onError?.(`GPU uncaptured error: ${error.message}`);
+    if (typeof GPUOutOfMemoryError !== 'undefined' && error instanceof GPUOutOfMemoryError) for (const told of full) told();
   });
-  // (Whatever the reason: no page lets go of its device, and Safari says 'destroyed' of one the system took.)
-  void device.lost.then((info) => opts.onError?.(`GPU device lost (${info.reason}): ${info.message}`));
+  // (Safari says 'destroyed' of a device the system took as well: only the page knows whether it was its own doing.)
+  let released = false;
+  const lost = new Promise<string>((resolve) => {
+    void device.lost.then((info) => {
+      if (released) return;
+      const words = `GPU device lost (${info.reason}): ${info.message}`;
+      (opts.onLoss ?? opts.onError)?.(words);
+      resolve(words);
+    });
+  });
 
   const report = describeAdapter(adapter, device);
   return {
@@ -211,7 +245,14 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
     device,
     report,
     adapterClass: classifyAdapter(report),
-    canvasFormat: navigator.gpu.getPreferredCanvasFormat(),
+    canvasFormat: gpu.getPreferredCanvasFormat(),
     hasFeature: (name) => device.features.has(name),
+    tier,
+    lost,
+    onOutOfMemory: (told) => void full.push(told),
+    release() {
+      released = true;
+      device.destroy();
+    },
   };
 }

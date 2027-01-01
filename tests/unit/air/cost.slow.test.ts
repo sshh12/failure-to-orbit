@@ -1,10 +1,11 @@
 /** Every craft in the air asks for this 120 times a second, and its pilot's law some ten times more at each of its 30 looks. */
-import { expect, it } from 'vitest';
+import { expect } from 'vitest';
 import { AIR_OUT, airframeForces, type AirMotion } from '@/sim/air/airframe';
 import { buildAirframe } from '@/sim/air/build';
+import { timed } from '../../support/speed';
 import { jet, setControls, standardAir, still, utilityPlane } from './craft';
 
-it.each([
+timed.each([
   ['jet', jet, { flap: 0.5, lef: 1, pitch: 0.1, roll: 0.1, yaw: 0.1, gear: 1 }],
   ['utility plane', utilityPlane(), { flap: 0.5, pitch: 0.1, roll: 0.1, yaw: 0.1 }],
 ])('the air on the %s takes less than 2 us, flying, landing and stalled', (_, craft, controls) => {

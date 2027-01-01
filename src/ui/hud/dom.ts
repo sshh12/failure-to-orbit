@@ -114,6 +114,11 @@ export class AttrSlot {
   }
 }
 
+/** The wheel over it scrolls it in a flight too, where the game takes every turn that reaches the window. (With Ctrl it would zoom the page: that stays the game's to stop.) */
+export function ownsWheel(e: HTMLElement): void {
+  e.addEventListener('wheel', (turn) => void (turn.ctrlKey || turn.stopPropagation()), { passive: true });
+}
+
 export function bar(cls = ''): { root: HTMLDivElement; fill: FillSlot; tone: Flag[] } {
   const fillEl = el('i');
   const root = el('div', `bar ${cls}`.trim(), [fillEl]);

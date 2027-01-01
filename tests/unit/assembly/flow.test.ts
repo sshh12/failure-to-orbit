@@ -279,7 +279,7 @@ describe('the ships of today', () => {
         const flows: Flow[] = [];
         const input: ReachInput = { assemblies: [v], berths: [], shut: () => false };
         const f = startFlow(input, flows, { id: 1, from: 'one', to: 'two', mix: null, kg: 100, by: 'ann' }, 0, name);
-        expect(typeof f === 'string' ? `${giver} to ${taker}: ${f}` : 'runs').toMatch(/^runs$|has no |has nothing|do not pass LH2/);
+        expect(typeof f === 'string' ? `${giver} to ${taker}: ${f}` : 'runs').toMatch(/^runs$|has no |has nothing|do not pass (oxygen and )?LH2/);
         if (typeof f === 'string') continue;
         expect(settleFlows(input, flows, flowEnds(input, flows)!)).toHaveLength(1);
         expect(Math.abs(mass() - before)).toBeLessThan(1e-6);

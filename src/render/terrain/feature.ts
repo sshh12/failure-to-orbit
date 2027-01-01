@@ -9,6 +9,7 @@ import { MATERIAL_ID, RENDER_FORMATS, type BodyPose, type FrameContext, type Ren
 import { TILE_LAYER, type TileManifest, type TileSource, type TileSourceSpec } from '@/core/contracts/terrain';
 import { dirToTile, latLonToDir, type TileKey } from '@/core/geo/cubeSphere';
 import { DEG, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
+import type { MemoryOwner } from '@/core/memory';
 import { coreOf, frustumTangents, lensShiftOf, MAX_BODIES, PipelineSet, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { TERRAIN_QUALITY } from './quality';
 import type { TerrainAuthority } from '@/terrain';
@@ -42,6 +43,8 @@ export interface TerrainFeatureOptions {
   id?: string;
   order?: number;
   streamer?: Partial<StreamerOptions>;
+  /** What the page may hold (src/core/memory); without it the pools have their full size. */
+  memory?: MemoryOwner;
   /**
    * Where the feature reads tiles from, on the main thread and in its workers alike (`createTileSource` of
    * src/terrain). Default: the plain files of `RenderContext.tilesUrl`
@@ -448,6 +451,11 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
   let morphEnabled = true;
   let rocksEnabled = true;
   let coverEnabled = true;
+  /** The rock field and the plants build their chunks inside a share of the time for uploads (0.6 and 0.5 ms of the default 2). */
+  const shareBuildTime = (): void => {
+    rocks?.setBuildBudget(0.3 * streamer.options.uploadMs);
+    cover?.setBuildBudget(0.25 * streamer.options.uploadMs);
+  };
   let castEnabled = true;
   let selectMs = 0;
   let prefetchMs = 0;
@@ -1326,7 +1334,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       // boot pack's download): the pools, the mip pipelines and the workers, whose script loads from here on
       // (they are told what to read by `streamer.start`, behind the wait), then the buffers, the grid meshes, the
       // noise volume and the rock field's and the cover's meshes.
-      streamer = new TileStreamer(ctx, defs, options.streamer, sourceSpec);
+      streamer = new TileStreamer(ctx, defs, options.streamer, sourceSpec, options.memory, pinLevel);
       // A tile's record is built with its upload (inside the upload's time), not in the frame that first draws
       // it. It names layers of the tile's ancestors (its parent's, its image owners'): a tile that arrived
       // before one of them keeps to the old way, and recordOf builds its record when it is first drawn (a tile
@@ -1409,6 +1417,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         }
         if (covered.length > 0 && coverMeshes) cover = new CoverRenderer(ctx, provider, source, noiseView, covered, coverPipelines, coverMeshes);
       }
+      shareBuildTime();
       stepDone('cover');
       await between();
 
@@ -1721,8 +1730,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       },
       setUploadBudget(tiles: number, ms: number) {
         streamer.setUploadBudget(tiles, ms);
-        // The rock field gathers its chunks inside a share of the same time (0.6 ms of the default 2).
-        rocks?.setBuildBudget(0.3 * streamer.options.uploadMs);
+        shareBuildTime();
       },
       setMorphEnabled(on: boolean) {
         morphEnabled = on;

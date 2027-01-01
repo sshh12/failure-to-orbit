@@ -62,7 +62,8 @@ export function conicFromState(mu: number, r: Vec3, v: Vec3, t: number): ConicEl
   const rHat = v3.scale(r, 1 / rLen);
   const evec = v3.sub(v3.scale(v3.cross(v, h), 1 / mu), rHat);
   const e = v3.len(evec);
-  const P = e > CIRCULAR_EPS ? v3.scale(evec, 1 / e) : rHat;
+  // Of a nearly circular orbit the vector is little but rounding, and leans out of the plane.
+  const P = e > CIRCULAR_EPS ? v3.normalize(v3.reject(evec, W)) : rHat;
   const Q = v3.cross(W, P);
   const p = (hLen * hLen) / mu;
   const oneMinusE2 = 1 - e * e;

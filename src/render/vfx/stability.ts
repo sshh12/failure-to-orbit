@@ -1,5 +1,5 @@
 /**
- * THE MEASURE'S SWITCHES OF B11 (vfx round 2 of 2026-12-15: the night lift-off blinks, the project's fault B11).
+ * THE MEASURE'S SWITCHES, to find what makes the effects blink from one frame to the next.
  *
  * Each switch takes away ONE thing of the effects - or of what they read from the frame - that changes from one frame
  * to the next while the scene itself does not, so that a measure of the blinks can be flown with that thing off alone
@@ -19,7 +19,7 @@
  *            full-resolution and the half-resolution scene depth, both drawn under the frame's jitter) are not read
  *   lights   the effects hand the frame none of their lights (the flame's light on the ground, the towers, the sea):
  *            what is left blinking is what the effects draw themselves
- * The core's own switch for its jitter is its own (`__core.renderer.setJitter(false)`, the spec's `jitter`).
+ * The core's own switch for its jitter is its own (`__core.renderer.setJitter(false)`).
  */
 export const STABILITY_SWITCHES = ['noise', 'boil', 'stagger', 'denoise', 'updepth', 'lights'] as const;
 export type StabilitySwitch = (typeof STABILITY_SWITCHES)[number];

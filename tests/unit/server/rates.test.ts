@@ -1,7 +1,7 @@
 /** What a device asked for is what its session is sent at (server/shard/out/near.ts), and what the welcome says is so. */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
-import type { ClientMessage } from '@/core/contracts/wire';
+import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
 import { FULL_RATES } from '@/net/session/client';
 import { ratesInForce } from '@/net/session/server';
 import { board } from '../../support/words';
@@ -31,6 +31,19 @@ describe('the rates of a session', () => {
     await a.run(2);
     const beside = (n: number): number => a.messages.get(n)!.filter((m) => m.type === 'near' && m.vessels.some((v) => v.id === ships[2 - n])).length;
     const before = [beside(1), beside(2)];
+    // The orbit its samples are told against, and whose it is, come before the first of them.
+    for (const n of [1, 2]) {
+      const got = a.messages.get(n)!;
+      const other = ships[2 - n]!;
+      const first = got.findIndex((m) => m.type === 'near' && m.vessels.some((v) => v.id === other));
+      const sample = (got[first] as Extract<ServerMessage, { type: 'near' }>).vessels.find((v) => v.id === other)!;
+      const origin = got.findIndex((m) => m.type === 'nearOrigin' && m.island === sample.arc!.island);
+      const came = got.findIndex((m) => m.type === 'nearSet' && m.entries.some((e) => e.is === 'came' && e.id === other));
+      for (const at of [origin, came]) {
+        expect(at).toBeGreaterThanOrEqual(0);
+        expect(at).toBeLessThan(first);
+      }
+    }
     await a.run(6);
     expect((beside(1) - before[0]!) / 6).toBeCloseTo(phone.nearHz, 0);
     expect((beside(2) - before[1]!) / 6).toBeCloseTo(computer.nearHz, 0);

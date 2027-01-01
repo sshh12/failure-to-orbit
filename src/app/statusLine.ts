@@ -30,7 +30,7 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
     border: `1px solid ${UI_COLORS.line}`,
     borderRadius: 'calc(min(1vh, 0.5625vw) * 0.6)',
     fontFamily: UI_FONT_FAMILY,
-    fontSize: 'calc(min(1vh, 0.5625vw) * 1.85)',
+    fontSize: 'max(13px, calc(min(1vh, 0.5625vw) * 1.85))',
     letterSpacing: '0.08em',
     color: UI_COLORS.text,
     pointerEvents: 'none',

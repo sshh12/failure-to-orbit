@@ -706,6 +706,8 @@ export class ServerSession {
         this.takeRates(ratesInForce({ ...m.rates, kind: this.rates!.kind }, this.limits));
         return;
       case 'away':
+        // (Nobody looks, so nothing is sent: the page connects again when it is shown.)
+        if (this.rates!.kind === 'watch') return m.on ? this.close(CLOSE.normal, 'nobody is looking') : undefined;
         if (m.on === this.away) return;
         if (!this.account.windows.away.admit(this.now)) {
           this.dropped.away++;

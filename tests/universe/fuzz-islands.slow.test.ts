@@ -79,6 +79,8 @@ interface Model {
   heads: Map<string, number>;
   /** The live tick of the last look at them. */
   live: number;
+  /** The vessels home-comings have named since then. */
+  home: Set<string>;
   /** Who sat in each vessel at the last look. */
   aboard: Map<string, string[]>;
   ever: Set<string>;
@@ -423,8 +425,10 @@ function invariants(m: Model): void {
   let passive = 0;
   for (const [id, rec] of u.vessels) {
     const before = m.heads.get(id);
-    // (A head never decreases, but from ahead of the live clock to where it stood since the last look.)
-    if (before !== undefined && rec.headTick < before && (before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
+    // (A head never decreases, but from ahead of the live clock to where it stood since the last look, by a home-coming that names
+    // the vessel, or one its craft docked into.)
+    const cameHome = m.home.has(id) || (rec.status === 'tombstone' && [...m.home].some((h) => u.vessel(id)?.id === h || u.vessels.get(h)?.crafts.some((c) => c.craftId === id)));
+    if (before !== undefined && rec.headTick < before && (!cameHome || before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
     // NO HEAD GOES PAST liveTick + advanceLimit OF A CRAFT WHOSE OWNER IS NEITHER ABOARD NOR ACCEPTING (5.2, U2).
     if (before !== undefined && rec.headTick > before) {
       const clock = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
@@ -466,6 +470,7 @@ function invariants(m: Model): void {
     }
   }
   m.live = live;
+  m.home.clear();
   if (passive !== u.passiveCount) fail(`the passive count is ${u.passiveCount}, there are ${passive} passive rows`);
   for (const id of m.ever) if (!u.issuedIds.has(id)) fail(`${id} was live and is not in the issued ids`);
   for (const clock of u.clocks.values()) {
@@ -684,7 +689,7 @@ const text = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x in
  */
 async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials' | 'counts' | 'pads' | 'notAsked'>, kill: { every: number; restore: boolean } | null = null, trace: Trace | null = null, each: ((i: number) => void) | null = null, operations = OPERATIONS): Promise<Model> {
   const total = operations.reduce((n, o) => n + o[1], 0);
-  const m: Model = { rg, seed, next: rng(seed), log: [], n: 0, spots: new Map(), heads: new Map(), live: rg.u.liveTick(), aboard: new Map(), ever: new Set(), apart: new Set(), met: new Set(), overlaps: new Map(), laters: new Set(), parked: new Set(), claimedBeside: new Set(), unreserved: new Set(), seenEffects: 0, ...shared, ordered: kill !== null };
+  const m: Model = { rg, seed, next: rng(seed), log: [], n: 0, spots: new Map(), heads: new Map(), live: rg.u.liveTick(), home: new Set(), aboard: new Map(), ever: new Set(), apart: new Set(), met: new Set(), overlaps: new Map(), laters: new Set(), parked: new Set(), claimedBeside: new Set(), unreserved: new Set(), seenEffects: 0, ...shared, ordered: kill !== null };
   // Every refusal the directory makes is counted by kind: the host's own asks (admit, reserve) and the pilots'.
   const counting = (): void => {
     const u = rg.u as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -698,6 +703,12 @@ async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials'
         return out;
       };
     }
+    const drained = rg.u.drainEffects.bind(rg.u);
+    rg.u.drainEffects = () => {
+      const effects = drained();
+      for (const e of effects) if (e.kind === 'home') for (const id of e.vesselIds) m.home.add(id);
+      return effects;
+    };
     // (`FUZZ_ISLAND_TRACE`: every effect the host carries out, in order, between the looks.)
     if (process.env.FUZZ_ISLAND_TRACE) {
       const file = process.env.FUZZ_ISLAND_TRACE;

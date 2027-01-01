@@ -12,6 +12,7 @@ import { dropQueued } from './inputs';
 import { addMember, epochOf, giveInput, markCopy, writeRow } from './journal';
 import { type CarriedSeat, putCarried, reseat, seatsOf } from './seats';
 import { putDoc, touch } from './store';
+import { takeAlong } from './walkers';
 import { farObject, farSetOf, islandOfMember, loadRow, orderOf } from './world';
 
 /** A vessel entered for a seat, or on its way between two islands at one tick, that no island has taken in yet. */
@@ -41,6 +42,7 @@ export function moveIn(host: HostImpl, h: HostedIsland, vesselId: string, tick: 
     // (What the island it leaves still holds of its pilot's inputs stays in that island's queue: never applied.)
     if (host.queuedInputs.size > 0) dropQueued(host, from, vesselId);
     const vessel = from.island.remove(vesselId, 'left')!;
+    takeAlong(host, from, vessel);
     addMember(host, h, vessel, options);
     reseat(host, h, vesselId, seats);
     return;
@@ -214,7 +216,9 @@ export function moveOut(host: HostImpl, h: HostedIsland, vesselId: string): void
   // (An input of its seat that the island holds for a later tick is never applied: its pilot is told, `dropQueued`.)
   if (host.queuedInputs.size > 0) dropQueued(host, h, vesselId);
   // (`unhosted`: the directory has decided; a ship that is in the air then waits there for the run it is given.)
+  const { vessel } = h.island.member(vesselId)!;
   const o = farSetOf(host, clockId).receive(h.island, vesselId, orderOf(host, vesselId), true);
+  takeAlong(host, h, vessel);
   if (o) host.home.set(vesselId, clockId);
   h.replan.delete(vesselId);
 }
@@ -312,10 +316,12 @@ export function giveBack(host: HostImpl, h: HostedIsland, vesselId: string): voi
   if (host.clones.has(m.vessel) || farObject(host, vesselId)) {
     // A copy made for this island: the vessel itself never left the clock that paces it.
     h.island.remove(vesselId, 'left');
+    takeAlong(host, h, m.vessel);
     return;
   }
   const rec = host.u.vessels.get(vesselId);
   const clockId = rec?.clockId ?? h.clockId;
   const o = farSetOf(host, clockId).receive(h.island, vesselId, orderOf(host, vesselId), true);
+  takeAlong(host, h, m.vessel);
   if (o) host.home.set(vesselId, clockId);
 }

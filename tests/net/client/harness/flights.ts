@@ -211,7 +211,7 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
     speedSurface: end.readouts.speedSurface,
     wallMs: Date.now() - started,
   };
-  bot.session.stop();
+  bot.session.dispose();
   ended?.(world);
   return result;
 }

@@ -150,6 +150,6 @@ describe('a lever sample the server says it dropped (`inputDropped`, protocol 7;
     // The levers were stated again and the server holds them; the nine engines lit once.
     expect(w.server.host.islandOfMember(craft.vesselId)!.island.seatOf('ann')!.controls.throttle, text).toBe(1);
     expect(ignitions, text).toBe(9);
-    b.session.stop();
+    b.session.dispose();
   }, 120_000);
 });

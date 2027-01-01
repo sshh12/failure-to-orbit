@@ -9,6 +9,7 @@
  */
 import type { Pilot } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { LocalSession } from '@/core/contracts/session';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { createSession, diagnosticsOf } from '@/session';
@@ -35,6 +36,8 @@ export interface FlightRecord {
   separations: SeparationRecord[];
   maxQ: number;
   maxQAlpha: number;
+  /** What the crew feels at the most, g. */
+  maxG: number;
   /** Destructive events of the flight (a part destroyed, a joint broken, a chute failed), with when and why. */
   damage: { type: string; ut: number; detail: string }[];
   final: SimSnapshot;
@@ -48,13 +51,18 @@ export function fleetTerrain(defs: DefLibrary): TerrainProvider {
   return flatTerrain(defs, { earth: -100, moon: 0 });
 }
 
-/** Fly `pilot` on the scenario and watch every separation for CLEARANCE_WINDOW seconds. */
-export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, opts: { maxSimTime: number; until?: (s: SimSnapshot) => boolean; terrain?: TerrainProvider }): Promise<FlightRecord> {
+/** Fly `pilot` on the scenario and watch every separation for CLEARANCE_WINDOW seconds. `placed`: told of the session when the craft is in its place, before it moves. */
+export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, opts: { maxSimTime: number; until?: (s: SimSnapshot) => boolean; terrain?: TerrainProvider; placed?: (session: LocalSession) => void }): Promise<FlightRecord> {
   const session = createSession(defs, scenarioId, { terrain: opts.terrain ?? fleetTerrain(defs) });
+  if (opts.placed) {
+    await session.ready;
+    opts.placed(session);
+  }
   const diag = diagnosticsOf(session);
   const separations: SeparationRecord[] = [];
   let maxQ = 0;
   let maxQAlpha = 0;
+  let maxG = 0;
   let known = new Set<string>();
   let activeId: string | null = null;
   const damage: FlightRecord['damage'] = [];
@@ -76,6 +84,7 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
       if (!active) return;
       maxQ = Math.max(maxQ, s.readouts.dynamicPressure);
       maxQAlpha = Math.max(maxQAlpha, s.readouts.dynamicPressure * Math.abs(s.readouts.angleOfAttack));
+      maxG = Math.max(maxG, s.readouts.gLoad);
       const ids = new Set(s.vessels.map((v) => v.id));
       if (activeId === null) {
         activeId = active.id;
@@ -106,5 +115,5 @@ export async function fly(defs: DefLibrary, scenarioId: string, pilot: Pilot, op
     },
   });
   const final = session.peek();
-  return { result, separations, maxQ, maxQAlpha, damage, final, active: final.vessels.find((v) => v.id === final.activeVesselId) };
+  return { result, separations, maxQ, maxQAlpha, maxG, damage, final, active: final.vessels.find((v) => v.id === final.activeVesselId) };
 }

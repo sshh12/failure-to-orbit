@@ -788,6 +788,9 @@ export class CoverRenderer {
   private used = 0;
   private overflow = false;
   private unbuilt = 0;
+  private buildBudgetMs = BUILD_BUDGET_MS;
+  /** When this frame's building ends (performance.now() ms); null while the frame has built nothing. */
+  private buildUntil: number | null = null;
   private fading = 0;
   private clock = 0;
   private frameIndex = 0;
@@ -1295,7 +1298,7 @@ export class CoverRenderer {
     this.triangles = 0;
     this.unbuilt = 0;
     this.fading = 0;
-    const t0 = performance.now();
+    this.buildUntil = null;
     const pixelAngle = (2 * Math.tan(frame.camera.fovY / 2)) / frame.renderSize[1];
     // Which bodies are in range, and where their anchors are.
     let resting = true;
@@ -1355,7 +1358,7 @@ export class CoverRenderer {
       } else {
         const unbuiltBefore = this.unbuilt;
         b.resting = false;
-        this.refresh(b, o, t0, pixelAngle);
+        this.refresh(b, o, pixelAngle);
         if (!b.active) continue;
         const fadingBefore = this.fading;
         this.buildDraws(b, pixelAngle);
@@ -1384,7 +1387,7 @@ export class CoverRenderer {
   }
 
   /** Work a body through for this frame's view: the height data around the camera, the chunks in range (scanned, tested against the view, built within the frame's budget). */
-  private refresh(b: CoverBody, o: CoverObserver, t0: number, pixelAngle: number): void {
+  private refresh(b: CoverBody, o: CoverObserver, pixelAngle: number): void {
     const R = b.info.def.radius;
     const ground = b.ground;
     const longest = b.tiers.reduce((m, t) => Math.max(m, t.kind.rangeM), 0);
@@ -1449,9 +1452,14 @@ export class CoverRenderer {
     if (build) {
       // In view first, then nearest first.
       build.sort((p, q) => Number(q.c.visible) - Number(p.c.visible) || p.c.near / p.tier.kind.rangeM - q.c.near / q.tier.kind.rangeM);
-      // (Within the budget in parts: a chunk of thousands of candidates once took the whole budget and more in one go.)
+      // (Within the budget in parts: a chunk of thousands of candidates once took the whole budget and more in one go.
+      // The budget is for building alone and a frame takes one step whatever the clock says, as the rock field does:
+      // where finding the chunks takes longer than the budget, nothing would ever be built and the loading screen would stay.)
+      let step = this.buildUntil === null;
+      const until = (this.buildUntil ??= performance.now() + this.buildBudgetMs);
       for (const { tier, c } of build) {
-        if (performance.now() - t0 > BUILD_BUDGET_MS || this.buildChunk(b, tier, c, t0 + BUILD_BUDGET_MS) !== 'built') this.unbuilt++;
+        if ((!step && performance.now() > until) || this.buildChunk(b, tier, c, until) !== 'built') this.unbuilt++;
+        step = false;
       }
     }
     this.unbuilt += b.land.pending;
@@ -1761,6 +1769,11 @@ export class CoverRenderer {
       pass.setIndexBuffer(mesh.indexBuffer, 'uint16');
       pass.drawIndexed(mesh.indexCount, count, 0, 0, ranges[k * 2]!);
     }
+  }
+
+  /** Main-thread time a frame may spend building chunks, ms: a loading screen raises it with the upload budget. */
+  setBuildBudget(ms: number): void {
+    this.buildBudgetMs = ms;
   }
 
   isIdle(): boolean {

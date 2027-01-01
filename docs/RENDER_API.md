@@ -69,9 +69,12 @@ A ship is data too: `data/defs/vehicles/<id>.json` names an assembly of parts, a
   until somebody makes it.
 - A generator builds the part's meshes from its parameters. Register one with `registerGenerator` and import it from
   `src/render/vehicle/parts/index.ts`. Reuse an existing one if you can (`engine.liquid`, the stage and tank builders).
-- **A vehicle is presentable only when every one of its parts has a look.** `src/core/access/presentable.ts` decides this
-  and nothing else does. The menu offers only presentable vehicles, and a vessel that is not presentable is not drawn at
-  all: no hull, plume or cabin. `VesselVisualFeature.status()` names the parts that are missing.
+- A part of `data/defs/things` needs no generator: `parts/kit.ts` makes its models from its `look.json` in four levels of
+  detail, one model for each joint and room, and poses them by the joints of its form. A form without a look is drawn as
+  its solids, in grey.
+- **A craft is drawn from the parts that have a visual or a form.** A part with neither is left out and named in the page's
+  log, once, and in `VesselVisualFeature.status()`. What the menu offers is another question: a vehicle is *presentable*
+  when every part has a `visual`, and `src/core/access/presentable.ts` alone decides that.
 
 A generator (`PartGenerator` in `parts/types.ts`) returns:
 
@@ -94,6 +97,14 @@ A generator (`PartGenerator` in `parts/types.ts`) returns:
 
 A feature that prepares something per vehicle walks `presentableVehicles(ctx.defs)`, never all vehicles. A feature that
 draws something on a vessel asks `isPresentableVessel(ctx.defs, vessel)` first.
+
+**What stands about and is no vessel** (`SimSnapshot.standing`: ships on their routes, jets on a deck, jeeps on their stands) is
+drawn by the vessel feature too, and `frame.vesselPose(craft)` has its pose. No message tells of it: `src/client/net/standing.ts`
+works out where the world's things at home are, as the server does. Hundreds may stand about, so all of one vehicle
+that look alike are posed once between them. They come in behind the first picture of a flight, which never waits for them.
+A feature that brings something in that way leaves it out of its `isIdle()`, asks for its textures with `requestTextures(true)`, and
+says with `coreOf(ctx).completeWhen(...)` how to ask whether all of it is in. Whoever takes a picture of the whole scene waits for both
+(`CoreRenderer.isIdle`).
 
 ## 3. A new feature
 
@@ -273,9 +284,9 @@ come from float64, and `altitudeAt()` of `atmosphere_common`. `length(center) - 
 | `rings` | `ringSunTransmittance(pos, sunDir)` |
 | `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance` |
 | `far_atmosphere` | `farShellTransmittance`, for something behind a planet's limb |
-| `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard` |
+| `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard`; `sampleShineShadow` for the light of a moon or planet |
 | `shadow_pass` | `shadowPass.viewProj`, for casters |
-| `cloud_shadow` | `cloudLight`, `cloudShadow` |
+| `cloud_shadow` | `cloudLight`, `cloudShadow`; `cloudBeamShare` for a light from any direction |
 | `transparency` | `applyAtmosphere`, `shellScatterAt` |
 | `upsample` | `upsampleDepthAware` |
 | `local_lights` | `localLightSample` |
@@ -386,7 +397,8 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
 - `atmosphereSunTransmittance` does not contain the planet's own shadow. That is `sunVisibility`.
 - **Ambient has two sources and they are alternatives.** Terrain and water take the sky table, hardware takes the
   environment probe, which already contains the sky. Adding both lights the surface twice.
-- Planetshine has no shadow map; the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
+- Planetshine: by night, where the star gives nothing, the cascades serve the brightest other body in the sky
+  (`sampleShineShadow`; not on water). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
 
 **Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. Push every
 lamp there is: the core drops the ones whose range is out of the picture and keeps 256, the brightest at the camera first,
@@ -413,8 +425,12 @@ for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) { /* localLi
 
 ## 11. Shadows
 
-Up to 8 cascades, with radii from 12 m to 1500 km around the camera (`CASCADE_RADII`), and one for a whole distant body.
+One set of maps: the star's by day, the brightest planet's or moon's by night (`frame.shadowDirRoot` is then the direction to
+it; choose casters by it). Up to 8 cascades, with radii from 12 m to 1500 km around the camera (`CASCADE_RADII`), and one for a whole distant body.
 Near ones are drawn every frame, far ones every few frames.
+
+`frame.sunShare` (`frame.misc.y` in WGSL) is how much of the star's disc lights what stands at the camera, behind bodies and
+behind far ground. Ask it whether it is day; multiply by it what is lit near the camera without a shadow lookup of its own.
 
 **To receive** in a forward shader: binding set `shadow`, `#include "shadows"`, then
 `sampleSunShadow(posRelCam, normal, vec2u(fragCoord.xy))`. `sampleSunShadowHard` is one tap, for surfaces whose own detail
@@ -425,7 +441,8 @@ hides the edge.
 - Depth-only pipeline: `depth32float`, `depthCompare: 'less'` (not reversed here), `unclippedDepth: true`, `cullMode: 'none'`,
   `depthBias: 2`, `depthBiasSlopeScale: 1.5`. Groups 0 and 1 are bound. Output `shadowPass.viewProj * vec4f(posRelCam, 1)`.
 - **Things that move draw only when `cascade.everyFrame` is true.** The other cascades are kept for several frames, and a
-  ship in one leaves its shadow behind. A craft that stands still on its body (`VesselPose.atRest`) counts as fixed.
+  ship in one leaves its shadow behind. A craft that stands still on its body (`VesselPose.atRest`) counts as fixed, and so does a
+  ship under way in a map as coarse as `heldInTurn` says (`VesselPose.moved`; a mesh batch asks it for each instance).
 - Things fixed to the ground draw into every cascade whose `anchor` is their body.
 - Cull against `cascade.viewProj` in x and y only. Do not cull by distance from the camera (the footprint is a band at low
   sun) and do not cull by z towards the sun.
@@ -515,7 +532,7 @@ a plume or a ring. Tell it, in `prepare`, every frame the thing is in view:
 | Call | For |
 |---|---|
 | `core.addEmissiveHint(luminance, coverage)` | Something that glows: a plume, a fireball. cd/m² and the share of the frame it covers |
-| `core.addEmissiveHint(l, c, true)` | The same, seen through a cabin's windows |
+| `core.addEmissiveHint(0, 0, true)` | One may stand in a cabin's windows: the meter measures how bright they show it |
 | `core.addEmissiveHint(l, c, false, region, lights)` | `region` lets the meter measure what was drawn; `lights` says it lights the scene around it, so at night the flame may clip |
 | `core.addLitHint(luminance, coverage)` | A transparent surface the sun lights, such as rings |
 | `core.addLitHint(l, c, true)` | An opaque one that should set the exposure, such as a giant's disc |

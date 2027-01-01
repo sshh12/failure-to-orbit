@@ -36,19 +36,21 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { padLocationOf } from '@/core/defs/sites';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 import { pageStorage, readPrefs, writePrefs, type MenuPrefs } from './prefs';
-import { calibrateScreen, recoveryCodeCard, settingsScreen } from './settingsScreen';
+import { calibrateScreen, recoverCard, recoveryCodeCard, settingsScreen } from './settingsScreen';
 import { progressWords, type SettingsSection } from './settingsView';
 import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
-import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, MIN_WINDOW, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, type Direction, type ScrimRect } from './dom/kit';
+import { byHand, followHands, hasKeys } from './dom/hands';
+import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, windowTooSmall as tooSmall, type Direction, type ScrimRect } from './dom/kit';
 import { identityLocked, identityScreen, needsIdentity, newIdentityFlow, replacedCodeFlow, type IdentityFlow } from './identity';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from './link';
-import { createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type ShellEvent, type ShellMachine, type ShellState } from './machine';
+import { createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type HubTab, type ShellEvent, type ShellMachine, type ShellState } from './machine';
 import { ArrivalLine, heroDrawn } from './heroArrival';
 import { delayWords } from './notices';
 import { formatSpan, isNever } from './rulesView';
 import * as S from './screens';
 import * as M from './screensMore';
 import { grantedRequest } from './pads';
+import { newStart, startScreen, startTitle } from './startScreen';
 import { createSpawnFlow, padIsBooked, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
 import type { FlightEnd, ShellDeps, ShellSession } from './types';
 
@@ -111,6 +113,10 @@ export interface Shell {
    * host calls `left()` when it has, as after a leave) and a card explains what happened, with the rules' numbers.
    */
   flightEnded(end: FlightEnd): void;
+  /** A question of the host's: a card over the menu, once no other is open. Another one, or null, takes it back. */
+  ask(card: S.ModalSpec | null): void;
+  /** The code that replaced the recovery code a card of the host's took: shown until the player has saved it (null: it did not arrive). */
+  showNewCode(code: string | null): void;
   /** The ship was lost and the player flies the same one again: a new launch, straight to the pad. */
   flyAgain(lost: { vehicleId: string; name: string }): void;
   /** The element id that has the focus (test hook). */
@@ -217,7 +223,7 @@ export function createShell(deps: ShellDeps): Shell {
   let lastPrefs = '';
   /** The next screens rastered ahead (`warmAhead`): where that stands, for the test hook. */
   const warm: WarmState & { screens: string[]; pictures: number } = {
-    state: deps.warmAhead === false ? 'off' : 'waiting',
+    state: deps.warmAhead === false || byHand() ? 'off' : 'waiting',
     roots: 0,
     screens: [],
     pictures: 0,
@@ -261,6 +267,7 @@ export function createShell(deps: ShellDeps): Shell {
   let lastScrimCount = 0;
   let overlayPanel: 'controls' | 'rules' | 'settings' | null = null;
   let identityFlow: IdentityFlow = newIdentityFlow();
+  const start = newStart(deps.lobby.stores);
   /** A recovery code the server has made and the player has not seen yet: it is shown in the hub, as soon as no card is open there. */
   let newCode: { code: string; why: 'recovered' | 'renewed' } | null = null;
   /** The first flight is over: a recovery code is offered when the hub is quiet. */
@@ -296,7 +303,15 @@ export function createShell(deps: ShellDeps): Shell {
   const linkUp = (): boolean => linkReachable(deps.lobby.stores.link.get().state);
 
   const send = (e: ShellEvent): void => {
+    const practised = practiceOn();
     if (!machine.send(e)) return;
+    // (A pad that was picked in the one universe is none of the other's.)
+    if (byHand() && practiceOn() !== practised) {
+      Object.assign(sel, { siteId: null, padId: null, padTaken: false });
+      start.before = null;
+      focusMemory.delete('deploy/pad');
+      if (lastName === 'deploy/pad') focusId = null;
+    }
     dirty = true;
     byScreen = true;
     // A change of screen is drawn AT ONCE: the next key acts on what the player sees.
@@ -307,8 +322,8 @@ export function createShell(deps: ShellDeps): Shell {
    * Both steps are taken before the screen is drawn, so the hub is drawn once, on that tab, and what is stored is
    * still the tab that was left (drawing Play first would store Play).
    */
-  const begin = (): void => {
-    const tab = stored.tab;
+  const begin = (to?: HubTab): void => {
+    const tab = to ?? (byHand() ? 'play' : stored.tab);
     if (!machine.send({ type: 'begin' })) return;
     if (tab !== undefined && tab !== 'play') machine.send({ type: 'tab', tab });
     dirty = true;
@@ -433,7 +448,8 @@ export function createShell(deps: ShellDeps): Shell {
     if (m.busy && !m.stoppable && performance.now() - m.busySince >= CARD_PATIENCE_S * 1000) {
       m.stoppable = true;
       const esc = keyOf('menu', 'menu:back');
-      setText(m.error, `Still waiting for an answer${esc ? ` · ${deps.keys.label(esc)} stops waiting` : ''}`);
+      const stop = esc !== null && hasKeys() ? deps.keys.label(esc) : m.spec.secondary && `“${m.spec.secondary.text}”`;
+      setText(m.error, `Still waiting for an answer${stop ? ` · ${stop} stops waiting` : ''}`);
     }
     if (!m.spec.live) return;
     const text = m.spec.live();
@@ -448,6 +464,7 @@ export function createShell(deps: ShellDeps): Shell {
    */
   const notices: { spec: S.ModalSpec; overFlight: boolean }[] = [];
   /** `overFlight` = the card belongs to the flight menu too (the result of a calibration run from it); every other notice waits for the menu proper. */
+  let asked: S.ModalSpec | null = null;
   const queueNotice = (spec: S.ModalSpec, overFlight = false): void => {
     notices.push({ spec, overFlight });
     offerCards();
@@ -640,6 +657,7 @@ export function createShell(deps: ShellDeps): Shell {
     }
     leaveErr = null;
     if (p.kind === 'seated') {
+      if (!ofPractice) start.flown = p.vesselId;
       // Only the flight to THIS request's pad takes the seat as its acknowledgement. A seat that lands under any
       // other flight (a resume's, review 2 N2; a pad the player is not flying to) is a ready pad like any other:
       // kept, and offered when the player is back in the menu.
@@ -692,6 +710,8 @@ export function createShell(deps: ShellDeps): Shell {
       return;
     }
     transitRequest = request;
+    // (The pad that was picked was picked for this flight.)
+    sel.padTaken = false;
     resumeName = null;
     send({ type: 'commit' });
     deps.intent({ kind: 'transit', request, practice: practiceOn(), startView: S.startViewFor(deps.defs, request.vehicleId, sel.startView) });
@@ -708,6 +728,11 @@ export function createShell(deps: ShellDeps): Shell {
     return p.kind === 'queued' || p.kind === 'requesting' ? S.queueWords(ctx(), p).place.toLowerCase() : '';
   };
   const launch = (request: SpawnRequest): void => {
+    // (The page that leads to a flight makes the callsign first.)
+    if (byHand() && !practiceOn() && needsIdentity(deps.identity, identityFlow)) {
+      send({ type: 'home' });
+      return;
+    }
     // The pad that stands ready IS this launch (its card was put aside): the flight goes to it.
     if (padReady && sameRequest(padReady.request, request)) {
       goToPad();
@@ -750,9 +775,12 @@ export function createShell(deps: ShellDeps): Shell {
     const go = (): void => {
       resumeName = name;
       transitRequest = null;
+      start.flown = vesselId;
       deps.intent({ kind: 'resume', vesselId });
       send({ type: 'resume' });
     };
+    // (The craft on the pad that stands ready is that pad's.)
+    if (padReady?.vesselId === vesselId) return goToPad();
     if (padInTheWay('Resuming a ship gives that pad up.', 'Give it up and resume', () => resume(vesselId, name))) return;
     const waiting = lobbyFlow.pending();
     if (!waiting) {
@@ -786,18 +814,28 @@ export function createShell(deps: ShellDeps): Shell {
   };
 
   const enterLive = (): void => {
+    send({ type: 'side', side: 'practice', on: false });
     const step = afterIdentity;
     afterIdentity = 'vehicle';
     send({ type: 'launch' });
     if (step !== 'vehicle' && machine.state().main === 'deploy') send({ type: 'step', step });
   };
   const startLive = (step: DeployStep = 'vehicle'): void => {
+    if (byHand()) {
+      send({ type: 'tab', tab: 'play' });
+      return;
+    }
     afterIdentity = step;
     if (needsIdentity(deps.identity, identityFlow)) send({ type: 'overlay', overlay: 'identity' });
     else enterLive();
   };
   const enterPractice = (step: DeployStep): void => {
     send({ type: 'side', side: 'practice', on: true });
+    if (byHand()) {
+      send({ type: 'home' });
+      send({ type: 'tab', tab: 'play' });
+      return;
+    }
     if (machine.state().main === 'hub') send({ type: 'launch' });
     if (step !== 'vehicle' && machine.state().main === 'deploy') send({ type: 'step', step });
   };
@@ -835,8 +873,8 @@ export function createShell(deps: ShellDeps): Shell {
   // Store changes mark the text as stale; nothing is rebuilt by them (the text clock patches, the key decides).
   const storeOffs: (() => void)[] = [];
   const watchStores = (s: ShellSession): void => {
-    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster])
-      storeOffs.push(
+    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.sharedShips, s.stores.shipSlots, s.stores.crews])
+      if (store) storeOffs.push(
         store.subscribe(() => {
           stale = true;
         }),
@@ -966,15 +1004,39 @@ export function createShell(deps: ShellDeps): Shell {
       inFlight: machine.state().main === 'flightMenu',
     });
 
+  /** The callsign was made on the page that leads to a flight. */
+  const named = (): void => {
+    identityFlow = newIdentityFlow();
+    machine.send({ type: 'unlock' });
+    codeOffered = false;
+    dirty = true;
+    byScreen = true;
+  };
+
+  const { recover } = deps.identity ?? {};
+  /** The page that leads to a flight asks for the recovery code itself. */
+  const recoverHere = recover
+    ? (): void =>
+        openModal(
+          recoverCard((code) => recover.call(deps.identity, code), (code) => showNewCode(code, 'recovered'), {
+            name: 'recover',
+            title: 'Use a recovery code',
+            body: ['It brings your callsign and your ships here. The browser you have flown in shows it: Settings, under Callsign.'],
+          }),
+        )
+    : null;
+
   const screenFor = (st: ShellState): S.ScreenView | null => {
     const c = ctx();
+    // (A launch that was asked for before it could be made is not made from another page.)
+    if (st.main !== 'hub' || st.tab !== 'play' || !byHand()) start.asked = false;
     // The calibration holds the picture: one plate says which flight is on, whatever the menu showed.
     if (calibrating && st.side.includes('calibrate')) return calibrateScreen(c, () => calibrating?.words ?? '', deps.settings?.graphics?.calibration.seconds ?? null);
     switch (st.main) {
       case 'boot':
       case 'gate':
       case 'title':
-        return S.titleScreen(c);
+        return byHand() ? startTitle(c, begin) : S.titleScreen(c);
       case 'hub':
         if (st.overlay === 'controls') return M.controlsScreen(c);
         if (st.overlay === 'lobby') return S.lobbyScreen(c);
@@ -993,7 +1055,7 @@ export function createShell(deps: ShellDeps): Shell {
         }
         switch (st.tab) {
           case 'play':
-            return S.playScreen(c);
+            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, pilot: recoverHere, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
           case 'hangar':
             return S.vehicleScreen(c, false);
           case 'ships':
@@ -1157,6 +1219,7 @@ export function createShell(deps: ShellDeps): Shell {
       const b = el('button', 'sh-prompt', keyCap(deps.keys.label(code)), p.text);
       b.type = 'button';
       b.tabIndex = -1;
+      b.dataset['action'] = p.action;
       b.addEventListener('click', (ev) => {
         ev.preventDefault();
         if (p.run) p.run();
@@ -1286,10 +1349,11 @@ export function createShell(deps: ShellDeps): Shell {
       default:
         break;
     }
-    if (link.state === 'queued' && link.queuePosition === null && link.reason !== null) {
-      return { key: `noPlace|${offer}`, label: 'Waiting for a place', text: () => reason(''), practice: offer, tone: '' };
+    if (link.state === 'queued' && link.reason !== null) {
+      const { queueEtaSeconds: eta } = link;
+      return { key: `noPlace|${offer}`, label: 'Waiting for a place', text: () => `${reason('')}${eta !== null ? ` The wait is ${S_estimate(eta)} (an estimate).` : ''}`, practice: offer, tone: '' };
     }
-    if (link.state === 'queued' || lobby?.status === 'queued') {
+    if (link.state === 'queued' || S.lobbyWord(deps.lobby.stores, deps.identity) === 'queued') {
       return {
         key: `admission|${offer}`,
         label: 'The lobby is full',
@@ -1298,7 +1362,9 @@ export function createShell(deps: ShellDeps): Shell {
           const lb = deps.lobby.stores.presence.get().lobbies[0];
           const pos = l.queuePosition ?? lb?.position ?? null;
           const eta = l.queueEtaSeconds ?? lb?.etaSeconds ?? null;
-          return `You are ${pos !== null ? `${S_ordinal(pos)} in line` : 'in line'}${eta !== null ? `, ${S_estimate(eta)}` : ''} (an estimate). The Hangar and Settings are open meanwhile.`;
+          // (Nobody without a callsign stands in line.)
+          const mine = pos === null && deps.identity?.callsign() === null ? '' : `You are ${pos !== null ? `${S_ordinal(pos)} in line` : 'in line'}${eta !== null ? `, ${S_estimate(eta)}` : ''} (an estimate). `;
+          return `${mine}The Hangar and Settings are open meanwhile.`;
         },
         practice: offer,
         tone: '',
@@ -1340,7 +1406,8 @@ export function createShell(deps: ShellDeps): Shell {
     let { left: x0, top: y0, right: x1, bottom: y1 } = s;
     for (const e of Array.from(stage.querySelectorAll<HTMLElement>('[data-occupy]'))) {
       const r = e.getBoundingClientRect();
-      if (r.width < 1 || r.height < 1) continue;
+      // (What stands beside the stage takes nothing of it.)
+      if (r.width < 1 || r.height < 1 || r.right <= s.left || r.left >= s.right) continue;
       if (e.dataset['occupy'] === 'bottom') y1 = Math.min(y1, r.top);
       else if (e.dataset['occupy'] === 'top') y0 = Math.max(y0, r.bottom);
       else if (e.dataset['occupy'] === 'right') x1 = Math.min(x1, r.left);
@@ -1407,6 +1474,7 @@ export function createShell(deps: ShellDeps): Shell {
     }
     root.dataset['chrome'] = v.chrome;
     root.dataset['screen'] = name;
+    root.dataset['page'] = st.tab !== 'credits' && name === `hub/${st.tab}` ? 'tab' : 'sub';
     renderBar(v, st);
     railBody.replaceChildren(v.main);
     railFoot.replaceChildren(...(v.foot ? [v.foot] : []));
@@ -1425,7 +1493,10 @@ export function createShell(deps: ShellDeps): Shell {
     v.live?.();
     if (!modal) {
       const remembered = v.focusNow ? null : changed ? focusMemory.get(name) : focusId;
-      setFocus(remembered && byFocusId(root, remembered) ? remembered : (v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable()), changed, !(focusPointed && remembered === focusId));
+      const to = remembered && byFocusId(root, remembered) ? remembered : v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable();
+      // (Under fingers a page opens at its head, unless something of it is chosen already.)
+      const seen = changed && (!byHand() || (to !== null && byFocusId(root, to)?.classList.contains('is-selected') === true));
+      setFocus(to, seen, !(focusPointed && remembered === focusId));
     }
     refreshScrollCues(root);
     scrimFollow = SCRIM_FOLLOW_S;
@@ -1455,7 +1526,7 @@ export function createShell(deps: ShellDeps): Shell {
   /** The stage's arrival line (heroArrival.ts): what the screen's hero is while the host does not draw it yet, and how far it has come. */
   const liveArrival = (v: S.ScreenView): void => {
     const asked = askedOf(v.hero());
-    const line = v.chrome === 'frame' ? arrival.next(asked, deps.heroShown?.() ?? null, S.heroName(ctx(), asked)) : null;
+    const line = v.chrome === 'frame' && deps.boot().trouble === null ? arrival.next(asked, deps.heroShown?.() ?? null, S.heroName(ctx(), asked)) : null;
     if (line === null) {
       arrivalCell.remove();
       arrivalStrip.remove();
@@ -1493,11 +1564,13 @@ export function createShell(deps: ShellDeps): Shell {
     // lobby's admission queue. They overlay the main state and rebuild nothing (the banner says what they mean).
     const link = deps.lobby.stores.link.get();
     machine.send({ type: 'side', side: 'reconnecting', on: link.state === 'reconnecting' });
-    machine.send({ type: 'side', side: 'queued', on: link.state === 'queued' || deps.lobby.stores.presence.get().lobbies[0]?.status === 'queued' });
+    machine.send({ type: 'side', side: 'queued', on: link.state === 'queued' || S.lobbyWord(deps.lobby.stores, deps.identity) === 'queued' });
     if (!view) return;
     const st = machine.state();
     view.live?.();
     tickChrome(st);
+    // (The plate on the way to the pad grows and shrinks with its words, and makes room for a button more.)
+    if (view.chrome === 'transit') publishScrim(false);
     liveModal();
     refreshScrollCues(root);
     frameHero(false);
@@ -1908,7 +1981,7 @@ export function createShell(deps: ShellDeps): Shell {
         if (st.main === 'deploy' && st.step === 'vehicle' && practiceOn()) send({ type: 'side', side: 'practice', on: false });
         // A refusal that has been read does not follow the player back down the flow.
         if (st.main === 'deploy' && st.step !== 'vehicle') flow().acknowledge();
-        send({ type: 'back' });
+        send({ type: st.main === 'deploy' && byHand() ? 'home' : 'back' });
         return true;
       case 'menu:prevTab':
       case 'menu:nextTab': {
@@ -1924,7 +1997,6 @@ export function createShell(deps: ShellDeps): Shell {
   };
 
   // ------------------------------------------------------------------------------------------ DOM events
-  const tooSmall = (): boolean => window.innerWidth < MIN_WINDOW.width || window.innerHeight < MIN_WINDOW.height;
   const onKeyDown = (e: KeyboardEvent): void => {
     const st = machine.state();
     if (st.main === 'flight' || st.main === 'leaving') return;
@@ -1948,7 +2020,9 @@ export function createShell(deps: ShellDeps): Shell {
       }
       if (deps.boot().mayClick) {
         e.preventDefault();
-        begin();
+        const on = byHand() && action === 'menu:activate' ? byFocusId(root, focusId ?? '') : null;
+        if (on) activate(on);
+        else begin();
       }
       return;
     }
@@ -1983,12 +2057,14 @@ export function createShell(deps: ShellDeps): Shell {
     if (e.clientX === pointerAt.x && e.clientY === pointerAt.y) return;
     pointerAt = { x: e.clientX, y: e.clientY };
     // The first move after the keys were used takes the focus to what is under the pointer (its `pointerover` came before the move).
-    if (!pointerMoved) {
+    if (!pointerMoved && e.pointerType !== 'touch') {
       pointerMoved = true;
       hover(e.target);
     }
   };
   const onPointerOver = (e: PointerEvent): void => {
+    // (A finger is over nothing until it presses, and the focus it would take from a field shuts the keyboard before the press has landed.)
+    if (e.pointerType === 'touch') return;
     // The pointer moves the focus only when the POINTER moved: a list scrolling under a resting pointer does not, nor a new screen under one.
     if (!pointerMoved || (e.clientX === pointerAt.x && e.clientY === pointerAt.y)) return;
     hover(e.target);
@@ -2005,6 +2081,10 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const onPointerDown = (): void => {
     pointerDown = true;
+  };
+  // (After a tap the browser presses once more as a mouse, and that is the press that gives the focus.)
+  const onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 0) pointerDown = true;
   };
   const onPointerUp = (): void => {
     pointerDown = false;
@@ -2052,8 +2132,10 @@ export function createShell(deps: ShellDeps): Shell {
   window.addEventListener('popstate', onPopState);
   window.addEventListener('pointerup', onPointerUp, { capture: true });
   window.addEventListener('pointercancel', onPointerUp, { capture: true });
+  window.addEventListener('mouseup', onPointerUp, { capture: true });
   document.addEventListener('click', onDocClick);
   root.addEventListener('pointerdown', onPointerDown, { capture: true });
+  root.addEventListener('mousedown', onMouseDown, { capture: true });
   root.addEventListener('pointermove', onPointerMove, { passive: true });
   root.addEventListener('pointerover', onPointerOver);
   root.addEventListener('focusin', onFocusIn);
@@ -2080,6 +2162,8 @@ export function createShell(deps: ShellDeps): Shell {
     refreshScrollCues(root);
   };
   root.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  // (Folded into a tablet, or out of it: the page is the other one.)
+  const letKeyboard = followHands(root, () => (dirty = byScreen = true));
 
   const endWords = (end: FlightEnd): S.ModalSpec => {
     const rules = session().stores.rules.get();
@@ -2205,6 +2289,15 @@ export function createShell(deps: ShellDeps): Shell {
         queueNotice(words);
       } else queueNotice(words);
     },
+    ask(card) {
+      const before = asked;
+      asked = card;
+      const waiting = notices.findIndex((n) => n.spec === before);
+      if (waiting >= 0) notices.splice(waiting, 1);
+      if (before !== null && modal?.spec === before) closeModal();
+      if (card !== null) queueNotice(card);
+    },
+    showNewCode: (code) => showNewCode(code, 'recovered'),
     flyAgain(lost) {
       const st = machine.state();
       const vehicle = deps.defs.vehicles[lost.vehicleId];
@@ -2240,6 +2333,7 @@ export function createShell(deps: ShellDeps): Shell {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('pointerup', onPointerUp, { capture: true });
       window.removeEventListener('pointercancel', onPointerUp, { capture: true });
+      window.removeEventListener('mouseup', onPointerUp, { capture: true });
       window.removeEventListener('resize', onResize);
       root.removeEventListener('scroll', onScroll, { capture: true });
       document.removeEventListener('click', onDocClick);
@@ -2249,6 +2343,7 @@ export function createShell(deps: ShellDeps): Shell {
       practiceFlow?.dispose();
       for (const off of storeOffs) off();
       deps.publishScrim([]);
+      letKeyboard();
       endWarm?.();
       if (warm.state === 'loading') warm.state = 'done';
       root.remove();

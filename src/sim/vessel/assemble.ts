@@ -5,17 +5,19 @@
  */
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { rememberStages } from '@/core/defs/stageWords';
-import type { DefLibrary, PartDef, VehicleDef, VehiclePartPlacement } from '@/core/contracts/defs';
+import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type LendPolicy } from '@/core/contracts/net';
+import type { LaunchBuild } from '@/core/defs/loads';
+import { childPose, parentsFirst, within } from '@/core/defs/placement';
+import { fittingFaces } from '@/core/defs/sockets';
 import { quat, type Quat } from '@/core/math/quat';
-import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } from './types';
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
 import { createModuleRt, createModuleState, placeModules } from '../modules';
 import { copyState } from '../modules/fields';
 import { cloneStation } from './stationState';
-import { settleStored } from './structure';
+import { invalidateStructure, settleStored } from './structure';
 
 export class VesselAssemblyError extends Error {
   constructor(vehicleId: string, message: string) {
@@ -24,43 +26,17 @@ export class VesselAssemblyError extends Error {
   }
 }
 
-/** rotationDeg [rx, ry, rz]: rotate about the parent X axis, then Y, then Z (fixed parent axes). */
-export function eulerDegToQuat(e: readonly [number, number, number] | undefined): Quat {
-  if (!e) return quat.identity();
-  const qx = quat.fromAxisAngle({ x: 1, y: 0, z: 0 }, e[0] * DEG);
-  const qy = quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, e[1] * DEG);
-  const qz = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, e[2] * DEG);
-  return quat.normalize(quat.mul(qz, quat.mul(qy, qx)));
-}
-
-/** Remove floating-point dust so stack parts with identity rotation stay exactly axis-aligned. */
-function snapQuat(q: Quat): Quat {
-  const s = (x: number): number => (Math.abs(x) < 1e-12 ? 0 : x);
-  const out = { x: s(q.x), y: s(q.y), z: s(q.z), w: s(q.w) };
-  if (out.x === 0 && out.y === 0 && out.z === 0) return { x: 0, y: 0, z: 0, w: 1 };
-  return quat.normalize(out);
+/** What the file of a vehicle says wrong is said with the file's name. */
+function ofFile<T>(vehicleId: string, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new VesselAssemblyError(vehicleId, (e as Error).message);
+  }
 }
 
 function findNode(def: PartDef, id: string): PartDef['attachNodes'][number] | undefined {
   return def.attachNodes.find((n) => n.id === id);
-}
-
-/** Pose of a child part in the parent's part frame. */
-function childPoseInParent(vehicleId: string, pl: VehiclePartPlacement, def: PartDef, parentDef: PartDef): { pos: Vec3; rot: Quat } {
-  const twist = eulerDegToQuat(pl.rotationDeg);
-  if (pl.position) return { pos: v3.fromTuple(pl.position), rot: snapQuat(twist) };
-  if (pl.parentNode === undefined || pl.node === undefined) {
-    throw new VesselAssemblyError(vehicleId, `part "${pl.id}" needs either node + parentNode or an explicit position`);
-  }
-  const pn = findNode(parentDef, pl.parentNode);
-  const cn = findNode(def, pl.node);
-  if (!pn) throw new VesselAssemblyError(vehicleId, `part "${pl.id}": parent def "${parentDef.id}" has no attach node "${pl.parentNode}"`);
-  if (!cn) throw new VesselAssemblyError(vehicleId, `part "${pl.id}": def "${def.id}" has no attach node "${pl.node}"`);
-  // The mated nodes face each other: the child's node direction is turned onto the opposite of the parent's.
-  const align = quat.fromTo(v3.normalize(v3.fromTuple(cn.dir)), v3.neg(v3.normalize(v3.fromTuple(pn.dir))));
-  const rot = snapQuat(quat.mul(twist, align));
-  const pos = v3.sub(v3.fromTuple(pn.pos), quat.rotate(rot, v3.fromTuple(cn.pos)));
-  return { pos, rot };
 }
 
 /** Who a new craft is: its id from the universe's id source, its owner and name, when it was made and what it lends. */
@@ -116,6 +92,7 @@ export function emptyVessel(id: string, name: string, craft: CraftRuntime): Vess
     name,
     crafts: [craft],
     links: [],
+    flows: [],
     helm: { craft: 0, controlPart: 0 },
     parts: [],
     r: v3.zero(),
@@ -237,22 +214,8 @@ export function buildVehicle(defs: DefLibrary, vehicleId: string, identity: Craf
   for (const pl of vehicle.parts) assertLaunchName(pl.id, `vehicles/${vehicleId}.json: part instance id`);
   const vessel = emptyVessel(craft.craftId, craft.name, craft);
 
-  // Order parts so that parents precede children, keeping the file order otherwise.
-  const index = new Map<string, number>();
-  const placed: VehiclePartPlacement[] = [];
-  const remaining = vehicle.parts.slice();
-  while (remaining.length > 0) {
-    const before = remaining.length;
-    for (let i = 0; i < remaining.length; ) {
-      const pl = remaining[i]!;
-      if (pl.parent === null || index.has(pl.parent)) {
-        index.set(pl.id, placed.length);
-        placed.push(pl);
-        remaining.splice(i, 1);
-      } else i++;
-    }
-    if (remaining.length === before) throw new VesselAssemblyError(vehicleId, `parts not connected to the root: ${remaining.map((p) => p.id).join(', ')}`);
-  }
+  const placed = ofFile(vehicleId, () => parentsFirst(vehicle));
+  const index = new Map(placed.map((pl, i) => [pl.id, i]));
 
   for (const pl of placed) {
     const def = defs.parts[pl.def];
@@ -269,16 +232,16 @@ export function buildVehicle(defs: DefLibrary, vehicleId: string, identity: Craf
     if (pl.parent !== null) {
       const pi = index.get(pl.parent)!;
       const parent = vessel.parts[pi]!;
-      const local = childPoseInParent(vehicleId, pl, def, parent.def);
-      part.rot = snapQuat(quat.mul(parent.rot, local.rot));
-      part.pos = v3.add(parent.pos, quat.rotate(parent.rot, local.pos));
+      const at = ofFile(vehicleId, () => within(parent, childPose(pl, def, parent.def)));
+      part.rot = at.rot;
+      part.pos = at.pos;
       // Two docking ports mated in the file: the joint is a dock link (the craft can undock it in flight) and
       // the child is the root of its own tree. Every other joint is a tree edge.
       const pn = pl.parentNode !== undefined ? findNode(parent.def, pl.parentNode) : undefined;
       const cn = pl.node !== undefined ? findNode(def, pl.node) : undefined;
       if (pn && cn && pn.kind === 'dock' && cn.kind === 'dock') {
         const axis = v3.normalize(quat.rotate(parent.rot, v3.fromTuple(pn.dir)));
-        vessel.links.push({ a: pi, b: vessel.parts.length, roll: linkRoll(parent, part, axis) });
+        vessel.links.push({ a: pi, b: vessel.parts.length, roll: linkRoll(parent, part, axis), join: 'mated', gap: 0 });
       } else part.parent = pi;
     }
     placeModules(part, vessel.parts.length, vehicle);
@@ -320,6 +283,60 @@ export function buildVehicle(defs: DefLibrary, vehicleId: string, identity: Craf
   return vessel;
 }
 
+/**
+ * A launch with its loads as one vessel on the pad: the launched vehicle and every load a craft of its own, its id from
+ * `identity.ids`, in the order of the build. The identity's owner, policy and tick are everybody's; a load has the name it was
+ * loaded under.
+ */
+export function buildLaunch(defs: DefLibrary, launch: LaunchBuild, identity: CraftIdentity = {}): Vessel {
+  const [carrier, ...loads] = launch.crafts;
+  const vessel = buildVehicle(defs, carrier!.vehicle, identity);
+  let issued = vessel.crafts.length;
+  const ids: CraftIdSource = identity.ids ?? { next: () => `${vessel.crafts[0]!.craftId}-${++issued}` };
+  // Where the parts of each craft of the build begin.
+  const first = [0];
+  for (const load of loads) {
+    const other = buildVehicle(defs, load.vehicle, { ...identity, ids, craftId: load.craftId ?? ids.next(load.vehicle), name: load.name });
+    if (other.crafts.some((c) => vessel.crafts.some((x) => x.craftId === c.craftId))) throw new VesselAssemblyError(load.vehicle, `the id source issued "${other.crafts[0]!.craftId}" twice`);
+    for (const p of other.parts) for (const [resource, kg] of Object.entries(load.resources[p.instanceId] ?? {})) p.resources[p.def.resources!.findIndex((r) => r.resource === resource)] = kg;
+    first.push(takeAboard(vessel, other, load.pose));
+  }
+  if (loads.length === 0) return vessel;
+  const partOf = (end: { craft: number; part: string }): number => vessel.parts.findIndex((p, i) => i >= first[end.craft]! && p.instanceId === end.part);
+  for (const { a, b, join } of launch.links) {
+    const [pa, pb] = [partOf(a), partOf(b)];
+    const face = fittingFaces(vessel.parts[pa]!.def, vessel.parts[pb]!.def)!.a.out;
+    vessel.links.push({ a: pa, b: pb, roll: linkRoll(vessel.parts[pa]!, vessel.parts[pb]!, quat.rotate(vessel.parts[pa]!.rot, face)), join, gap: 0 });
+  }
+  vessel.id = assemblyId(vessel.crafts[0]!.craftId, vessel.crafts[1]!.craftId, identity.joinedTick ?? 0);
+  invalidateStructure(vessel);
+  settleStored(vessel);
+  return vessel;
+}
+
+/** The parts and craft of `other`, standing in `base`'s frame at `pose`, become `base`'s; returns where its parts begin. Its links and its pumps come with it; nothing joins the two yet. */
+export function takeAboard(base: Vessel, other: Vessel, pose: { pos: Vec3; rot: Quat }): number {
+  const { pos, rot } = pose;
+  const partOffset = base.parts.length;
+  const craftOffset = base.crafts.length;
+  const identity = rot.x === 0 && rot.y === 0 && rot.z === 0 && rot.w === 1;
+  for (const p of other.parts) {
+    p.pos = v3.add(pos, quat.rotate(rot, p.pos));
+    if (!identity) p.rot = quat.normalize(quat.mul(rot, p.rot));
+    if (p.parent >= 0) p.parent += partOffset;
+    p.craft += craftOffset;
+    base.parts.push(p);
+  }
+  base.crafts.push(...other.crafts);
+  for (const l of other.links) base.links.push({ ...l, a: l.a + partOffset, b: l.b + partOffset });
+  base.flows.push(...other.flows);
+  other.flows = [];
+  other.parts = [];
+  other.crafts = [];
+  other.links = [];
+  return partOffset;
+}
+
 /** The part a craft is flown from when nobody chose one: its first command part, else its first part. */
 export function defaultControlPart(vessel: Vessel, craft: number): number {
   let first = -1;
@@ -350,6 +367,7 @@ export function cloneVessel(src: Vessel): Vessel {
     })),
     crafts: src.crafts.map(cloneCraft),
     links: src.links.map((l) => ({ ...l })),
+    flows: src.flows.map((f) => ({ ...f })),
     helm: { ...src.helm },
     sun: { dir: v3.clone(src.sun.dir), visibility: src.sun.visibility },
     r: v3.clone(src.r),

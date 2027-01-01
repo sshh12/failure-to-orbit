@@ -15,6 +15,7 @@ import type { TerrainWaitCounts } from '@/universe/host';
 import type { ForcedRest } from '@/universe/host/forcedRest';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
+import type { UniverseFigures } from '../shard/figures';
 import type { SetAsideRow } from '../shard/setAside';
 
 /** What a shard is told. `session` is the gateway's number of a socket's session: unique for the life of the gateway process. */
@@ -26,8 +27,11 @@ export type ToShard =
   | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[]; upMs?: number }
   /** The isolate is to be ended (server/roles/idle.ts): `slept` when nothing holds the universe and no timer it would be woken for is due within `aheadMs`, else `awake`. After `slept` it does nothing more. */
   | { t: 'sleep'; aheadMs: number }
-  /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
-  | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
+  /**
+   * A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe).
+   * `watches`: it only looks on: it is nobody in the universe and changes nothing there.
+   */
+  | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean; watches?: true }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
   | { t: 'client'; session: number; frame: Uint8Array }
   /** The socket of a session is lost (declared, closed, refused): U16 applies to its pilot. `over`: another session of the account took it over. */
@@ -36,17 +40,23 @@ export type ToShard =
   | { t: 'durable'; seq: number }
   /** A session's budget let go of a state-form outcome of this member (`ServerHost.replicaLost` of the session layer): the island is told that a sender did not deliver an outcome (`Island.outcomeLost`): it no longer knows what a replica holds of the member, its next outcome is whole, and a member it has no twin of or that is held on the body is told whole at the next control tick (-16). */
   | { t: 'replicaLost'; island: number; vesselId: string }
+  /**
+   * The server is to be replaced by one that cannot read this one's islands, at `untilUpMs` at the latest: nobody is put on a pad
+   * any more and no goal sets a ship going that stands (a pilot who sits on a pad may still lift off), and whatever would not be
+   * where it is now is said (`underWay`) until nothing is.
+   */
+  | { t: 'leave'; untilUpMs: number }
   /** Freeze every clock at this tick boundary, write final checkpoints and a last batch, and say `frozen` (a drain; a Postgres restart). */
   | { t: 'freeze'; reason: 'drain' | 'recovering' }
   /** After a freeze of kind `recovering`: run again from where the clocks stood. */
   | { t: 'thaw' }
   /**
-   * A question (answered by `answer` with the same `id`): the operator's (`islands`, `state`), or a public
+   * A question (answered by `answer` with the same `id`): the operator's (`islands`, `state`, `figures` -> `UniverseFigures`), or a public
    * document the directory builds for the publisher (13.1): `live` -> `LiveAnswer`, `status` -> `StatusAnswer`,
    * `census` of the sphere `soi` -> `CensusAnswer` (the delta from `since` when that base is still kept, else
    * the snapshot). THE EXPIRY SWEEP RUNS FIRST when it is due (6.2), and a resting shard answers without its ground.
    */
-  | { t: 'ask'; id: number; what: 'islands' | 'state' | 'live' | 'status' | 'census'; soi?: string; since?: number | null }
+  | { t: 'ask'; id: number; what: 'islands' | 'state' | 'figures' | 'live' | 'status' | 'census'; soi?: string; since?: number | null }
   /**
    * THE SEEDING STEP (the operator's, behind the operator switch: `POST /ops/seed`): fixtures no flight over the
    * wire can make today, entered at the live tick and MARKED SEEDED (`../shard/seed.ts`). Answered by `answer`
@@ -157,8 +167,9 @@ export interface ShardMetrics {
   islands: number;
   sessions: number;
   passes: number;
-  /** Milliseconds of the passes since the last report: median, 99th percentile and maximum, and the share of the interval they took. */
+  /** Milliseconds of the passes since the last report: median, 99th percentile and maximum, and the share of the interval they took; and the 95th percentile of the last ten seconds, which is what new sessions are let in by. */
   passP50: number;
+  passP95: number;
   passP99: number;
   passMax: number;
   /**
@@ -194,6 +205,12 @@ export interface ShardMetrics {
   /** The isolate's time in its passes SINCE IT STARTED, ms (two readings give any window's average exactly): all of it, the universe's stepping, what the sessions are handed; and the passes made. */
   totals: { busyMs: number; stepMs: number; tellMs: number; passes: number };
   /**
+   * THE GOALS THAT FLY THEMSELVES (`../shard/agentHost.ts`): how many fly, wait and are held; how many faults of a goal the shard has
+   * caught since it started; what the goals took of the last pass, ms, and how many may fly at once with what a pass has room for;
+   * how long one has waited for its turn, ms, and how many have done nothing for an hour and do not say why.
+   */
+  goals: { flying: number; waiting: number; held: number; faults: number; passMs: number; most: number; longestTurnMs: number; mute: number };
+  /**
    * THE GROUND THE SHARD HOLDS (`../shard/ground.ts`): `awake` while every home body is held (false: the shard
    * RESTS, the idle state of 6.2), the sites whose pads are held, how often it woke and rested and how long the
    * last of each took, ms; and the terrain authority's own account where it gives one: the decoded tiles and
@@ -205,12 +222,19 @@ export interface ShardMetrics {
   terrain: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
   /**
    * WHAT KEEPS THE SERVER UP. `calmSinceUpMs`: up-time since when nothing has flown, nobody was connected and no flight was
-   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected (null: somebody is); `holds`:
+   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected, to play or to watch (null: somebody is); `holds`:
    * what moves with nobody there, in words (null: nothing does, or somebody is there).
    */
   rest: { calmSinceUpMs: number | null; aloneSinceUpMs: number | null; holds: string | null };
   /** What the shard keeps per account (review 2's finding 9: each bounded by the reconnect grace past the account's last session): accounts with a map of lever samples, of commands, and accounts whose last session ended within the grace. */
   kept: { hostSeqs: number; hostCmds: number; accountsGone: number };
+}
+
+/** A ship that another build would put back to where it last stood or coasted, and what it is at. */
+export interface UnderWay {
+  vesselId: string;
+  name: string;
+  why: string;
 }
 
 /** What a shard says. */
@@ -250,10 +274,14 @@ export type FromShard =
   | { t: 'batch'; batch: StoreBatch; inputs?: SessionInput[]; now?: true }
   /** The answer to `freeze`: every island stands at a tick boundary and is checkpointed; `seq` is the last batch (durable when the store says so). */
   | { t: 'frozen'; seq: number; freezeMs: number; liveTick: number; islands: IslandLine[] }
+  /** After `leave`: what is still under way, said when it changes; none: the server may go. */
+  | { t: 'underWay'; vessels: UnderWay[] }
   | { t: 'metrics'; metrics: ShardMetrics }
+  /** Something was done that the operator may ask about later (`../shard/deeds.ts`): the log has the line already. */
+  | { t: 'deed'; event: string; fields: Record<string, unknown> }
   | { t: 'answer'; id: number; data: unknown }
-  /** The answer to `sleep`: everything is in the batches up to `seq`; the timer the server is to be back for (its up-time and its kind), and the last public document of the universe, which stands until then. */
-  | { t: 'slept'; seq: number; upMs: number; wakes: { upMs: number; kind: string } | null; live: LiveAnswer }
+  /** The answer to `sleep`: everything is in the batches up to `seq`; the timer the server is to be back for (its up-time and its kind), and the last public document of the universe, which stands until then, and what the universe holds. */
+  | { t: 'slept'; seq: number; upMs: number; wakes: { upMs: number; kind: string } | null; live: LiveAnswer; figures: UniverseFigures }
   /** The other answer to `sleep`: what holds the universe awake. */
   | { t: 'awake'; why: string }
   /** Nobody was there and these would not come to rest: they were put to rest where they are (src/universe/host/forcedRest.ts). */

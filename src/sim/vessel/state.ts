@@ -35,11 +35,14 @@
  * is absent on the vessel (a hold direction, an anchor, a lift direction, a pending action, a port's peer, a
  * sun sample that changed).
  */
+import type { Flow } from '@/core/contracts/assembly';
 import type { PartDef } from '@/core/contracts/defs';
 import { identKey } from './ident';
 import { readModules, writeModules } from '../modules';
 import { readStations, writeStations } from './stationState';
-import type { CarriedState, PendingAction, ProbeState, Vessel } from './types';
+import { JOINS, type CarriedState, type PendingAction, type ProbeState, type Vessel } from './types';
+
+const LINK_NUMBERS = 5;
 
 /** What a state copy of a vessel is valid for: the ids, the part set and where each part is. Two vessels of one shape take each other's numbers. */
 export interface VesselShape {
@@ -50,7 +53,7 @@ export interface VesselShape {
   /** Per part, `PART_NUMBERS` numbers: its craft, its parent, the panel it is (index and count, -1 for none), its pose in the vessel. */
   readonly parts: Float64Array;
   readonly craftIds: readonly string[];
-  /** Per link: the two port parts and the roll. */
+  /** Per link, `LINK_NUMBERS` numbers: the two parts, the roll, how it joins and the gap. */
   readonly links: readonly number[];
   /** What the vessel states of its identity (./ident.ts `identKey`: its parts' origins and counts, its craft's solo ids; '' for almost every vessel). */
   readonly ident: string;
@@ -75,7 +78,7 @@ export function vesselShapeOf(v: Vessel): VesselShape {
     parts[k++] = p.rot.w;
   }
   const links: number[] = [];
-  for (const l of v.links) links.push(l.a, l.b, l.roll);
+  for (const l of v.links) links.push(l.a, l.b, l.roll, JOINS.indexOf(l.join), l.gap);
   return { id: v.id, instanceIds: v.parts.map((p) => p.instanceId), defs: v.parts.map((p) => p.def), stageGroups: v.parts.map((p) => p.stageGroup), parts, craftIds: v.crafts.map((c) => c.craftId), links, ident: identKey(v) };
 }
 
@@ -83,7 +86,7 @@ export function vesselShapeOf(v: Vessel): VesselShape {
 export function hasVesselShape(v: Vessel, s: VesselShape): boolean {
   const parts = v.parts;
   const n = parts.length;
-  if (v.id !== s.id || n !== s.defs.length || v.crafts.length !== s.craftIds.length || v.links.length * 3 !== s.links.length || identKey(v) !== s.ident) return false;
+  if (v.id !== s.id || n !== s.defs.length || v.crafts.length !== s.craftIds.length || v.links.length * LINK_NUMBERS !== s.links.length || identKey(v) !== s.ident) return false;
   const ids = s.instanceIds;
   const defs = s.defs;
   const groups = s.stageGroups;
@@ -95,9 +98,9 @@ export function hasVesselShape(v: Vessel, s: VesselShape): boolean {
     if (p.pos.x !== a[k + 4] || p.pos.y !== a[k + 5] || p.pos.z !== a[k + 6] || p.rot.x !== a[k + 7] || p.rot.y !== a[k + 8] || p.rot.z !== a[k + 9] || p.rot.w !== a[k + 10]) return false;
   }
   for (let i = 0; i < v.crafts.length; i++) if (v.crafts[i]!.craftId !== s.craftIds[i]) return false;
-  for (let i = 0; i < v.links.length; i++) {
+  for (let i = 0, k = 0; i < v.links.length; i++, k += LINK_NUMBERS) {
     const l = v.links[i]!;
-    if (l.a !== s.links[3 * i] || l.b !== s.links[3 * i + 1] || l.roll !== s.links[3 * i + 2]) return false;
+    if (l.a !== s.links[k] || l.b !== s.links[k + 1] || l.roll !== s.links[k + 2] || JOINS.indexOf(l.join) !== s.links[k + 3] || l.gap !== s.links[k + 4]) return false;
   }
   return true;
 }
@@ -290,6 +293,15 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
       a[n++] = pa.stageIndex;
       refs[b.r++] = pa.action;
     }
+  }
+
+  a[n++] = v.flows.length;
+  for (const f of v.flows) {
+    // (Who pumps what to whom stands while it runs: the object holds it, the numbers are the state's.)
+    refs[b.r++] = f;
+    a[n++] = f.rate;
+    a[n++] = f.left === null ? -1 : f.left;
+    a[n++] = f.settled;
   }
 
   const parts = v.parts;
@@ -497,6 +509,14 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
       pa.action = refs[b.r++] as PendingAction['action'];
     }
   }
+
+  const flows: Flow[] = [];
+  for (let k = a[n++]!; k > 0; k--) {
+    const left = a[n + 1]!;
+    flows.push({ ...(refs[b.r++] as Flow), rate: a[n]!, left: left < 0 ? null : left, settled: a[n + 2]! });
+    n += 3;
+  }
+  v.flows = flows;
 
   const parts = v.parts;
   for (let k = 0; k < parts.length; k++) {

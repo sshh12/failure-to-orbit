@@ -26,17 +26,13 @@ import { applyStageInstant } from '@/sim/vessel/staging';
 import { controls, loadLibrary, makeEnv, type FakeEnv } from '../sim-vessel/helpers';
 import { Ship as Rocket } from './climbs';
 
-/** Height of the low point a craft dives into the air at, m. */
-const DIVE = 45e3;
 const DAY = 86400;
 
 let defs: DefLibrary;
 let system: BodySystem;
 let world: PlanWorld;
 beforeAll(async () => {
-  const library = await loadLibrary();
-  const { earth } = library.bodies;
-  defs = { ...library, bodies: { ...library.bodies, earth: { ...earth!, entry: { periapsis: DIVE, tolerance: 15e3, from: 122e3 } } } };
+  defs = await loadLibrary();
   system = createBodySystem(defs);
   world = fakePlanWorld({ system });
 });
@@ -155,7 +151,7 @@ function flyLeg(x: Ship, l: Leg): boolean {
     }
     const state = stateOf(x);
     const out = blank();
-    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0 }, out) === 'done') return true;
+    if (law.step({ tick: state.tick, state, caps: x.caps, drivers: [], value: () => 0, craft: () => null }, out) === 'done') return true;
     if (out.time?.kind === 'jump') put(x, makeOrbit(x.env.bodyId, x.env.mu, state.r, state.v, x.env.ut), out.time.tick / TICKS_PER_SECOND);
     else act(x, out);
   }
@@ -244,7 +240,9 @@ describe('from body to body', () => {
 
   it('comes back from any of 50 orbits of the moon into the corridor, over the place it is to come down at', () => {
     const d = dice(11);
-    const { radius } = system.body('earth');
+    const { radius, def } = system.body('earth');
+    const { periapsis, beyond, after } = def.entry!;
+    let within = 0;
     const ask: Rung = (s, caps, w, goal, began) => (s.body === 'earth' ? INBOUND(s, caps, w, goal, began) : climb(ROUTE, s, caps, w, goal, began));
     const misses: number[] = [];
     const costs: number[] = [];
@@ -252,19 +250,25 @@ describe('from body to body', () => {
       const x = shipOn(anyOrbit('moon', d));
       const [lat, lon] = [d(-0.9, 0.9), d(-Math.PI, Math.PI)];
       const goal: Goal = { kind: 'reach', at: { kind: 'point', body: 'earth', lat, lon }, arrive: 'stop' };
-      const j = travel(stateOf(x), x.caps, ask, goal, 'earth', radius + DIVE, d);
+      const j = travel(stateOf(x), x.caps, ask, goal, 'earth', radius + periapsis, d);
       expect(j.why, `${i}: ${told(j)}`).toBe('');
       expect(j.end.body, `${i}: ${told(j)}`).toBe('earth');
       expect(j.miss, `${i}: ${told(j)}`).toBeLessThan(10e3);
-      const ut = j.came!.conic.tPeriapsis;
-      const place = quat.rotate(system.orientation('earth', ut), latLonToDir(lat, lon));
+      // (Where the place is when the craft is down: until then it turns on with its body.)
+      const down = j.came!.conic.tPeriapsis + after;
+      const place = quat.rotate(system.orientation('earth', down), latLonToDir(lat, lon));
       expect(Math.abs(v3.angle(place, j.came!.conic.W) - Math.PI / 2), `${i}: ${told(j)}`).toBeLessThan(2 * DEG);
+      // (A capsule steers some way about where it would fall, no more: the hour it comes at has to be right as well.)
+      const { P, Q } = j.came!.conic;
+      const on = Math.atan2(v3.dot(place, Q), v3.dot(place, P)) / DEG;
+      if (on > beyond[0] - 5 && on < beyond[1] + 5) within++;
       misses.push(j.miss);
       costs.push(j.dv);
     }
     report('moon to the air of earth, m off the low point', misses);
     report('moon to the air of earth, m/s', costs);
     expect(percentile(costs, 0.95)).toBeLessThan(1300);
+    expect(within).toBeGreaterThanOrEqual(45);
   }, 300_000);
 
   it.each([

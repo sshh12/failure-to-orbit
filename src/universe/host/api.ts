@@ -2,7 +2,7 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, JournalRow, RemovalReason } from '@/core/contracts/universe';
-import { type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
+import { type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandDeps, type IslandInput, type IslandOp, type SeatWord, type StationWord, TerrainPolicy } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import type { DirectoryPort, PortVessel } from '../port';
 import type { Effect } from '../records';
@@ -56,6 +56,8 @@ export interface HostListener {
   events?(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void;
   /** What one advance of an island did (after the host has told the directory about it). */
   advanced?(islandId: string, report: AdvanceReport, landedOnRails: boolean): void;
+  /** What people of an island did to the doors and lifts of settlements, judged there. */
+  ordered?(orders: NonNullable<AdvanceReport['orders']>): void;
   /** A vessel came into being inside an island. */
   born?(islandId: string, vesselId: string, fromVesselId: string): void;
   /** A vessel is gone for good. */
@@ -69,6 +71,8 @@ export interface HostListener {
    * island at, for an input that was told 'queued' and is never applied.
    */
   inputApplied?(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void;
+  /** What came of an act that waited for its tick in an island's queue. */
+  pressed?(outcome: CommandOutcome): void;
   /** Everything else the directory decided (seats, clocks, notices, offers, the queue), in order. */
   effect?(effect: Effect): void;
   /** The operations of an island's report (a step, a rails advance, an input applied at once), in the island's order, each with its stamp and its vessel id: one `islandOp` each (`HostOptions.recordOps`). */
@@ -138,6 +142,8 @@ export interface HostOptions {
   terrain: TerrainProvider;
   /** The terrain request policy every island of the host pins its discs with. Default: one of its own. */
   policy?: TerrainPolicy;
+  /** What there is to stand on of a town in one of its revisions; absent: there are no towns. */
+  settlements?: IslandDeps['settlements'];
   /** Journal the operations of steps too (`Island.recordOps`): a host that sends operations to replicas. Default false. */
   recordOps?: boolean;
   /**

@@ -33,8 +33,23 @@ export interface AssistOptions {
   damage?(): { cause: string } | null;
   /** The throttle lever of the keyboard's controller: it starts where the autopilot left it. */
   setThrottle(value: number): void;
+  /** The goals' desk, where the game has goals for this flight: its button and its card stand before the assist's own. */
+  goals?: GoalAssist;
   /** What the universe says of the pilot's ships, and its rules. */
   stores(): { ships: Pick<ClientStores['ships'], 'get'>; rules: Pick<ClientStores['rules'], 'get'> };
+}
+
+export interface GoalAssist {
+  /** The button; undefined: there are no goals here. */
+  readonly button: GuideAutopilotView | null | undefined;
+  /** The card while a goal is flown (null: it needs none); undefined: none is. */
+  readonly card: GuideCardView | null | undefined;
+  /** `byKey`: the keys go into what it opens. */
+  press(byKey?: boolean): void;
+  /** The card is put away. */
+  putAway(): void;
+  /** The assist's own pilot has the ship now: no goal is flown or shown beside it. */
+  giveWay(): void;
 }
 
 export interface FlightAssist {
@@ -313,6 +328,12 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     o.notify(end.text, end.kind === 'gaveUp' ? 'caution' : 'info');
   }, (text) => o.notify(text));
 
+  const engage: OrbitAutopilot['engage'] = (caps, options) => {
+    const refusal = pilot.engage(caps, options);
+    if (refusal === null) o.goals?.giveWay();
+    return refusal;
+  };
+
   /** What is known of a vehicle from its parts; null for one that no definition states. */
   const analysis = (vehicleId: string | undefined): VehicleCapabilities | null => {
     const vehicle = vehicleId !== undefined ? defs.vehicles[vehicleId] : undefined;
@@ -365,6 +386,10 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   };
 
   const toggleGuide = (to = !open): void => {
+    if (o.goals?.card && !pilot.engaged) {
+      o.goals.putAway();
+      if (!to) return;
+    }
     open = to;
     cardDue = 0;
     try {
@@ -388,13 +413,14 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     const caps = analysis(v?.vehicleId);
     if (!v || !caps) return;
     aim = aimOf(defs, s, v, now ? 0 : padStay(s) - PAD_MARGIN);
-    const refusal = pilot.engage(caps, { air, ...(aim?.normal ? { orbit: { ...LOW_ORBIT, normal: aim.normal }, keeps: aim.keeps, ...(aim.wait !== null ? { awaitPlane: aim.wait + 1 } : {}) } : {}) });
+    const refusal = engage(caps, { air, ...(aim?.normal ? { orbit: { ...LOW_ORBIT, normal: aim.normal }, keeps: aim.keeps, ...(aim.wait !== null ? { awaitPlane: aim.wait + 1 } : {}) } : {}) });
     if (refusal !== null) o.notify(refusal);
     else if (aim && !now) o.notify(aim.says);
   };
 
-  const toggleAutopilot = (): void => {
+  const toggleAutopilot = (byKey = false): void => {
     if (pilot.engaged) pilot.release();
+    else if (o.goals?.button) o.goals.press(byKey);
     else flyToOrbit(false);
   };
 
@@ -410,7 +436,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     if (pilot.bringsHome) {
       // (A key hit twice in a fright is one press.)
       if (warnedAt !== null) return clock - warnedAt < SAME_PRESS;
-    } else if (pilot.engage(caps, { air, comeHome: 'The climb was broken off' }) !== null) return false;
+    } else if (engage(caps, { air, comeHome: 'The climb was broken off' }) !== null) return false;
     warnedAt = clock;
     o.notify(`The fall from here is too hard for the crew. The autopilot slows the ship with its engines first, then lets the capsule go. Press ${keyOf(bindings, 'abort') ?? 'it'} once more to let it go at once.`);
     return true;
@@ -487,7 +513,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   return {
     input(f, s) {
       if (f.ui.has('ui:guide')) toggleGuide();
-      if (f.ui.has('ui:autopilot')) toggleAutopilot();
+      if (f.ui.has('ui:autopilot')) toggleAutopilot(true);
       if (f.axes.throttleRate !== 0) pilot.release();
       const back = new Set<ButtonAction>();
       // (A player who has put the card away knows; and on the way down, or where the card asks for it, the tank is to go.)
@@ -548,7 +574,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
       if (autopilotAsked) {
         autopilotAsked = false;
-        toggleAutopilot();
+        if (!pilot.engaged) flyToOrbit(false);
       }
       makeReady(s, realDt);
       if (s.events.some((e) => e.type === 'nodeCompleted' && e.vesselId === shipId)) {
@@ -568,15 +594,18 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
     },
     get card() {
-      return card;
+      const flown = pilot.engaged ? undefined : o.goals?.card;
+      return flown === undefined ? card : flown;
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };
+      const button = snapshot ? o.goals?.button : undefined;
+      if (button !== undefined) return button;
       if (!snapshot || inOrbit || !advice || isReturn(advice.step) || o.damage?.() || OrbitAutopilot.refusal(snapshot) !== null) return null;
       return { on: false, label: 'Autopilot to orbit', title: 'Let the autopilot fly this ship into orbit; the stick takes it back at any time' };
     },
     toggleGuide,
-    toggleAutopilot,
+    toggleAutopilot: () => toggleAutopilot(),
     autopilotOnBoard: () => void (autopilotAsked = true),
   };
 }

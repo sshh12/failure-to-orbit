@@ -1,13 +1,13 @@
 /**
  * WGSL chunk "ocean_waves": the per-frame ocean uniform block, the chart mapping (plane offset from the
- * reference point -> sphere offset, cancellation-free), the shared analytic swell, the FFT cascades, vessel
- * damping and splash ripples, and the displaced-surface evaluation used by the surface vertex shader and by
- * the readback compute shader (so the readback measures exactly what is drawn).
+ * reference point -> sphere offset, cancellation-free), the shared analytic swell, the FFT cascades, the quiet
+ * water about a craft and splash ripples, and the displaced-surface evaluation used by the surface vertex shader and by
+ * the readback compute shader (so the readback measures what is drawn; only the calm a ship leaves is not in it).
  *
  * The including module declares, before including this chunk:
  *   oceanU: OceanUniforms (uniform),  oceanDisp: texture_2d_array<f32> ('ocean.displacement'),
  *   oceanDispPrev: texture_2d_array<f32> (previous frame), oceanDeriv: texture_2d_array<f32> ('ocean.derivatives'),
- *   oceanFoam: texture_2d_array<f32>, oceanWake: texture_2d<f32>,
+ *   oceanFoam: texture_2d_array<f32>,
  * and includes "frame" (samplers).
  *
  * Conventions: all wave maths is in BODY-FIXED axes; plane coordinates (x along e = east, y along f = north
@@ -15,13 +15,14 @@
  * cascade texture coordinates are plane coordinates / L plus the float64-reduced fraction of the reference.
  */
 import { MAX_SWELL } from '../swell';
-import { FOAM_LEVELS } from '../foamMap';
+import { FOAM_LEVELS } from '../foamCriterion';
 import { CASCADE_COUNT, CASCADE_MIPS, LONG_LAYER } from '../spectrum';
+import { WAKE_STACKS, WAKE_WINDOWS } from '../wakeMap';
 
 export const MAX_VESSELS = 8;
 export const MAX_RIPPLES = 8;
 /** Number of vec4 in OceanUniforms (see packOceanUniforms). */
-export const OCEAN_UNIFORM_VEC4 = 92;
+export const OCEAN_UNIFORM_VEC4 = 93 + WAKE_WINDOWS + WAKE_STACKS.length;
 /**
  * Period (m) along and across the wind of the foam's wind streaks (surfaceWgsl.ts `oceanFoamStreaks`): a whole
  * number of the cells of each octave, so the reference point's coordinates are handed in modulo it without a seam.
@@ -42,11 +43,11 @@ struct OceanCascade {
   geom: vec4f,    // x = patch length L (m), y = 1 / L, z / w = plane coordinates of the reference point / L, modulo 1
   filt0: vec4f,   // fraction of the slope variance that survives the texture filter at mips 0..3
   filt1: vec4f,   // ... at mips 4..7 (mip 8 and coarser: 0)
-  stats: vec4f,   // x = slope variance, y = height RMS (m), z = band mean omega (rad/s, TMA), w = residual amplitude inside a vessel's damping zone
+  stats: vec4f,   // x = slope variance, y = height RMS (m), z = band mean omega (rad/s, TMA), w = residual amplitude in the quiet water about a craft
 }
 struct OceanVessel {
-  a: vec4f,       // xy = plane offset of the vessel from the reference point (m), z = radius of full damping (m), w = radius where the chop is back (m)
-  b: vec4f,       // x = damping strength 0..1, y = waterline wobble bound (m), z = bounding radius of the hull (m), w = height of the vessel origin above the physics water (m)
+  a: vec4f,       // the box about the craft: xy = its middle from the reference point, zw = from there to the middle of its bow (m)
+  b: vec4f,       // x = its half breadth, y = its top over the still sea (m), z = radius of the quiet water about it (m; 0 = none), w = how quiet, 0..1
 }
 struct OceanUniforms {
   cHat: vec4f,          // xyz = unit body-fixed direction of the reference point, w = sea-level radius R (m)
@@ -60,9 +61,10 @@ struct OceanUniforms {
   wind: vec4f,          // x = U10 (m/s), y = Cox-Munk mean square slope, z = slope variance below the finest cascade, w = choppiness (already in the textures)
   time: vec4f,          // x = tau = frac(t / T), y = tau of the previous frame, z = T (s), w = dt (s)
   glint: vec4f,         // x = reactive-mask value inside the sun's glitter path, y = slope variance left to the lobe below every wave layer, z = factor on the wave detail from the camera's height (1 low .. 0 high), w = profiling: terms of the near pass switched off (bits; 0 normally)
-  shore: vec4f,         // x = shore foam depth (m), y = refraction distortion, z = chromatic offset, w = statistical whitecap coverage
-  counts: vec4u,        // x = swell components, y = vessels, z = ripples, w = flags (bit 0 = wake texture valid, bits 8..11 = debug view, bits 16..20 = wave layers updated this frame)
-  wake: vec4f,          // xy = plane offset of the wake texture centre from the reference point, z = extent (m), w = 1 / extent
+  shore: vec4f,         // x = shore foam depth (m), y = refraction distortion, z = chromatic offset, w = threshold of the whitecaps' criterion for a pixel without the foam map
+  counts: vec4u,        // x = swell components, y = vessels, z = ripples, w = flags (bit 0 = the wakes' map has the waves ships make, bit 1 = something in the air may throw its shadow anywhere on the sea, bits 8..11 = debug view, bits 16..20 = wave layers updated this frame)
+  wake: array<vec4f, ${WAKE_WINDOWS}>,   // the windows of the wakes' map (wakeMap.ts), stack by stack, finest first: xy = middle from the reference point (m), z = 1 / texel (1/m), w = texels along a side (0 = no wakes)
+  wakeStacks: array<vec4f, ${WAKE_STACKS.length}>,   // xy = middle of a stack of them (m), z = 1 / its finest texel (1/m; 0 = there is none), w = how many times finer that is than was asked for, as a power of two (0..1)
   swellDirK: array<vec4f, ${MAX_SWELL}>,    // xyz = unit body-fixed direction, w = wavenumber k
   swellAmpPhase: array<vec4f, ${MAX_SWELL}>, // x = amplitude, y = phase at the reference point now, z = d . cHat, w = phase one frame earlier
   cascades: array<OceanCascade, ${CASCADE_COUNT}>,
@@ -87,6 +89,11 @@ struct OceanUniforms {
   // trail takes it; plane axes x = east, y = north), z / w = the reference point's coordinates along / across it
   // modulo FOAM_STREAK_PERIOD (m).
   streak: vec4f,
+  // Whitecaps read off the waves (foamCriterion.ts foamRead): xy = 1 / standard deviation of the criterion and of the slope
+  // along the wind, z = threshold, w = the roller's life (rad of the wave); capFoam xy = decay of the breaker's foam and of
+  // what it leaves (1/rad), z = breaking per standard deviation over the threshold.
+  cap: vec4f,
+  capFoam: vec4f,
 }
 
 fn oceanRot(v: vec3f) -> vec3f { return oceanU.rot0.xyz * v.x + oceanU.rot1.xyz * v.y + oceanU.rot2.xyz * v.z; }
@@ -167,16 +174,14 @@ fn oceanTmaOmega(omega: f32, h: f32) -> f32 {
   return sqrt(phi);
 }
 
-/// Amplitude factor of cascade c at plane offset p: 1 in the open sea, the residual inside vessels' damping zones.
-fn oceanDamping(c: u32, p: vec2f) -> f32 {
-  var m = 1.0;
+/// How quiet the water is at plane offset p for a craft that floats there, 0..1. (Not about a ship: see oceanWakeAt.)
+fn oceanQuiet(p: vec2f) -> f32 {
+  var q = 0.0;
   for (var i = 0u; i < min(oceanU.counts.y, OCEAN_MAX_VESSELS); i++) {
     let v = oceanU.vessels[i];
-    let d = distance(p, v.a.xy);
-    let inside = (1.0 - smoothstep(v.a.z, v.a.w, d)) * v.b.x;
-    m = min(m, mix(1.0, oceanU.cascades[c].stats.w, inside));
+    if (v.b.z > 0.0) { q = max(q, (1.0 - smoothstep(1.3 * v.b.z, 2.0 * v.b.z, distance(p, v.a.xy))) * v.b.w); }
   }
-  return m;
+  return q;
 }
 
 /// Hull radius R0 (x) and strength 0..1 (y) of an impact from the w of its entry in oceanU.ripples.
@@ -226,11 +231,10 @@ fn oceanRipples(p: vec2f, prev: bool) -> vec3f {
   return o;
 }
 
-/// THE REBOUND (round terrain-sea 5): the water the hull pushed aside rushes back as the cavity closes and rises in a
-/// RING AGAINST THE HULL - its crest OCEAN_REBOUND_HEIGHT R x strength high (between 0.35 and 1 s), standing just
-/// outside the hull and moving out as it falls, OCEAN_REBOUND_WIDTH R wide. (Until then a Gaussian dome 0.5 R high OVER
-/// the centre: over a capsule sunk in its cavity a hemisphere that swallowed it from +0.5 to +0.8 s, white with the
-/// impact's thick foam.) x = the crest's height over R x strength, y = its distance from the centre over R.
+/// THE REBOUND: the water the hull pushed aside rushes back as the cavity closes and rises in a RING AGAINST THE HULL - its
+/// crest OCEAN_REBOUND_HEIGHT R x strength high (between 0.35 and 1 s), standing just outside the hull and moving out as it
+/// falls, OCEAN_REBOUND_WIDTH R wide. Never a dome over the centre, which would swallow a capsule sunk in its cavity. x =
+/// the crest's height over R x strength, y = its distance from the centre over R.
 const OCEAN_REBOUND_HEIGHT = 0.35;
 const OCEAN_REBOUND_WIDTH = 0.45;
 fn oceanReboundShape(age: f32) -> vec2f {
@@ -362,10 +366,11 @@ fn oceanSurfaceFrom(p0: vec2f, delta0: vec3f, up0: vec3f, filterWidth: f32, deta
 /// 1 when wave layer c (a cascade, or OCEAN_LONG_LAYER) is updated this frame, 0 when no pixel can resolve it.
 fn oceanLayerOn(c: u32) -> f32 { return f32((oceanU.counts.w >> (16u + c)) & 1u); }
 
-/// Per-cascade amplitude factors (vessel damping x TMA in water of depth h) at plane offset p.
+/// Per-cascade amplitude factors (quiet water about a craft x TMA in water of depth h) at plane offset p.
 fn oceanAmplitudes(p: vec2f, h: f32) -> vec4f {
   var a = vec4f(1.0);
-  for (var c = 0u; c < OCEAN_CASCADES; c++) { a[c] = oceanDamping(c, p) * oceanTma(c, h) * oceanU.misc.z * oceanLayerOn(c); }
+  let q = oceanQuiet(p);
+  for (var c = 0u; c < OCEAN_CASCADES; c++) { a[c] = mix(1.0, oceanU.cascades[c].stats.w, q) * oceanTma(c, h) * oceanU.misc.z * oceanLayerOn(c); }
   return a;
 }
 

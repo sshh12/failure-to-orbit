@@ -21,13 +21,22 @@
  * meets the ground at that speed in the same sub-step - the gear part is destroyed and the craft meets the ground with what
  * is above it at the speed it arrives at, each part judged by its own tolerance. A leg that gives way slower (its strut past
  * its stroke, or its pad's lateral limit) carries the craft on what is left of it. It never falls on through the ground.
+ *
+ * WHAT A PAD STANDS ON is the ground or what was built or parked over it (`Footing`), whichever is higher under it: one law
+ * for a plain, a roof and a barge. On open ground a pad has its own friction, on what was built the surface's times its own.
+ * The point it sticks to is kept in the axes of the body, and is carried along with a floor that moves over it. Hull points meet the ground and the water alone: what
+ * else a hull runs into is the contact solver's (../contact/pass.ts).
  */
+import type { SurfaceDef } from '@/core/contracts/defs';
+import type { FrameRef } from '@/core/contracts/frames';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
+import type { SupportHit, SupportQuery } from '@/core/contracts/support';
 import type { Quat } from '@/core/math/quat';
 import { LEG_BOTTOM_STIFFNESS, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../modules/legs';
 import { moduleFeet, modulesAloft, touchModules } from '../modules';
 import { eventPartId } from '../vessel/ids';
+import type { SupportWorld } from '../support/types';
 import { wearOf } from './crush';
 import type { Probe, Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
@@ -82,9 +91,17 @@ export interface ContactOut {
    */
   crashedParts: number[];
   collapsedLegs: { probe: Probe; crushed: number }[];
+  /** Floors that a pad met for the first time in this step, and how fast, m/s. */
+  trodden: { on: FrameRef; speed: number }[];
 }
 
-export const contactOut: ContactOut = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, maxForce: 0, anyContact: false, submergedVolume: 0, crashedParts: [], collapsedLegs: [] };
+/** What there is to stand on besides the ground: who is asked, and the surfaces by their number. */
+export interface Footing {
+  support: SupportWorld;
+  surfaces: readonly SurfaceDef[];
+}
+
+export const contactOut: ContactOut = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, maxForce: 0, anyContact: false, submergedVolume: 0, crashedParts: [], collapsedLegs: [], trodden: [] };
 
 function rotInvQ(q: Quat, x: number, y: number, z: number, out: number[]): void {
   // rotate by conj(q)
@@ -131,9 +148,10 @@ export function noContactBroadphase(vessel: Vessel, st: Structure): boolean {
 /**
  * Decide whether this step needs contact sub-steps: finds the probes within CONTACT_RANGE (plus the
  * distance covered in one step) of terrain or water, samples the water surface, and stores the height of
- * the lowest probe in vessel.groundClearance. `qFixed` is BCBF -> BCI at the start of the step.
+ * the lowest probe in vessel.groundClearance. `qFixed` is BCBF -> BCI at the start of the step. `standing`: there are other
+ * floors about, and a pad may stand on one of them out of reach of the ground.
  */
-export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvironment, dt: number): boolean {
+export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvironment, dt: number, standing = false): boolean {
   const r = vessel.r;
   const rr = Math.sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
   const alt = rr - env.radius;
@@ -142,7 +160,7 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
   st.buried = false;
   if (alt - st.boundingRadius > env.groundCeiling || !(rr > 0)) {
     vessel.groundClearance = Infinity;
-    clearNear(st);
+    clearNear(st, standing);
     return false;
   }
   const qf = env.qFixedToInertial;
@@ -169,9 +187,18 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
   const clear = alt - surface - st.boundingRadius;
   if (clear > margin + st.boundingRadius) {
     vessel.groundClearance = Math.max(0, clear);
-    clearNear(st);
+    clearNear(st, standing);
     return false;
   }
+  // THE WATER IS ASKED FOR AT EACH POINT, on a shore: a craft with its middle over the beach floats by what is over the sea.
+  // (With its middle over the sea all of it is: what of it is over the beach stands on the beach.)
+  const ocean = env.ocean;
+  const shore = ocean !== null && !st.waterHere && hT - ocean.waterHeight(dirObj) < 2 * st.boundingRadius;
+  /** The water over the ground at `dirObj`, which stands at `ground`; -Infinity: none. */
+  const waterAt = (ground: number): number => {
+    const h = ocean!.waterHeight(dirObj);
+    return h > ground && env.surfaceKind(dirObj) === 'water' ? h : -Infinity;
+  };
   // Per-probe pass.
   const q = vessel.q;
   let minGap = Infinity;
@@ -191,8 +218,10 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
     dirObj.x = tmp[0]!;
     dirObj.y = tmp[1]!;
     dirObj.z = tmp[2]!;
-    let gap = pl - env.radius - env.terrainHeight(dirObj) - pr.radius;
-    if (st.waterHere) gap = Math.min(gap, pl - env.radius - st.waterHeight);
+    const ground = env.terrainHeight(dirObj);
+    let gap = pl - env.radius - ground - pr.radius;
+    pr.water = shore ? waterAt(ground) : st.waterHeight;
+    if (pr.water > -Infinity) gap = Math.min(gap, pl - env.radius - pr.water);
     pr.near = gap < margin;
     pr.hasNormal = false;
     if (pr.near) any = true;
@@ -201,7 +230,7 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
   for (let i = 0; i < st.probes.length; i++) visit(st.probes[i]!, -1);
   for (let i = 0; i < st.feet.length; i++) st.feet[i]!.near = false;
   moduleFeet(st, visit);
-  if (st.waterHere && env.ocean !== null) {
+  if ((st.waterHere || shore) && env.ocean !== null) {
     for (let i = 0; i < st.buoy.length; i++) {
       const b = st.buoy[i]!;
       rotQ(q, b.x, b.y, b.z, tmp);
@@ -213,7 +242,7 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
       dirObj.x = tmp[0]!;
       dirObj.y = tmp[1]!;
       dirObj.z = tmp[2]!;
-      b.waterHeight = env.ocean.waterHeight(dirObj);
+      b.waterHeight = shore ? waterAt(env.terrainHeight(dirObj)) : env.ocean.waterHeight(dirObj);
       const gap = pl - env.radius - b.waterHeight - b.radius;
       if (gap < margin) any = true;
       if (gap < minGap) minGap = gap;
@@ -221,8 +250,21 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
   } else {
     for (let i = 0; i < st.buoy.length; i++) st.buoy[i]!.waterHeight = -Infinity;
   }
+  if (shore) st.waterHere = st.probes.some(isOverWater) || st.feet.some(isOverWater) || st.buoy.some((b) => b.waterHeight > -Infinity);
   vessel.groundClearance = Number.isFinite(minGap) ? Math.max(0, minGap) : Math.max(0, clear);
   return any;
+}
+
+const isOverWater = (p: Probe): boolean => p.water > -Infinity;
+
+/** A probe that touched is off what it touched. A collapsed leg keeps the length it was crushed by. */
+function letGo(pr: Probe, crushed: number): void {
+  if (!pr.s.inContact) return;
+  pr.s.inContact = false;
+  pr.s.hasAnchor = false;
+  if (pr.legs === null) return;
+  pr.legs.state.contact[pr.leg] = false;
+  if (crushed < 0) pr.legs.state.compression[pr.leg] = 0;
 }
 
 function leave(p: Probe): void {
@@ -232,22 +274,38 @@ function leave(p: Probe): void {
   p.s.wet = false;
 }
 
-function clearNear(st: Structure): void {
+/** `standing`: the pads keep what they hold, for a floor other than the ground may be under them. */
+function clearNear(st: Structure, standing = false): void {
   for (let i = 0; i < st.probes.length; i++) leave(st.probes[i]!);
-  for (let i = 0; i < st.feet.length; i++) leave(st.feet[i]!);
-  modulesAloft(st);
+  for (let i = 0; i < st.feet.length; i++) {
+    if (!standing) leave(st.feet[i]!);
+    else {
+      st.feet[i]!.near = false;
+      st.feet[i]!.s.wet = false;
+    }
+  }
+  if (!standing) modulesAloft(st);
   for (let i = 0; i < st.buoy.length; i++) st.carried.buoyWet[i] = false;
 }
 
 const nrm = [0, 0, 0];
 const anc = [0, 0, 0];
 
+/** How far under a pad a floor is looked for beyond what the pad covers in two sub-steps, m. */
+const PAD_LOOK = 0.3;
+/** Length over which the floor under a pad is levelled, m. */
+const PAD_BASELINE = 0.3;
+/** A floor that goes over the ground slower than this stands still, m/s: the arithmetic of a planet's turn is no motion. */
+const FLOOR_STILL = 1e-6;
+const under: SupportQuery = { probe: 'skid', from: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 }, reach: 0, sub: 0, baseline: PAD_BASELINE, self: -1 };
+const floorHit: SupportHit = { frame: { kind: 'orbit', body: '' }, gap: 0, at: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, surface: -1, wet: false, carrier: -1 };
+
 /**
  * Contact and buoyancy forces for the rigid-body state `b`. `qf` is BCBF -> BCI at the evaluation time, `h` the length of
  * the sub-step the forces act for, s (the wear of what slides). First-contact crash checks append to out.crashedParts /
- * out.collapsedLegs and emit touchdown / splash events.
+ * out.collapsedLegs and emit touchdown / splash events. `sub`: which sub-step of the step it is, for `footing`.
  */
-export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironment, b: BodyState, qf: Quat, ut: number, h: number, events: SimEvent[], out: ContactOut): void {
+export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironment, b: BodyState, qf: Quat, ut: number, h: number, sub: number, footing: Footing | null, events: SimEvent[], out: ContactOut): void {
   out.fx = out.fy = out.fz = out.tx = out.ty = out.tz = 0;
   out.maxForce = 0;
   out.anyContact = false;
@@ -265,7 +323,9 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
    * (the vessel's structural stiffness and damping; its pad's own crash tolerance at its first contact).
    */
   const doProbe = (pr: Probe, crushed: number): void => {
-    if (!pr.near) return;
+    const lg = pr.legs;
+    pr.floor = false;
+    if (!pr.near && (footing === null || lg === null)) return;
     let lx: number;
     let ly: number;
     let lz: number;
@@ -294,36 +354,59 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const cxv = b.wy * lz - b.wz * ly;
     const cyv = b.wz * lx - b.wx * lz;
     const czv = b.wx * ly - b.wy * lx;
-    const vx = b.vx + m[0]! * cxv + m[1]! * cyv + m[2]! * czv - (sp.y * pz - sp.z * py);
-    const vy = b.vy + m[3]! * cxv + m[4]! * cyv + m[5]! * czv - (sp.z * px - sp.x * pz);
-    const vz = b.vz + m[6]! * cxv + m[7]! * cyv + m[8]! * czv - (sp.x * py - sp.y * px);
+    let vx = b.vx + m[0]! * cxv + m[1]! * cyv + m[2]! * czv - (sp.y * pz - sp.z * py);
+    let vy = b.vy + m[3]! * cxv + m[4]! * cyv + m[5]! * czv - (sp.z * px - sp.x * pz);
+    let vz = b.vz + m[6]! * cxv + m[7]! * cyv + m[8]! * czv - (sp.x * py - sp.y * px);
 
     // Water entry (crash check only; buoyancy comes from the spheres).
-    if (st.waterHere) {
-      const wet = pl - env.radius - st.waterHeight < 0;
+    if (st.waterHere && pr.near) {
+      const wet = pl - env.radius - pr.water < 0;
       if (wet && !pr.s.wet && -(vx * upx + vy * upy + vz * upz) > pr.crashWater) addCrash(pr, out);
       pr.s.wet = wet;
     }
 
-    rotInvQ(qf, upx, upy, upz, tmp);
-    dirObj.x = tmp[0]!;
-    dirObj.y = tmp[1]!;
-    dirObj.z = tmp[2]!;
-    const depth = env.radius + env.terrainHeight(dirObj) + pr.radius - pl;
-    const lg = pr.legs;
-    if (depth <= 0) {
-      if (pr.s.inContact) {
-        pr.s.inContact = false;
-        pr.s.hasAnchor = false;
-        if (lg) {
-          lg.state.contact[pr.leg] = false;
-          // A collapsed leg keeps the length it was crushed by.
-          if (crushed < 0) lg.state.compression[pr.leg] = 0;
+    let depth = -Infinity;
+    if (pr.near) {
+      rotInvQ(qf, upx, upy, upz, tmp);
+      dirObj.x = tmp[0]!;
+      dirObj.y = tmp[1]!;
+      dirObj.z = tmp[2]!;
+      depth = env.radius + env.terrainHeight(dirObj) + pr.radius - pl;
+    }
+    // How the floor under the pad goes over the ground; null: it is the ground.
+    let floor: SupportHit | null = null;
+    let fvx = 0;
+    let fvy = 0;
+    let fvz = 0;
+    if (lg !== null && footing !== null) {
+      under.from.x = px;
+      under.from.y = py;
+      under.from.z = pz;
+      under.dir.x = -upx;
+      under.dir.y = -upy;
+      under.dir.z = -upz;
+      under.sub = sub;
+      under.reach = pr.radius + lg.def.legs[pr.leg]!.stroke + LEG_OVERSTROKE + 2 * h * Math.sqrt(vx * vx + vy * vy + vz * vz) + PAD_LOOK;
+      if (footing.support.cast(under, floorHit)) {
+        pr.floor = true;
+        if (pr.radius - floorHit.gap > depth) {
+          floor = floorHit;
+          depth = pr.radius - floor.gap;
+          fvx = floor.v.x - (sp.y * floor.at.z - sp.z * floor.at.y);
+          fvy = floor.v.y - (sp.z * floor.at.x - sp.x * floor.at.z);
+          fvz = floor.v.z - (sp.x * floor.at.y - sp.y * floor.at.x);
+          if (fvx * fvx + fvy * fvy + fvz * fvz < FLOOR_STILL * FLOOR_STILL) fvx = fvy = fvz = 0;
+          vx -= fvx;
+          vy -= fvy;
+          vz -= fvz;
         }
       }
+    }
+    if (depth <= 0) {
+      letGo(pr, crushed);
       return;
     }
-    if (!pr.hasNormal) {
+    if (floor === null && !pr.hasNormal) {
       const n = env.terrainNormal(dirObj);
       rotQ(qf, n.x, n.y, n.z, nrm);
       pr.nx = nrm[0]!;
@@ -331,9 +414,9 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
       pr.nz = nrm[2]!;
       pr.hasNormal = true;
     }
-    const nx = pr.nx;
-    const ny = pr.ny;
-    const nz = pr.nz;
+    const nx = floor === null ? pr.nx : floor.n.x;
+    const ny = floor === null ? pr.ny : floor.n.y;
+    const nz = floor === null ? pr.nz : floor.n.z;
     const nUp = nx * upx + ny * upy + nz * upz;
     const dn = depth * nUp;
     const vn = vx * nx + vy * ny + vz * nz;
@@ -348,6 +431,7 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
         events.push({ type: 'touchdown', ut, vesselId: vessel.id, speed: Math.sqrt(vx * vx + vy * vy + vz * vz), surface: 'land', partId: eventPartId(vessel, vessel.parts[pr.part]!) });
         vessel.airborneTime = 0;
       }
+      if (floor !== null && crushed < 0) out.trodden.push({ on: floor.frame, speed: -vn });
       if (-vn > pr.crash) {
         if (lg !== null && crushed < 0) collapse(pr, Math.max(0, strutCompression(pr, dn, nx, ny, nz)));
         // (What is left of a collapsed leg is judged by its pad's own tolerance: a leg that gave way because its pad met
@@ -420,7 +504,12 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     ftx = -kt * dx - ct * tvx;
     fty = -kt * dy - ct * tvy;
     ftz = -kt * dz - ct * tvz;
-    const mu = Number.isNaN(pr.mu) ? env.surfaceFriction : pr.mu;
+    let mu = Number.isNaN(pr.mu) ? env.surfaceFriction : pr.mu;
+    // (A pad's number is its grip on open ground. What was built says how slippery it is itself.)
+    if (floor !== null) {
+      const made = footing!.surfaces[floor.surface]!;
+      mu = (floor.wet ? made.frictionWet : made.friction) * (Number.isNaN(pr.mu) ? 1 : pr.mu);
+    }
     const cap = mu * fn;
     const ft = Math.sqrt(ftx * ftx + fty * fty + ftz * ftz);
     if (ft > cap) {
@@ -439,6 +528,12 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
       const part = vessel.parts[pr.part]!;
       part.wear = Math.min(1, part.wear + wearOf(part, pr.crash, cap * Math.sqrt(tvx * tvx + tvy * tvy + tvz * tvz) * h));
       if (part.wear === 1) addCrash(pr, out);
+    }
+    if (fvx !== 0 || fvy !== 0 || fvz !== 0) {
+      rotInvQ(qf, fvx * h, fvy * h, fvz * h, anc);
+      pr.s.ax += anc[0]!;
+      pr.s.ay += anc[1]!;
+      pr.s.az += anc[2]!;
     }
     const fx = fn * nx + ftx;
     const fy = fn * ny + fty;

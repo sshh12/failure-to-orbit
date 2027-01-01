@@ -1,7 +1,6 @@
 /**
  * Puts the capability gate (src/gate) INTO the built page, so that no request stands
- * between the first byte and the checks, and a blocked visitor's browser is never told where the program is
- * until the gate has passed.
+ * between the first byte and the checks, and the page asks by itself for the menu and nothing more.
  *
  * The page as written (index.html) holds no code: `<script type="module" src="/src/gate/boot.ts"
  * data-fto-gate>` and `<meta name="fto-main" content="/src/app/main.ts">`. The development server serves it
@@ -12,9 +11,9 @@
  *   2. replaces the page's gate script element by that code, inline (the page then has NO script that Vite
  *      bundles: the gate is not a chunk);
  *   3. adds the program named by the meta element as an entry chunk of the build and writes the chunk's
- *      address into the meta element (the gate loads it with a module script element after a pass);
- *   4. refuses a page that would make a request before the gate has decided (a script with a `src`, a
- *      module preload) and emits `gate-csp.json`: the hashes a Content-Security-Policy must allow for the
+ *      address into the meta element (the gate loads it with a module script element);
+ *   4. adds the early requests of src/app/start/early.json (earlyRequests.ts), refuses a page that would make any
+ *      other (a script with a `src`, a preload of something else) and emits `gate-csp.json`: the hashes a Content-Security-Policy must allow for the
  *      page's inline script and styles.
  * A page without the marked gate script is left as it is. Registered in vite.config.ts.
  */
@@ -25,6 +24,7 @@ import { rolldown } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 import type { Plugin } from 'vite';
 import { GATE_CSS } from '../../src/gate/page';
+import { earlyElements, earlyRequests, readEarlyList, withEarly, type BuiltChunk } from './earlyRequests';
 
 /** The gate script element of the page and the meta element that names the program. */
 const GATE_SCRIPT = /<script\b[^>]*\bdata-fto-gate\b[^>]*>\s*<\/script>/;
@@ -190,14 +190,6 @@ export function gateCsp(html: string): { 'script-src': string[]; 'style-src': st
   return { 'script-src': scripts, 'style-src': styles };
 }
 
-/** What in a page would make the browser request something of the program before the gate has decided. */
-export function earlyRequests(html: string): string[] {
-  const out: string[] = [];
-  for (const m of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*"([^"]*)"[^>]*>/gi)) out.push(`script ${m[1]}`);
-  for (const m of html.matchAll(/<link\b[^>]*\brel\s*=\s*"(modulepreload|preload|stylesheet)"[^>]*>/gi)) out.push(m[0]);
-  return out;
-}
-
 const samePath = (a: string | null | undefined, b: string): boolean => !!a && path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase();
 
 export function gatePlugin(repoRoot: string): Plugin[] {
@@ -246,9 +238,12 @@ export function gatePlugin(repoRoot: string): Plugin[] {
           if (!/<script data-fto-gate>/.test(html)) continue;
           const css = (main as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata?.importedCss;
           if (css && css.size > 0) this.error(`gatePlugin: the program imports CSS (${[...css].join(', ')}): the gate loads a script only; inline the styles or teach src/gate to add the sheet after a pass`);
-          const out = setMain(html, base + main.fileName);
-          const early = earlyRequests(out);
-          if (early.length > 0) this.error(`gatePlugin: the built page would request the program before the gate has decided: ${early.join('; ')}`);
+          const chunks = Object.values(bundle).filter((o): o is Extract<typeof o, { type: 'chunk' }> => o.type === 'chunk') satisfies BuiltChunk[];
+          const named = setMain(html, base + main.fileName);
+          const elements = earlyElements(readEarlyList(repoRoot), named, chunks, repoRoot, base);
+          const out = withEarly(named, elements);
+          const more = earlyRequests(out, new Set(elements.keys()));
+          if (more.length > 0) this.error(`gatePlugin: the built page would ask for more than its list of early requests: ${more.join('; ')}`);
           file.source = out;
           this.emitFile({ type: 'asset', fileName: GATE_CSP_FILE, source: JSON.stringify({ page: file.fileName, ...gateCsp(out) }, null, 2) });
         }

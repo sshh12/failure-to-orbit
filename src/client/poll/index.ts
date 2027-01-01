@@ -23,12 +23,12 @@
  * is outside the day's anonymous budget).
  */
 import type { BodyId } from '@/core/contracts/defs';
-import type { LiveDocument } from '@/core/contracts/net';
+import type { LiveDocument, LobbySummary } from '@/core/contracts/net';
 import type { CensusDocument } from '@/core/contracts/wire';
 import type { Scheduler } from '@/net';
 import type { Endpoints } from '../endpoints';
-import type { ClientCensus } from '../net/census';
-import type { NetStores } from '../net/stores';
+import type { ClientCensus } from '../link/census';
+import type { NetStores } from '../link/stores';
 
 export type { LiveDocument };
 
@@ -117,6 +117,8 @@ export class PublicPoller {
 
   /** A session was opened: what was refused to a stranger until her limit ends is asked for again at once, with the session's token. */
   signedIn(): void {
+    const { presence } = this.o.stores;
+    presence.set({ ...presence.get(), lobbies: this.toMe(presence.get().lobbies) });
     for (const l of [this.live, ...this.spheres.values()]) {
       if (l.state !== 'busy') continue;
       this.o.scheduler.clearTimer(l.timer);
@@ -224,9 +226,15 @@ export class PublicPoller {
     this.again(l, wait, () => void this.pollLive());
   }
 
+  /** The lobbies as they are to this reader: `queued` is said to whoever is not in yet, and a pilot who is in may launch. */
+  private toMe(lobbies: readonly LobbySummary[]): readonly LobbySummary[] {
+    if ((this.o.sessionToken?.() ?? null) === null) return lobbies;
+    return lobbies.map((l) => (l.status === 'queued' ? { ...l, status: 'open' } : l));
+  }
+
   private takeLive(doc: LiveDocument): void {
     const s = this.o.stores;
-    s.presence.set({ lobbies: doc.lobbies, summary: doc.summary });
+    s.presence.set({ lobbies: this.toMe(doc.lobbies), summary: doc.summary });
     // (The whole ticker and every pad of every site: each replaces what the store holds.)
     s.feed.set(doc.feed);
     s.pads.set(doc.pads);

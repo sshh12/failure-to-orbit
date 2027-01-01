@@ -30,6 +30,7 @@ const FIRST: Readonly<Record<string, First>> = {
   touchdown: { p: 0.985 },
   entry: { p: 0.985 },
   chutes: { p: 0.985 },
+  'chutes/hard': { p: 0.1 },
 };
 const ANY: First = { p: 0.98 };
 

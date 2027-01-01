@@ -67,7 +67,7 @@ describe('the gateway session', () => {
   });
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(24);
+    expect(WIRE_PROTOCOL_VERSION).toBe(30);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
@@ -196,12 +196,17 @@ describe('inputs, backoff', () => {
   });
 
   it('an acknowledged range of six million inputs is done at once, and late applications are not kept for ever', () => {
-    const w = new InputWindow();
-    for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
-    const t0 = performance.now();
-    w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
-    expect(performance.now() - t0).toBeLessThan(20);
-    expect(w.message()).toBeNull();
+    // (The least of several: a pause of the machine is no walk over the range, which every one of them would pay for.)
+    let least = Infinity;
+    for (let k = 0; k < 5; k++) {
+      const w = new InputWindow();
+      for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
+      const t0 = performance.now();
+      w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
+      least = Math.min(least, performance.now() - t0);
+      expect(w.message()).toBeNull();
+    }
+    expect(least).toBeLessThan(20);
     const v = new InputWindow();
     for (let i = 0; i < 1000; i++) v.add(1, new Uint8Array([0]), i);
     v.acknowledge({ type: 'inputAck', marginMs: null, stamped: [], late: Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, appliedTick: i + 5 })) });
@@ -659,26 +664,26 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     // 70 craft removed within the retention (handed newest first), 5 removed before it.
     const young = Array.from({ length: 70 }, (_, i) => ship(i, i + 1));
     const old = Array.from({ length: 5 }, (_, i) => ship(100 + i, RETENTION + 1 + i));
-    s.push({ type: 'ships', ships: [], removed: [...old, ...young] });
+    s.push({ type: 'ships', ships: [], slots: 0, removed: [...old, ...young] });
     const [m] = only(s, 'ships');
     const cap = WIRE_CONSTANTS.removedShipsMax;
     expect(cap).toBe(64);
     expect(m!.removed).toEqual(young.slice(0, cap).reverse());
     expect(Math.min(...m!.removed!.map((r) => r.removedWallMs))).toBeGreaterThanOrEqual(WALL - RETENTION * 1000);
     // A list within both bounds travels as it is (in time order); a message without the member has none; an empty list is empty.
-    s.push({ type: 'ships', ships: [], removed: [young[1]!, young[0]!] });
-    expect(only(s, 'ships')).toEqual([{ type: 'ships', ships: [], removed: [young[1]!, young[0]!] }]);
-    s.push({ type: 'ships', ships: [] });
+    s.push({ type: 'ships', ships: [], slots: 0, removed: [young[1]!, young[0]!] });
+    expect(only(s, 'ships')).toEqual([{ type: 'ships', ships: [], slots: 0, removed: [young[1]!, young[0]!] }]);
+    s.push({ type: 'ships', ships: [], slots: 0 });
     const bare = only(s, 'ships');
-    expect(bare).toEqual([{ type: 'ships', ships: [] }]);
+    expect(bare).toEqual([{ type: 'ships', ships: [], slots: 0 }]);
     expect(bare[0]!.removed).toBeUndefined();
-    s.push({ type: 'ships', ships: [], removed: [] });
+    s.push({ type: 'ships', ships: [], slots: 0, removed: [] });
     expect(only(s, 'ships')[0]!.removed).toEqual([]);
     // The codec itself: 64 at most; and the largest list there can be (ids and names at their caps) is under 30 kB.
-    expect(() => encodeMessage({ type: 'ships', ships: [], removed: young.slice(0, cap + 1) })).toThrow(WireEncodeError);
+    expect(() => encodeMessage({ type: 'ships', ships: [], slots: 0, removed: young.slice(0, cap + 1) })).toThrow(WireEncodeError);
     const widest = (i: number): RemovedShip => ({ craftId: `${i}`.padEnd(128, 'c'), vesselId: `${i}`.padEnd(128, 'v'), name: `${i}`.padEnd(64, 'n'), vehicleId: `${i}`.padEnd(128, 'h'), reason: 'destroyed', removedWallMs: WALL, boardable: false });
-    const largest = encodeMessage({ type: 'ships', ships: [], removed: Array.from({ length: cap }, (_, i) => widest(i)) });
+    const largest = encodeMessage({ type: 'ships', ships: [], slots: 0, removed: Array.from({ length: cap }, (_, i) => widest(i)) });
     expect(largest.length).toBeLessThan(30_000);
-    expect(() => encodeMessage({ type: 'ships', ships: [], removed: [{ ...widest(0), name: 'n'.repeat(65) }] })).toThrow(WireEncodeError);
+    expect(() => encodeMessage({ type: 'ships', ships: [], slots: 0, removed: [{ ...widest(0), name: 'n'.repeat(65) }] })).toThrow(WireEncodeError);
   });
 });

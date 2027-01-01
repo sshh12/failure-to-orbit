@@ -1,6 +1,5 @@
 /**
- * The capability gate's entry (frontend-ux 9.1, 9.7). The page starts it BEFORE the main
- * bundle and before any tile request, through the boot module:
+ * The capability gate's entry. The page starts it BEFORE the main bundle and before any tile request, through the boot module:
  *
  *   <meta name="fto-main" content="/src/app/main.ts" />
  *   <script type="module" src="/src/gate/boot.ts" data-fto-gate></script>
@@ -8,31 +7,27 @@
  * In a build tools/server/gatePlugin.ts compiles the gate for old browsers and puts it INTO the page in
  * place of that script element, so the checks start with no request, and writes the main chunk's address
  * into the meta element. The gate imports nothing outside src/gate, and it does not name the program: it
- * loads the address the page states, as a module script, only after a pass.
+ * loads the address the page states, as a module script.
  *
- * The gate fails open to a PAGE, never to the boot screen:
- *  - a block shows the block page of its reason, and the main bundle is never requested;
- *  - a browser that does not answer `requestAdapter` or `requestDevice` within `GATE_TIMEOUT_MS`, and a check
- *    that throws, show the `deviceFailed` page with Reload and the safe-mode link;
- *  - a main bundle that does not arrive shows "the game could not be loaded" with Reload;
- *  - where no script runs at all (a browser too old to read this, scripts switched off), the page's own boot
- *    screen reveals a line with what the game needs after a few seconds (index.html, CSS only).
+ * NOBODY IS TURNED AWAY: a device that can draw nothing gets the program too, whose menu says why (`report.reasonText`). What
+ * the page shows of its own is a program that did not arrive or did not start, with Reload. Where no script runs at all (a
+ * browser too old to read this, scripts switched off), the page's own boot screen reveals a line with what the game needs
+ * after a few seconds (index.html, CSS only).
  *
- * Page switch: `?safe=1` (start at the Low preset without a calibration: the recovery after a crash). The
- * gate passes it on in `window.__ftoGate.safe`, which `startGraphics` of src/bench honours; the
- * `deviceFailed` page links it. The documents the gate reads are named in the page by
- * `<meta name="fto-status" content="...">` and `<meta name="fto-credits" content="...">`.
+ * Page switch: `?safe=1` (the simple picture: the recovery after a crash), which the gate passes on in
+ * `window.__ftoGate.safe`. The documents the gate reads are named in the page by `<meta name="fto-status" content="...">`
+ * and `<meta name="fto-credits" content="...">`.
  */
 import { browserEnv, runGate, type GateEnv, type GateResult } from './checks';
-import { showBanner, showBlockPage, showLoadFailed, showRefused, showStartFailed } from './page';
+import { showBanner, showLoadFailed, showRefused, showStartFailed } from './page';
 import { refusalWords } from './refusal';
-import { contextOf, type CalibrationContext, type GateReport } from './report';
+import { contextOf, reasonWords, type CalibrationContext, type GateReport } from './report';
 
 /** What the gate leaves for the app at `window.__ftoGate`. */
 export interface GateHandoff {
   report: GateReport;
   warnings: string[];
-  /** `?safe=1`: start at the Low preset with no calibration. */
+  /** `?safe=1`. */
   safe: boolean;
   /** Wall time the checks took, ms. */
   ms: number;
@@ -67,33 +62,28 @@ function loadModule(url: string): Promise<void> {
 }
 
 export interface GateStart {
-  /** Loads the main bundle after a pass (default: the module `<meta name="fto-main">` names). */
+  /** Loads the main bundle (default: the module `<meta name="fto-main">` names). */
   loadMain?: () => Promise<unknown>;
   /** The environment the checks read (default: this page's). */
   env?: GateEnv;
 }
 
-/** Run the checks; on a pass load the main bundle, on a block show the block page. Resolves with the result; never rejects. */
+/** Run the checks and load the main bundle. Resolves with the result; never rejects. */
 export async function startGate(opts: GateStart = {}): Promise<GateResult> {
   const t0 = performance.now();
-  const safe = /[?&]safe=1(&|$)/.test(location.search);
+  const env = opts.env || browserEnv();
   const urls = { status: meta('fto-status', '/status.json'), credits: meta('fto-credits', '/defs/visuals/credits.json') };
   let result: GateResult;
   try {
-    result = await runGate(opts.env || browserEnv());
+    result = await runGate(env);
   } catch (e) {
     const report = emptyReport();
-    report.reason = 'deviceFailed';
-    report.reasonText = `The capability check failed: ${e instanceof Error ? e.message : String(e)}`;
-    result = { report, missing: [], warnings: [], insecure: false, traits: '' };
+    report.reasonText = reasonWords('checkFailed', '', e instanceof Error ? e.message : String(e), false);
+    result = { report, warnings: [], traits: '' };
   }
   const report = result.report;
-  window.__ftoGate = { report, warnings: result.warnings, safe, ms: performance.now() - t0, context: contextOf(report), traits: result.traits };
-  document.documentElement.dataset['gate'] = report.pass ? 'pass' : `blocked:${report.reason}`;
-  if (!report.pass) {
-    showBlockPage(report, urls, result.insecure);
-    return result;
-  }
+  window.__ftoGate = { report, warnings: result.warnings, safe: env.safe, ms: performance.now() - t0, context: contextOf(report), traits: result.traits };
+  document.documentElement.dataset['gate'] = report.result;
   showBanner(result.warnings);
   const failed = async (show: typeof showLoadFailed, message: string): Promise<void> => {
     document.documentElement.dataset['gate'] = 'loadFailed';
@@ -101,7 +91,7 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
     if (words !== null) showRefused(report, words, urls);
     else show(report, message, urls);
   };
-  // A program that ARRIVES AND THROWS AS IT STARTS (review 2, finding 9d): until the program has taken the
+  // A program that ARRIVES AND THROWS AS IT STARTS: until the program has taken the
   // boot screen away (it removes #boot-splash when its own loading screen is up), an uncaught error or an
   // unhandled rejection of the page shows the load-failed page with what was thrown, instead of the boot
   // screen's "Still loading" line. Once the boot screen is gone the program owns its errors.
@@ -122,7 +112,7 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
 const BOOT_SCREEN_ID = 'boot-splash';
 
 /**
- * Watch the page from the pass to the program's start: the first uncaught error or unhandled rejection
+ * Watch the page from the checks to the program's start: the first uncaught error or unhandled rejection
  * while the boot screen is still up is told to `failed` (once). Returns the function that ends the watch.
  */
 function watchStart(failed: (message: string) => void): () => void {
@@ -153,10 +143,9 @@ function watchStart(failed: (message: string) => void): () => void {
 function emptyReport(): GateReport {
   const dpr = window.devicePixelRatio || 1;
   return {
-    pass: false,
-    reason: null,
+    result: 'none',
+    reason: 'checkFailed',
     reasonText: null,
-    tier: null,
     lacks: [],
     vendor: '',
     architecture: '',
@@ -164,7 +153,6 @@ function emptyReport(): GateReport {
     features: [],
     limits: {},
     browser: 'unknown',
-    untestedBrowser: false,
     mobile: false,
     displayPx: [Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr)],
     dpr,

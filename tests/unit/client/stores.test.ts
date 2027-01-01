@@ -14,7 +14,7 @@
  *      launch queue as session.ts states it, the clock states as the server words them.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CENSUS_FOR_EVER_TICKS, type AssemblyView, type ClockState, type FeedEvent, type MovedShip, type PadState, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type TimeOffer } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type AssemblyView, type ClockState, type FeedEvent, type LobbySummary, type MovedShip, type PadState, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type TimeOffer } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
 import type { CensusEntry as SentEntry } from '@/core/contracts/wire';
 import { Endpoints, type HttpFetch, type HttpResponse } from '@/client/endpoints';
@@ -127,6 +127,7 @@ describe('the poller of the public documents against a publisher in process', ()
   let busy: { a: number | null; b: number | null } = { a: null, b: null };
   let pollAfterS = 4;
   let censusPollS = 1;
+  const lobbies = [{ id: 'lobby', status: 'open' }] as unknown as LobbySummary[];
   const pads: PadState[] = [{ siteId: 'site', padId: 'p1', class: 'heavy', state: 'free', accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: null, nextCohortTick: null, range: 'open', rangeFromTick: null, vehicleId: null, access: null }];
   const feed: FeedEvent[] = [{ id: 'f1', wallMs: 1, tick: null, kind: 'notice', text: 'The range is open', vesselIds: [], callsigns: [], provisional: false }];
 
@@ -136,7 +137,7 @@ describe('the poller of the public documents against a publisher in process', ()
     const which = url.startsWith('pub://a') ? 'a' : 'b';
     if (busy[which] !== null) return Promise.resolve(json(429, null, { 'retry-after': String(busy[which]) }));
     const path = url.slice('pub://a'.length);
-    if (path === '/live.json') return Promise.resolve(json(200, { pollAfterS, summary: presenceOf(world.server.u), lobbies: [], feed, pads }));
+    if (path === '/live.json') return Promise.resolve(json(200, { pollAfterS, summary: presenceOf(world.server.u), lobbies, feed, pads }));
     const m = /^\/census\/([^?]+)(?:\?since=(\d+))?$/.exec(path);
     if (!m) return Promise.resolve(json(404, null));
     const body = decodeURIComponent(m[1]!);
@@ -144,7 +145,7 @@ describe('the poller of the public documents against a publisher in process', ()
     return Promise.resolve(bytes(encodeDocument({ ...doc, pollAfterS: censusPollS })));
   };
 
-  const make = (): { poller: PublicPoller; stores: ReturnType<typeof createNetStores>; census: ClientCensus } => {
+  const make = (token: () => string | null = () => null): { poller: PublicPoller; stores: ReturnType<typeof createNetStores>; census: ClientCensus } => {
     const stores = createNetStores();
     const census = new ClientCensus();
     const poller = new PublicPoller({
@@ -157,6 +158,7 @@ describe('the poller of the public documents against a publisher in process', ()
         const d = decodeDocument(b);
         return d.ok ? d.document : null;
       },
+      sessionToken: token,
     });
     return { poller, stores, census };
   };
@@ -202,6 +204,28 @@ describe('the poller of the public documents against a publisher in process', ()
     // No census was ever asked for: the map is closed.
     expect(since(i, '/census/')).toBe(0);
     poller.stop();
+  });
+
+  it('a lobby where others wait in line is open to a pilot who is in it: they may launch, from the moment they are let in', async () => {
+    let token: string | null = null;
+    const { poller, stores } = make(() => token);
+    busy = { a: null, b: null };
+    pollAfterS = 4;
+    lobbies[0]!.status = 'queued';
+    const status = (): string => stores.presence.get().lobbies[0]!.status;
+    poller.start();
+    await world.run(1);
+    expect(status()).toBe('queued');
+    token = 'mine';
+    poller.signedIn();
+    expect(status()).toBe('open');
+    await world.run(10);
+    expect(status()).toBe('open');
+    token = null;
+    await world.run(10);
+    expect(status()).toBe('queued');
+    poller.stop();
+    lobbies[0]!.status = 'open';
   });
 
   it('A 429 FROM THE FIRST PUB CANDIDATE MOVES THE POLLER TO THE SECOND; when both are busy the last document is kept and Retry-After is obeyed', async () => {
@@ -394,13 +418,13 @@ describe('the stores from the socket, through the real server half', () => {
     const removed: RemovedShip[] = [{ craftId: 'c9', vesselId: 'c9', name: 'Old', vehicleId: 'veh', reason: 'expired', removedWallMs: wall - 5000, boardable: true }];
     const moved: MovedShip[] = [{ craftId: 'c1', vesselId: 'c1', name: 'One', vehicleId: 'veh', awayFromVesselId: 'c2', distance: 57, movedWallMs: wall - 4000 }];
     const s = bot.session.stores;
-    push({ type: 'ships', ships: [ship('c1')], removed, moved });
+    push({ type: 'ships', ships: [ship('c1')], slots: 0, removed, moved });
     await world.run(0.5);
     expect(s.ships.get().map((x) => x.name)).toEqual(['c1']);
     expect(s.removedShips!.get()).toEqual(removed);
     expect(s.movedShips!.get()).toEqual(moved);
     const kept = s.removedShips!.get();
-    push({ type: 'ships', ships: [ship('c1'), ship('c2')] });
+    push({ type: 'ships', ships: [ship('c1'), ship('c2')], slots: 0 });
     await world.run(0.5);
     expect(s.ships.get().map((x) => x.name)).toEqual(['c1', 'c2']);
     expect(s.removedShips!.get()).toBe(kept);

@@ -43,6 +43,14 @@ export interface FieldDef {
   quantum?: number;
   /** In the document of a parked craft. */
   save: boolean;
+  /**
+   * Of what is saved: whether it is part of how others see the vessel built. Absent: flags, words and whole numbers are; what is
+   * measured (f32, f64) is not, for it changes all the time. True of such a one: it goes from 0 to 1, and they are told that it is at
+   * one end or on its way.
+   */
+  shown?: boolean;
+  /** It is a tick of the clock the craft is on (0 = never): it moves with the craft that comes home in time. */
+  dated?: boolean;
 }
 
 /** A value a module publishes for drawing, sound and the near tier. `near`: one byte there, the range mapped to 0..255, for what others must see. */
@@ -175,8 +183,8 @@ export interface FairingModuleDef extends ModuleDefBase {
   panels: number;
   /** Separation impulse per panel, N s. */
   impulse: number;
-  /** Parts the closed fairing shields from the airflow: each entry matches a part's instance id OR its def id. */
-  shields: string[];
+  /** The space it closes in, a cylinder about the part's y axis, where that is not its own shell (a cover hung under a tower). What lies inside, closed, the air does not reach. */
+  cover?: { radius: number; yMin: number; yMax: number };
 }
 
 export interface FairingModuleState {

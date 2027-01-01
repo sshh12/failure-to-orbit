@@ -3,6 +3,7 @@
 import { deepestAvailable, layerHasTile, TILE_LAYER, type TileManifest, type TileSource } from '@/core/contracts/terrain';
 import { dirToTile, tileKeyString, type TileKey } from '@/core/geo/cubeSphere';
 import { decodeTileFile, IMAGE_TILE_SIZE } from '@/core/geo/tileCodec';
+import { workerArrived } from '@/core/pageWorker';
 import { createTerrainProvider } from '@/terrain';
 import { connectPackReader, type ReaderPort } from '@/terrain/packReader';
 import { createTileSource } from '@/terrain/tileSource';
@@ -13,6 +14,7 @@ import type { GroundAnswer, GroundJob, GroundRequest, GroundTile } from './proto
 import { TileMaker, waterMips, type Tone } from './tile';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+workerArrived();
 const post = (m: GroundAnswer, transfer: Transferable[] = []): void => scope.postMessage(m, transfer);
 const N = IMAGE_TILE_SIZE;
 

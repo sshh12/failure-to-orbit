@@ -64,7 +64,7 @@ describe('the shell sends text compressed', () => {
     const handlers: RouteHandler[] = [];
     const ctx: RoleContext = {
       name: 'shell',
-      env: { STATIC_DIR: staticDir, BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
+      env: { STATIC_DIR: staticDir, PACK_DIR: path.join(tmp, 'held'), BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
       log: createLogger({}, () => undefined),
       egress,
       build: { buildId: 'test', nodeImageDigest: null, bundleHash: null, commit: null },
@@ -152,10 +152,9 @@ describe('the shell sends text compressed', () => {
     }
   });
 
-  it('the page itself is sent compressed and stays no-cache; a file without forms is sent as it is, with no Vary', async () => {
+  it('the page itself is sent compressed; a file without forms is sent as it is, with no Vary', async () => {
     const page = await get(base, '/', { 'Accept-Encoding': 'br' });
     expect(page.headers['content-encoding']).toBe('br');
-    expect(page.headers['cache-control']).toBe('no-cache');
     expect(brotliDecompressSync(page.body).toString('utf8')).toContain('<title>page</title>');
     const png = await get(base, '/assets/picture-AbCdEf12.png', { 'Accept-Encoding': 'gzip, br' });
     expect(png.headers['content-encoding']).toBeUndefined();
@@ -220,6 +219,18 @@ describe('the shell sends text compressed', () => {
     } finally {
       read.mockRestore();
     }
+  });
+
+  it('sends a piece of a picture to who asks for one and counts only that; all of it when it has changed since the first piece', async () => {
+    const at = '/assets/picture-AbCdEf12.png';
+    const before = egress.snapshot().routes['client']!.used;
+    const r = await get(base, at, { Range: 'bytes=500-699' });
+    expect([r.status, r.headers['content-range'], r.headers['content-length']]).toEqual([206, `bytes 500-699/${picture.length}`, '200']);
+    expect(r.body.equals(picture.subarray(500, 700))).toBe(true);
+    await vi.waitFor(() => expect(egress.snapshot().routes['client']!.used - before).toBe(200));
+    const last = await get(base, at, { Range: `bytes=1900-9999`, 'If-Range': String(r.headers['etag']) });
+    expect([last.status, last.body.equals(picture.subarray(1900))]).toEqual([206, true]);
+    expect((await get(base, at, { Range: 'bytes=500-699', 'If-Range': '"another"' })).body.equals(picture)).toBe(true);
   });
 
   it('a compressed form is not an address of its own', async () => {

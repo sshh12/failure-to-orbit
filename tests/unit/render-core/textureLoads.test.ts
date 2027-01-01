@@ -290,6 +290,24 @@ describe('texture loads: the order on the link', () => {
     expect([r.loads.pending(), r.loads.unseen()]).toEqual([0, 0]);
   });
 
+  it('a map nobody waits for is in no count a loading screen reads, until something that is waited for has it too', async () => {
+    const r = rig();
+    const counts = (): number[] => [r.loads.pending(), r.loads.started(), r.loads.unseen(), r.loads.behind()];
+    const ship = (n: string): void => void r.loads.request(`/a/512/${n}.png`, null, false, () => {}, true);
+    ship('deck_n');
+    ship('hull_n');
+    ship('lost_n');
+    expect(counts()).toEqual([0, 0, 0, 3]);
+    r.loads.wanted('/a/512/hull_n.png');
+    r.loads.wanted('/a/512/hull_n.png');
+    expect(counts()).toEqual([1, 1, 1, 2]);
+    await r.arrive('/a/512/lost_n.png', 'HTTP 404');
+    expect(counts()).toEqual([1, 1, 1, 1]);
+    for (const n of ['deck_n', 'hull_n']) await r.arrive(`/a/512/${n}.png`);
+    frames(r);
+    expect(counts()).toEqual([0, 1, 0, 0]);
+  });
+
   it('a map can be seen from its reduced copy on, and one whose reduced copy cannot be had holds up no scene', async () => {
     const r = rig();
     const seen: string[] = [];

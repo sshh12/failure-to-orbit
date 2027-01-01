@@ -19,9 +19,10 @@ import { craftOf } from '../requirements';
 import { span } from '../say';
 import { INBOUND, reachOf, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No } from './rung';
-import { UNDOCK } from './stay';
+import { loose } from './stay';
 
-type OrbitGoal = GoalOf<'orbit'>;
+/** `within`: both heights at least this near to what is asked, m, for a place that takes no more. */
+type OrbitGoal = GoalOf<'orbit'> & { within?: number };
 
 /** The height is right within the larger of these, m and as a share of it, the plane within this, rad. */
 const HEIGHT = 2e3;
@@ -78,8 +79,8 @@ function shapeOf(goal: OrbitGoal, s: PlanState, w: PlanWorld, body: BodyInfo, ow
 }
 
 const ownOrbit = (s: PlanState, body: BodyInfo): Orbit => makeOrbit(body.id, body.mu, s.r, s.v, s.tick / TICKS_PER_SECOND);
-const room = (wanted: number): number => Math.max(HEIGHT, HEIGHT_SHARE * wanted);
-const near = (h: number, wanted: number): boolean => Math.abs(h - wanted) <= room(wanted);
+const room = (wanted: number, { within = Infinity }: OrbitGoal): number => Math.min(within, Math.max(HEIGHT, HEIGHT_SHARE * wanted));
+const near = (h: number, wanted: number, goal: OrbitGoal): boolean => Math.abs(h - wanted) <= room(wanted, goal);
 
 /** Seconds until ground that turns with its body is in the plane, or as near to it as it comes; how far beside it is now and will be then, rad. */
 function plane(up: Vec3, body: BodyInfo, normal: Vec3, after: number): { wait: number; beside: number; nearest: number } {
@@ -188,21 +189,14 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const body = bodyOf(w, goal.body);
     if (body === null || s.body !== goal.body || s.landed) return null;
     const { pe, ap } = apsidesOf(s, body);
-    if (!near(pe, goal.pe) || !near(ap, goal.ap)) return null;
+    if (!near(pe, goal.pe, goal) || !near(ap, goal.ap, goal)) return null;
     const own = ownOrbit(s, body);
     if (v3.angle(own.conic.W, shapeOf(goal, s, w, body, own).normal) > PLANE) return null;
     const engine = s.stages[0];
     return engine?.lit ? coastTo(s, w, s.tick + Math.ceil((engine.fade + 2) * TICKS_PER_SECOND)) : 'done';
   },
-  (s, caps, w, _goal, began) => {
-    const frame = s.frame;
-    if (s.dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: s.dockedTo }, entry: { frame, engines: 'off' }, exit: { frame } });
-    // (One that comes down again has no time to back away, and engines that must stay on: it climbs first.)
-    const body = bodyOf(w, s.body);
-    if (body === null || apsidesOf(s, body).pe < floorOf(body.def)) return null;
-    const clear = climb(UNDOCK, s, caps, w, { kind: 'undock', own: { craft: s.craft, part: '' } }, began);
-    return clear === 'done' ? null : clear;
-  },
+  // (The ladders import each other: what another one gives is there only once all are loaded.)
+  (...at) => loose(...at),
   (s, _caps, w, { plane: of, body }) => {
     const other = typeof of === 'object' && 'of' in of ? craftOf(of.of, s) : null;
     return other && 'id' in other && w.craft(other.id, s.tick)?.body !== body ? { no: 'That craft is not in orbit there.' } : null;
@@ -217,7 +211,7 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const { rp, ra } = apsesOf(own);
     const floor = body.radius + floorOf(body.def);
     const soi = body.soiRadius ?? Infinity;
-    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(systemOf(w), body, now)), slack: [room(goal.pe) / 4, room(goal.ap) / 4], patience: PATIENCE, can: inTime(s, caps, w) };
+    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(systemOf(w), body, now)), slack: [room(goal.pe, goal) / 4, room(goal.ap, goal) / 4], patience: PATIENCE, can: inTime(s, caps, w) };
     if (own.period === null || ra >= soi) {
       const far = Number.isFinite(soi) ? CAUGHT * soi : 4 * Math.max(rp, to.ra);
       const way = toStay(own, to, bounds, far);

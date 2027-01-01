@@ -54,6 +54,8 @@ export type ShellEvent =
   | { type: 'launch' }
   | { type: 'resume' }
   | { type: 'step'; step: DeployStep }
+  /** From a page of the deploy flow to the page that leads to a flight, in one step (fingers: startScreen.ts). */
+  | { type: 'home' }
   | { type: 'commit' }
   | { type: 'seated' }
   | { type: 'spawnFailed' }
@@ -111,7 +113,10 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
       return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
     case 'step':
       return state.main === 'deploy' && state.step !== event.step ? at({ step: event.step }) : null;
+    case 'home':
+      return state.main === 'deploy' ? at({ main: 'hub', tab: 'play', overlay: null }) : null;
     case 'commit':
+      if (state.main === 'hub' && state.tab === 'play') return at({ main: 'transit', step: 'briefing', entry: 'launch', overlay: null });
       return state.main === 'deploy' && state.step === 'briefing' ? at({ main: 'transit', entry: 'launch' }) : null;
     case 'seated':
       return state.main === 'transit' ? at({ main: 'flight' }) : null;

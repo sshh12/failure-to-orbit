@@ -151,6 +151,7 @@ const VESSEL_SEES = ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/
 const RULES: { area: string; allow: string[]; note: string }[] = [
   { area: 'src/core', allow: [], note: 'src/core imports nothing outside src/core' },
   { area: 'src/gate', allow: [], note: 'src/gate imports nothing at all (it is inlined before the main bundle)' },
+  { area: 'src/sw', allow: [], note: 'src/sw imports nothing outside src/sw: the service worker is one small script beside the program' },
   { area: 'src/terrain', allow: ['src/core'], note: 'src/terrain imports src/core only' },
   { area: 'src/sim/orbit', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
   { area: 'src/sim/frames', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
@@ -388,6 +389,23 @@ function clientBundleViolations(list: SourceFile[], entries: string[] = CLIENT_E
   return violations;
 }
 
+/**
+ * Worker rule: the page starts a worker from a file through `startWorker`, which starts it again when the file was lost on
+ * the way, and the file says `workerArrived()`, without which what is handed over to it never leaves.
+ */
+function workerViolations(list: SourceFile[]): string[] {
+  const byRel = new Map(list.map((f) => [f.rel, f]));
+  return list
+    .filter((f) => under(f.rel, 'src') && !isTest(f.rel))
+    .flatMap((f) => [
+      ...(/(?<!\bstartWorker\(\(Worker\) => )\bnew\s+Worker\s*\(\s*new\s+URL\b/.test(f.code) ? [`${f.rel} starts a worker without startWorker (src/core/pageWorker.ts)`] : []),
+      ...f.urlRefs
+        .map((spec) => lookup(byRel, resolveSpec(f.rel, spec)?.replace(/\.ts$/, '') ?? ''))
+        .filter((w) => w !== null && !/\bworkerArrived\(\);/.test(w.code))
+        .map((w) => `${w!.rel} is a worker and does not say workerArrived()`),
+    ]);
+}
+
 // --------------------------------------------------------------------------------------------- the tree
 
 describe('architecture boundaries (docs/ARCHITECTURE.md section 2)', () => {
@@ -432,6 +450,10 @@ describe('architecture boundaries (docs/ARCHITECTURE.md section 2)', () => {
 
   it('the client bundle contains no server/, no bots/, and src/universe only behind src/session', () => {
     expect(clientBundleViolations(files)).toEqual([]);
+  });
+
+  it('a worker of the page outlives the loss of its file', () => {
+    expect(workerViolations(files)).toEqual([]);
   });
 
   it('nothing under src/, server/ or bots/ mentions an API key variable', () => {
@@ -607,6 +629,15 @@ describe('each rule fails on a planted violation', () => {
         importing('bots/fleet/bot.ts', 'node:http', 'ws'),
       ]),
     ).toEqual([]);
+  });
+
+  it('worker rule: a bare worker and one that does not say it is here are caught', () => {
+    const made = (start: string, worker: string): SourceFile[] => [code('src/render/sky/feature.ts', start), code('src/render/sky/starWorker.ts', worker)];
+    const bare = "const w = new Worker(new URL('./starWorker.ts', import.meta.url), { type: 'module' });";
+    const kept = "const w = startWorker((Worker) => new Worker(new URL('./starWorker.ts', import.meta.url), { type: 'module' }));";
+    expect(workerViolations(made(kept, 'workerArrived();'))).toEqual([]);
+    expect(workerViolations(made(bare, 'workerArrived();'))).toHaveLength(1);
+    expect(workerViolations(made(kept, 'self.onmessage = null;'))).toHaveLength(1);
   });
 
   it('a dynamic import written as a template literal is an import', () => {

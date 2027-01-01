@@ -36,7 +36,7 @@ export async function open(packs: Record<string, string> | null): Promise<{ draw
   Object.assign(canvas, { width, height });
   const defs = await loadDefs(definitionsAhead('/defs'));
   const delivery = await resolveDelivery({ fetch: window.fetch.bind(window), pageUrl: location.href, askEndpoints: false });
-  const gpu = await acquireGpu({ tier: 'lite', onError: (m) => said.push(m) });
+  const gpu = await acquireGpu({ want: 'lite', onError: (m) => said.push(m) });
   const r = await createLiteRenderer(canvas, gpu, defs, { onError: (m) => said.push(m), tileSource: delivery.spec, makeSource: createTileSource, readerReady: delivery.begin() });
   await r.warm();
   r.resize(width, height);

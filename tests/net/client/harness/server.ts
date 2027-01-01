@@ -27,6 +27,7 @@ import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, warmStartSurfa
 import { LAST_STATION, type Island } from '@/sim/island';
 import { seededCraftIds, type CraftIdSource, type Vessel } from '@/sim/vessel';
 import { findCraft } from '@/universe/access';
+import { DocumentDesk } from '@/universe/documentsOut';
 import { UniverseHost } from '@/universe/host';
 import { MemoryStorage } from '@/universe/memory';
 import { carriedByInput, clockMessageOf, commandResultOf, HostMessages, islandNumber, timeResultOf, type SessionKey } from '@/universe/messages';
@@ -137,6 +138,7 @@ export class InProcessServer implements ServerHost {
   readonly u: Universe;
   readonly host: UniverseHost;
   readonly feed: HostMessages;
+  readonly desk: DocumentDesk;
   readonly storage: MemoryStorage;
   readonly ids: CraftIdSource;
   readonly build: string;
@@ -267,6 +269,8 @@ export class InProcessServer implements ServerHost {
     this.u = new Universe({ defs: opts.defs, system: this.system, rules: this.rules, time, storage: this.storage, epochTick: opts.epochTick, craftIds: this.ids });
     this.host = new UniverseHost({ universe: this.u, terrain: opts.terrain, recordOps: true, padDuties: false });
     this.feed = new HostMessages(this.host);
+    // (Unpacked: this server also stands in a page.)
+    this.desk = new DocumentDesk({ structure: this.feed.stream.structures.source }, (bytes) => bytes);
     this.host.taps.push({
       // (What the island took of a kind the operation carries, seen at the host. One it queued waits in its queue - and in its
       // bytes and hash - from the tick it stood at to its own: `queuedSpans`, where a replica's ring may hold it at other ticks.)
@@ -696,6 +700,9 @@ export class InProcessServer implements ServerHost {
         this.spawnCancels.push({ accountId, reqId: message.reqId });
         this.queued.delete(accountId);
         return;
+      case 'want':
+        for (const { kind, id } of message.docs) for (const m of this.desk.parts(kind, id) ?? []) driver.push(m);
+        return;
       case 'target':
         this.u.setTarget(accountId, message.ref && message.ref.kind !== 'body' ? (message.ref.kind === 'vessel' ? message.ref.id : message.ref.vesselId) : null);
         return;
@@ -810,6 +817,7 @@ export class InProcessServer implements ServerHost {
           // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1;
           // the reach is stated because a test may widen a session's.)
           const n = this.feed.near(accountId, { reach, attitude: smallestThree, felt: (a) => toByte(a, NEAR_ACC_MAX), far });
+          if (n.frames) gate.driver.push(n.frames);
           if (n.set) gate.driver.push(n.set);
           for (const o of n.origins) gate.driver.push(o);
           if (near) {

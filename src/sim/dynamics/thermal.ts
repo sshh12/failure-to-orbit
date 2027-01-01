@@ -13,9 +13,6 @@ export const STEFAN_BOLTZMANN = 5.670374419e-8;
 export const ABLATION_TEMP = 3100;
 /** Exposure multiplier inside the wake of an upstream body. */
 export const WAKE_FACTOR = 0.03;
-const WAKE_COS = Math.cos((30 * Math.PI) / 180);
-/** Wake shadowing is re-evaluated every this many steps (the flow direction changes slowly). */
-const WAKE_REFRESH_STEPS = 8;
 /** Density at which the radiative environment is half atmosphere, half space (about 80 km on Earth). */
 const ENV_BLEND_DENSITY = 1.8e-5;
 
@@ -59,30 +56,35 @@ export function environmentTemperature(env: VesselEnvironment, rho: number, airT
   return space + (airTemp - space) * w;
 }
 
+/** How much of the wind each part gets behind the others. A craft that turns takes a part out of a shadow bit by bit: its glow must not jump. */
 function refreshWake(st: Structure, vessel: Vessel, hx: number, hy: number, hz: number): void {
   const th = st.thermal;
   const wake = st.carried.wake;
   const parts = vessel.parts;
   for (let i = 0; i < th.length; i++) {
     const p = th[i]!;
-    wake[i] = 1;
-    if (parts[p.part]!.shielded) continue;
-    for (let j = 0; j < th.length; j++) {
-      if (j === i) continue;
-      const q = th[j]!;
-      if (q.radius < 0.99 * p.radius || parts[q.part]!.shielded) continue;
-      // q is upstream of p when the vector q -> p points against the direction of travel.
-      const dx = p.cx - q.cx;
-      const dy = p.cy - q.cy;
-      const dz = p.cz - q.cz;
-      const along = -(dx * hx + dy * hy + dz * hz);
-      if (along <= 0) continue;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (along * along >= WAKE_COS * WAKE_COS * d2) {
-        wake[i] = WAKE_FACTOR;
-        break;
+    let left = 1;
+    if (!parts[p.part]!.shielded) {
+      for (let j = 0; j < th.length; j++) {
+        if (j === i) continue;
+        const q = th[j]!;
+        if (q.radius < 0.99 * p.radius || parts[q.part]!.shielded) continue;
+        // q is upstream of p when the vector q -> p points against the direction of travel.
+        const dx = p.cx - q.cx;
+        const dy = p.cy - q.cy;
+        const dz = p.cz - q.cz;
+        const along = -(dx * hx + dy * hy + dz * hz);
+        if (along <= 0) continue;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        // The shadow is as wide as q: p is wholly in it while its middle is off by the difference of their radii, and out of
+        // it at their sum. Past thirty degrees off the wind the side of p that faces it comes out from behind q, and at
+        // forty-five it is bare.
+        const off = Math.sqrt(Math.max(0, d2 - along * along));
+        const covered = Math.min(1, Math.max(0, (q.radius + p.radius - off) / (2 * p.radius))) * smoothstep(0.7, 0.87, along / Math.sqrt(d2));
+        left = Math.min(left, 1 - (1 - WAKE_FACTOR) * covered);
       }
     }
+    wake[i] = left;
   }
 }
 
@@ -110,7 +112,7 @@ export function stepThermal(
   const base = heating && rho > 0 ? heating.kConv * Math.sqrt(rho) * speed * speed * speed : 0;
   const radiating = heating !== null && heating.radiative !== null && rho > 0 && speed >= heating.radiative.vMin;
   const hot = base > 50;
-  if (hot && vessel.stepCount % WAKE_REFRESH_STEPS === 0) refreshWake(st, vessel, hx, hy, hz);
+  if (hot) refreshWake(st, vessel, hx, hy, hz);
   const tEnv = environmentTemperature(env, rho, airTemp);
   const tEnv4 = tEnv * tEnv * tEnv * tEnv;
   let maxFlux = 0;
@@ -134,7 +136,8 @@ export function stepThermal(
         const d = s.nx * hx + s.ny * hy + s.nz * hz;
         let e = s.axisym ? 0.15 + 0.85 * (d > 0 ? d : 0) : d > 0 ? d : 0;
         e *= st.carried.wake[i]!;
-        if (s.axisym && flatExposure > 0.5) e *= WAKE_FACTOR;
+        // (The side of a part lies in the wake of its own face within 37 degrees of the wind, and is out of it at 78.)
+        if (s.axisym) e *= 1 - (1 - WAKE_FACTOR) * smoothstep(0.2, 0.8, flatExposure);
         if (e > 0) {
           let q = base / Math.sqrt(s.noseRadius);
           if (radiating) q += radiativeFlux(heating!, rho, speed, s.noseRadius);

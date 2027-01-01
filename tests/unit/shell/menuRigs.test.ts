@@ -5,7 +5,7 @@
  * the line where the framing puts them.
  */
 import { describe, expect, it } from 'vitest';
-import { belowHoldExposure, holdPointFixed, holdProgress, MENU_EXPOSURE, MENU_ORBIT, menuEye, menuExposureHint, menuFraming, padFrameFixed, TRANSIT_DARK_PACE, TRANSIT_S, transitExposure, transitMayWait, transitPace, TRANSIT_TURN_IN_S, transitPathLength, transitSample, transitTurnIn, turntableDrifts, type TransitPlan } from '@/camera/menuRigs';
+import { belowHoldExposure, holdPointFixed, holdProgress, MENU_EXPOSURE, MENU_ORBIT, menuEye, menuExposureHint, menuFraming, padFrameFixed, TRANSIT_DARK_PACE, TRANSIT_S, transitExposure, transitMayWait, transitPace, TRANSIT_TURN_IN_S, transitPathLength, transitSample, transitTurnIn, type TransitPlan } from '@/camera/menuRigs';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
@@ -241,15 +241,6 @@ describe('the dive turns in (the cut to the path showed an unloaded quarter of t
     // Slow at both ends: the first and the last frame turn it least.
     expect(transitTurnIn(1 / 60)).toBeLessThan(0.0001);
     expect(1 - transitTurnIn(TRANSIT_TURN_IN_S - 1 / 60)).toBeLessThan(0.0001);
-  });
-});
-
-describe('the turntable (review 2, N-A)', () => {
-  it('turns by itself by day only: by night it stands unless the player turns it, and less motion stops it at any hour', () => {
-    expect(turntableDrifts(false, false)).toBe(true);
-    expect(turntableDrifts(true, false)).toBe(false);
-    expect(turntableDrifts(false, true)).toBe(false);
-    expect(turntableDrifts(true, true)).toBe(false);
   });
 });
 

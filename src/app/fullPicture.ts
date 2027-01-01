@@ -1,13 +1,12 @@
 /** The full renderer as the game's picture (picture.ts): the render core, every feature, the quality profile. */
-import { coreOf, createRenderer } from '@/render/core';
-import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
+import { coreOf, createFullRenderer, DEFAULT_STREAMER_OPTIONS } from '@/render/full';
 import { createGpuBallast } from './ballast';
 import { createGameFeatures, type GameFeatures } from './features';
 import { prepareAppGraphics, startAppGraphics } from './graphics';
 import type { Picture, PictureDeps } from './picture';
 
 export async function createPicture({ canvas, gpu, defs, settings, reportError }: PictureDeps): Promise<Picture> {
-  const renderer = await createRenderer(canvas, gpu, defs, {
+  const renderer = await createFullRenderer(canvas, gpu, defs, {
     onError: reportError,
     perfFeatures: settings.perfFeatures,
     quality: settings.renderScale !== null ? { renderScaleMin: settings.renderScale, renderScaleMax: settings.renderScale } : {},
@@ -23,6 +22,12 @@ export async function createPicture({ canvas, gpu, defs, settings, reportError }
     uploadBudget: { tiles: DEFAULT_STREAMER_OPTIONS.uploadTiles, ms: DEFAULT_STREAMER_OPTIONS.uploadMs },
     features: (deps) => (made = createGameFeatures({ ctx, ...deps })),
     settings: null,
+    pace: {
+      hz: Infinity,
+      drawn: () => undefined,
+      atFloor: () => renderer.governorState().atFloor,
+      steady: () => true,
+    },
     full: {
       renderer,
       get features() {

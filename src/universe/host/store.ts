@@ -10,12 +10,13 @@ import { TPS } from '../records';
 import { byId, type HostedIsland } from './api';
 import { bytesOfText, type FarKind, type FarRow, type Figures, textOfBytes } from './documents';
 import { addDoc, addOptionsOf, epochOf, eventDoc, eventOfDoc, flushRun, orbitDoc, orbitOfDoc, rowBytes } from './journal';
+import { peopleBack } from './people';
 import { fillByRule, ReplayLanding, replayRow } from './replay';
 import { seatDoc, seatOfDoc } from './seats';
 import { figuresOf } from './states';
 import { waitsForTerrain } from './terrain';
 import type { Arriving } from './transfers';
-import { farSetOf, inOrder, orderOf } from './world';
+import { farSetOf, inOrder, islandOfMember, orderOf } from './world';
 
 /** What the store holds of a vessel the host keeps outside every island (the `far` document and the vessel's own): compared at every batch, member by member, with the object as it stands. */
 export interface FarWritten {
@@ -124,6 +125,16 @@ export function changedAtRest(host: HostImpl, vesselId: string, clockId: string)
   host.unwrittenFars.add(clockId);
 }
 
+/** Something was done to a vessel that nobody sees by its parts and links: what it holds goes into its document with the next batch. */
+export function deedDone(host: HostImpl, vesselId: string): void {
+  const clockId = host.home.get(vesselId);
+  const h = clockId === undefined ? islandOfMember(host, vesselId) : null;
+  if (clockId !== undefined) changedAtRest(host, vesselId, clockId);
+  else if (h) touch(host, h);
+  else return;
+  host.deeds.add(vesselId);
+}
+
 /** What the host keeps beside an island, as the document `hosted/<id>` (a list: it is written with every batch of a control tick). */
 export function hostedDoc(host: HostImpl, h: HostedIsland): HostedDoc {
   // (The tick formation last looked at is written as HOW FAR BEHIND THE ISLAND'S TICK it is, 0 at every landing and
@@ -165,7 +176,27 @@ export function writeCheckpoint(host: HostImpl, h: HostedIsland, bytes: Uint8Arr
 /** The documents of the members of an island, for the next batch: of those something was done to, and with `again` of every one that is at a place to go back to. */
 function writeDocuments(host: HostImpl, h: HostedIsland, again: boolean): void {
   if (host.cadence === null) return;
-  for (const { vessel, bornTick } of h.island.members) if (!host.clones.has(vessel) && host.u.vessels.get(vessel.id)?.islandId === h.id) host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again);
+  for (const { vessel, bornTick } of h.island.members) {
+    if (!isItself(host, h, vessel)) continue;
+    host.documents.flies(vessel, h.island.stateOf(vessel.id), h.island.bodyId, h.island.tick, bornTick, again, host.deeds.delete(vessel.id));
+  }
+}
+
+/** Not a copy made for the island. (One that nobody flies stands there as itself beside one that somebody does, and its row names no island.) */
+function isItself(host: HostImpl, h: HostedIsland, vessel: Vessel): boolean {
+  const holder = host.u.vessels.get(vessel.id)?.islandId;
+  return !host.clones.has(vessel) && (holder === h.id || holder === null);
+}
+
+/** What a build that cannot read the islands would find somewhere else than where it is now: it is under thrust, in the air, or on a coast that is open or meets something. */
+export function underWay(host: HostImpl): { vessel: Vessel; island: Island }[] {
+  const out: { vessel: Vessel; island: Island }[] = [];
+  for (const h of host.islands.values()) {
+    for (const { vessel } of h.island.members) {
+      if (isItself(host, h, vessel) && !host.documents.mayStay(vessel, h.island.stateOf(vessel.id)!, h.island.bodyId, h.island.tick)) out.push({ vessel, island: h.island });
+    }
+  }
+  return out;
 }
 
 /**
@@ -246,10 +277,12 @@ export function writeAhead(host: HostImpl): void {
   if (host.cadence === null) {
     host.unwrittenFars.clear();
     host.farTouched.clear();
+    host.deeds.clear();
     return;
   }
   // (Nothing to look at while no far set was touched and no vessel is, or was written as, on its way to an island.)
   if (host.unwrittenFars.size > 0 || host.arriving.size > 0 || host.arrivingWritten.size > 0) writeFars(host);
+  host.deeds.clear();
   host.documents.close();
 }
 
@@ -322,7 +355,7 @@ export function writeFars(host: HostImpl): void {
         setFromCom(vessel, s.r, s.v);
       } else if (kind === 'rails' && vessel.hold !== null) host.fars.get(clockId)?.sync(object as FarObject, tick);
       // (What is under way is stored as it flies, beside the document it goes back to when a later build cannot read it.)
-      if (kind !== 'rails') host.documents.flies(vessel, null, bodyId, tick, bornTick, false);
+      if (kind !== 'rails') host.documents.flies(vessel, null, bodyId, tick, bornTick, false, host.deeds.has(id));
       if (kind === 'rails' && host.documents.rests(vessel, bodyId, tick, bornTick)) {
         const env = host.fars.get(clockId)!.envOf(object as FarObject, tick / TPS);
         env.sunDir = vessel.sun.dir;
@@ -367,8 +400,7 @@ export function writeFars(host: HostImpl): void {
   for (const id of new Set([...host.farTouched, ...host.arrivingWritten])) {
     const w = host.farWritten.get(id);
     const home = host.home.get(id);
-    const away = host.documents.awayAs(id) !== undefined;
-    if (away && home !== undefined) {
+    if (home !== undefined && host.documents.awayAs(id) !== undefined) {
       host.farTouched.delete(id);
       continue;
     }
@@ -376,7 +408,7 @@ export function writeFars(host: HostImpl): void {
     if (home !== undefined && !host.unwrittenFars.has(home)) {
       if (w?.kind !== 'arriving' && (!w || w.clockId === home)) continue;
     } else host.farTouched.delete(id);
-    if ((w || away) && !seen.has(id)) gone.push(id);
+    if (!seen.has(id) && host.docs.has(`far|${id}`)) gone.push(id);
   }
   // (By vessel id: the order the vessels came to be held in is not state.)
   for (const id of gone.sort(byId)) {
@@ -590,6 +622,7 @@ export function recloned(host: HostImpl, h: HostedIsland): void {
 export function replayTail(host: HostImpl, h: HostedIsland): boolean {
   const tail = h.tail;
   if (!tail) return true;
+  h.island.replays = true;
   // (The rule `runPass` steps by. Asking is the request.)
   const waits = (island: Island): boolean => island.terrainHeld();
   let done = 0;
@@ -636,6 +669,7 @@ export function settleRestored(host: HostImpl, h: HostedIsland): void {
   }
   if (!host.unlisted.delete(h.id) && h.upkeepTick >= 0 && !host.neighbours.has(h.id)) host.neighbours.set(h.id, { tick: h.upkeepTick, bodyId: h.island.bodyId, ids: [] });
   recloned(host, h);
+  peopleBack(host, h);
 }
 
 /**

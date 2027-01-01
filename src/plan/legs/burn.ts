@@ -14,6 +14,7 @@ const SAY: Readonly<Record<Why, readonly [now: string, next: string]>> = {
   lower: ['Lowering the orbit', 'Lower the orbit'],
   turn: ['Turning the orbit', 'Turn the orbit'],
   transfer: ['Leaving for the other body', 'Leave for the other body'],
+  meet: ['Setting course for the other ship', 'Set course for the other ship'],
   correct: ['Correcting the path', 'Correct the path'],
   capture: ['Braking into orbit', 'Brake into orbit'],
   deorbit: ['Braking out of orbit', 'Brake out of orbit'],
@@ -155,8 +156,10 @@ class Burner {
     const dir = this.held ?? (size > 0 ? v3.scale(missing, 1 / size) : v3.fromTuple(b.dir));
     const along = v3.dot(missing, dir);
 
-    const { error, ...stick } = steer(s.q, s.w, this.aim?.axis ?? v3.fromTuple(b.axis), this.aim?.dir ?? dir, turning(caps, lit), turnRate(caps));
+    const { axis, dir: to } = this.aim ?? { axis: v3.fromTuple(b.axis), dir };
+    const { error, ...stick } = steer(s.q, s.w, axis, to, turning(caps, lit), turnRate(caps));
     Object.assign(c, stick);
+    out.aims = { axis: v3.toTuple(axis), dir: v3.toTuple(to) };
     if (s.configuration['rcs'] === false && this.may(tick)) out.acts.push({ action: 'rcs', arg: { kind: 'none' } });
 
     if (b.by === 'rcs' || this.shut) return lit ? 'going' : this.trim(tick, s, caps, missing, error, out);

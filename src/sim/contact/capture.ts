@@ -16,12 +16,15 @@
  * ROLL ZERO is where the two ports' roll references coincide (one port is the other turned half round about
  * its own +X axis); the allowed positions are the multiples of `capture.rollStepDeg` from there. The measure
  * is the same from either side (a face-to-face pair turned about has the same roll).
+ * TWO KEYED PORTS (both have an `up`, `meeting`) are measured by their ups and have ONE allowed position, up beside up.
+ * (By the parts' x axes two upright doors that face each other would read half a turn apart.)
  *
  * Only DIFFERENCES of the two vessels' states enter: in an island frame about a reference orbit, at 30 AU as
  * in low orbit, every number is metres between the two craft.
  */
-import type { DockingPortModuleDef } from '@/core/contracts/defs';
+import type { DockingPortModuleDef, PartDef } from '@/core/contracts/defs';
 import type { CaptureLimit } from '@/core/contracts/sim';
+import { facesFit, facesOf, type PartFace } from '@/core/defs/sockets';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -43,6 +46,25 @@ export function portFrame(part: PartRuntime, module: DockingPortModuleDef): Port
   if (v3.len(u) < 1e-6) u = v3.reject(quat.rotate(part.rot, { x: 0, y: 0, z: 1 }), n);
   const p = quat.rotate(part.rot, { x: node.pos[0], y: node.pos[1], z: node.pos[2] });
   return { pos: { x: p.x + part.pos.x, y: p.y + part.pos.y, z: p.z + part.pos.z }, n, u: v3.normalize(u) };
+}
+
+/** A port as a face of its part. */
+function faceOf(def: PartDef, module: DockingPortModuleDef): PartFace {
+  const face = facesOf(def).find((f) => f.port && f.node === module.node);
+  if (!face) throw new Error(`${def.id}: its docking port names the attach node "${module.node}", which the part does not have`);
+  return face;
+}
+
+/** How two ports are judged against each other: the frame of each, and the envelope of the pair with its roll step. */
+export function meeting(a: PartRuntime, pa: DockingPortModuleDef, b: PartRuntime, pb: DockingPortModuleDef): { fa: PortFrame; fb: PortFrame; envelope: DockingPortModuleDef['capture'] } {
+  const fa = portFrame(a, pa);
+  const fb = portFrame(b, pb);
+  const envelope = pairEnvelope(pa, pb);
+  const upA = faceOf(a.def, pa).up;
+  const upB = faceOf(b.def, pb).up;
+  if (upA === null || upB === null) return { fa, fb, envelope };
+  const upright = (f: PortFrame, p: PartRuntime, up: Vec3): PortFrame => ({ ...f, u: v3.normalize(v3.reject(quat.rotate(p.rot, up), f.n)) });
+  return { fa: upright(fa, a, upA), fb: upright(fb, b, upB), envelope: { ...envelope, rollStepDeg: 360 } };
 }
 
 /** What stands between two port frames (the header has each definition). Lengths m, speeds m/s, angles rad, rates rad/s. */
@@ -116,8 +138,8 @@ export function pairEnvelope(a: DockingPortModuleDef, b: DockingPortModuleDef): 
     maxLateral: Math.min(p.maxLateral, q.maxLateral),
     maxAngleDeg: Math.min(p.maxAngleDeg, q.maxAngleDeg),
     maxRollDeg: Math.min(p.maxRollDeg, q.maxRollDeg),
-    // (Two ports of one type have one step; of two steps the finer is a position of neither port in general: the first port's stands.)
-    rollStepDeg: p.rollStepDeg,
+    // Of two steps that go into each other the wider is the one both ports have.
+    rollStepDeg: Math.max(p.rollStepDeg, q.rollStepDeg),
     minClosing: Math.max(p.minClosing, q.minClosing),
     maxClosing: Math.min(p.maxClosing, q.maxClosing),
     maxLateralSpeed: Math.min(p.maxLateralSpeed, q.maxLateralSpeed),
@@ -147,11 +169,11 @@ export function missedLimit(m: PortMeasure, e: DockingPortModuleDef['capture']):
   return null;
 }
 
-/** Two port modules can mate: the same type, and genders that fit (androgynous with androgynous, active with passive). */
-export function portsCompatible(a: DockingPortModuleDef, b: DockingPortModuleDef): boolean {
-  if (a.portType !== b.portType) return false;
-  if (a.gender === 'androgynous' || b.gender === 'androgynous') return a.gender === b.gender;
-  return a.gender !== b.gender;
+/** Two ports can mate: classes that fit, and genders that do (androgynous with androgynous, active with passive). */
+export function portsCompatible(a: PartDef, pa: DockingPortModuleDef, b: PartDef, pb: DockingPortModuleDef): boolean {
+  if (!facesFit(faceOf(a, pa), faceOf(b, pb))) return false;
+  if (pa.gender === 'androgynous' || pb.gender === 'androgynous') return pa.gender === pb.gender;
+  return pa.gender !== pb.gender;
 }
 
 // ------------------------------------------------------------------ the island's item between two ports

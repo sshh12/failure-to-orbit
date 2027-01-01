@@ -37,7 +37,7 @@ const ICONS = {
  * map's interface scale: 1 at 720p, 1.5 at 1080p), so the panel keeps its size relative to the HUD beside it.
  */
 const STYLE_UI = `
-.fto-map-panel { position: absolute; z-index: 20; width: 248px; padding: 9px 10px 8px; box-sizing: border-box;
+.fto-map-panel { position: absolute; z-index: 20; pointer-events: auto; width: 248px; padding: 9px 10px 8px; box-sizing: border-box;
   background: ${HUD.panel}; border: 1px solid ${HUD.line}; border-radius: 7px;
   font: 600 13px/1.25 ${MAP_FONT_FAMILY}; font-variant-numeric: tabular-nums; color: ${HUD.text}; user-select: none;
   box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45); }
@@ -173,7 +173,7 @@ export class NodePanel {
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           apply();
-          input.select();
+          input.blur();
         } else if (e.key === 'Escape') {
           // Revert before leaving the field, so the change event that blur fires finds nothing to apply.
           input.value = this.committed.get(field) ?? '';
@@ -181,6 +181,10 @@ export class NodePanel {
         }
       });
     }
+    // (A pressed button would keep the keys and the camera from the flight until something else is pressed.)
+    el.addEventListener('click', (e) => {
+      if (e.detail > 0 && e.target instanceof Element && e.target.closest('button')) (doc.activeElement as HTMLElement | null)?.blur();
+    }, true);
     // Typing must not reach the flight key bindings; pointer events must not reach the scene.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) el.addEventListener(type, (e) => e.stopPropagation());
     el.addEventListener('pointerenter', () => this.controller.setPanelHover(true));

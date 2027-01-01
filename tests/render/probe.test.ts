@@ -86,7 +86,8 @@ async function run(name: string, search: string, change: (w: World, device: GPUD
     who: (gpu, why) => ({ ...WHO, webgpu: gpu ? 'core' : null, why }),
     now: () => performance.now(),
     async frame() {
-      for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+      // (What a picture waits for is made in real time: a slow machine has that long for it as well.)
+      for (const from = performance.now(); performance.now() - from < 6; ) await new Promise((r) => setImmediate(r));
       // (The long steps go by in seconds, what is on its way in tenths.)
       return (clock += /^(walking|room)/.test(told.at(-1) ?? '') ? 1000 : 100);
     },

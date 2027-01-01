@@ -1,0 +1,208 @@
+{
+  "id": "pelican-45",
+  "name": "Meridian / Pelican 45 tanker",
+  "kind": "launcher",
+  "uses": [
+    {
+      "assembly": "meridian-core",
+      "prefix": "core",
+      "parent": "us-interstage",
+      "parentNode": "bottom",
+      "node": "top"
+    },
+    {
+      "assembly": "payload-fairing-6m6",
+      "prefix": "fr",
+      "parent": "us-m3",
+      "parentNode": "top",
+      "node": "bottom"
+    },
+    {
+      "assembly": "meridian-m3-stage",
+      "prefix": "us",
+      "parent": "adapter",
+      "parentNode": "bottom",
+      "node": "top"
+    }
+  ],
+  "padInterface": {
+    "class": "heavy",
+    "umbilicals": [
+      {
+        "y": -8,
+        "radius": 3.3
+      },
+      {
+        "y": -30,
+        "radius": 4.5
+      },
+      {
+        "y": -60,
+        "radius": 4.5
+      }
+    ]
+  },
+  "parts": [
+    {
+      "id": "ring",
+      "def": "avionics-ring-4",
+      "parent": null,
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "port",
+      "def": "dock-port-c",
+      "parent": "ring",
+      "parentNode": "top",
+      "node": "bottom",
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "tank",
+      "def": "egret-tank",
+      "parent": "ring",
+      "parentNode": "bottom",
+      "node": "top",
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "quad-1",
+      "def": "rcs-quad-440",
+      "parent": "tank",
+      "position": [
+        0,
+        2.6,
+        2.9
+      ],
+      "rotationDeg": [
+        -90,
+        180,
+        0
+      ],
+      "symmetry": {
+        "group": "quad",
+        "index": 0,
+        "count": 4,
+        "mode": "radial"
+      },
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "quad-2",
+      "def": "rcs-quad-440",
+      "parent": "tank",
+      "position": [
+        2.9,
+        2.6,
+        0
+      ],
+      "rotationDeg": [
+        -90,
+        270,
+        0
+      ],
+      "symmetry": {
+        "group": "quad",
+        "index": 1,
+        "count": 4,
+        "mode": "radial"
+      },
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "quad-3",
+      "def": "rcs-quad-440",
+      "parent": "tank",
+      "position": [
+        0,
+        2.6,
+        -2.9
+      ],
+      "rotationDeg": [
+        -90,
+        0,
+        0
+      ],
+      "symmetry": {
+        "group": "quad",
+        "index": 2,
+        "count": 4,
+        "mode": "radial"
+      },
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "quad-4",
+      "def": "rcs-quad-440",
+      "parent": "tank",
+      "position": [
+        -2.9,
+        2.6,
+        0
+      ],
+      "rotationDeg": [
+        -90,
+        90,
+        0
+      ],
+      "symmetry": {
+        "group": "quad",
+        "index": 3,
+        "count": 4,
+        "mode": "radial"
+      },
+      "stageGroup": "tanker"
+    },
+    {
+      "id": "adapter",
+      "def": "meridian-payload-adapter",
+      "parent": "tank",
+      "parentNode": "bottom",
+      "node": "top",
+      "stageGroup": "adapter"
+    }
+  ],
+  "stageGroups": [
+    {
+      "id": "tanker",
+      "label": "Pelican 45"
+    },
+    {
+      "id": "adapter",
+      "label": "Payload adapter"
+    }
+  ],
+  "stages": [
+    {
+      "label": "Tanker separation",
+      "icon": "decoupler",
+      "actions": [
+        {
+          "kind": "decouple",
+          "part": "adapter"
+        },
+        {
+          "kind": "enableRcs",
+          "parts": [
+            "quad-1",
+            "quad-2",
+            "quad-3",
+            "quad-4"
+          ],
+          "delay": 0.5
+        }
+      ]
+    }
+  ],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cockpit": null,
+  "cameras": {
+    "chase": {
+      "defaultDistance": 140,
+      "minDistance": 8,
+      "maxDistance": 3000
+    }
+  }
+}

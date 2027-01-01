@@ -566,6 +566,8 @@ export interface VesselPose {
   prevQ: Quat;
   /** The vessel has stood still on its body for a few frames: a body-fixed shadow caster. Absent = it moves. */
   atRest?: boolean;
+  /** Of a thing that stands about: how far it comes over its body in a frame, m; the same number while it goes on as it does. */
+  moved?: number;
 }
 
 export interface LocalLight {
@@ -676,6 +678,18 @@ export interface FrameContext {
   vesselPose(id: string): VesselPose | undefined;
   /** The star as seen from the camera: unit direction (ROOT axes), illuminance (lux), colour, angular radius. */
   sun: { dirRoot: Vec3; illuminance: number; color: Vec3Tuple; angularRadius: number; bodyId: string };
+  /**
+   * How much of the star's disc lights what stands at the camera, 0..1: what the bodies and their rings leave of it, and
+   * nothing while ground far off (a mountain at the limb) keeps it from there, read from the shadow maps a few frames late.
+   * What asks whether it is day, or lights something at the camera without a shadow of its own, goes by it.
+   */
+  sunShare: number;
+  /**
+   * By night, where the shadow maps near the camera hold the shadows of a moon's or planet's light: the unit direction to
+   * it (ROOT axes). A feature that chooses what it casts, or what may still be seen of a shadow, goes by it; absent, by
+   * the star's direction. Set before `prepare`.
+   */
+  shadowDirRoot?: Vec3;
   /** Multiply photometric radiance by this before writing to the HDR target (then clamp with writeHdr). */
   exposure: number;
   ev100: number;

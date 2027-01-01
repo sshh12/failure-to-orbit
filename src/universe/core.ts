@@ -9,13 +9,18 @@
  * gets round to calling `run`, and nothing depends on how often it does.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { AccountId, OwnerId, PrincipalId } from '@/core/contracts/ids';
+import type { FrameRef } from '@/core/contracts/frames';
+import { WORLD_OWNER, type AccountId, type CrewId, type OwnerId, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
+import type { PersonDoc } from '@/core/contracts/person';
+import type { SettlementDoc } from '@/core/contracts/settlement';
+import type { Booking, Crew, RosterSlot } from '@/core/contracts/things';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
 import { makeOrbit } from '@/sim/orbit';
 import { TICK_FOR_EVER, chainStateAt, createChain, extendChain, orbitClearForEver, rootPosition, rootVelocity, type ForecastChain } from '@/sim/orbit/conjunction';
+import { craftIdOf, WorldRoster } from '@/sim/world/roster';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { crewsOf, ownersBehind, type Crews } from './access';
@@ -61,6 +66,26 @@ export class RecordMap<V, K extends string = string> extends Map<K, V> {
     if (this.mark) for (const key of this.keys()) this.mark(key);
     super.clear();
   }
+}
+
+/** Somebody on foot, in a seat or in a bed: where they are when nobody steps them. */
+export interface PersonRec {
+  doc: PersonDoc;
+  /** The island that has them now; null: only the document. */
+  island: string | null;
+  /** Up-time their last session went; null while connected. */
+  goneUpMs: number | null;
+}
+
+/** What a host of real islands knows of the present that no row says: shapes, and where whoever moves is now. */
+export interface Present {
+  /**
+   * What stands or moves on the live clock where these would stand, the deepest first: vessels by id, modules of towns by name, and
+   * people. The vessels stand as their rows say. None of them is in the way of another.
+   */
+  inTheWay(vesselIds: readonly string[], personIds: readonly PersonId[]): { vessels: { id: string; depth: number }[]; places: { name: string; depth: number }[]; persons: PersonId[] };
+  /** Where somebody's soles are, in the axes of a body that turns with it; null when no body carries them. */
+  whereIs(person: PersonId): { bodyId: string; p: Vec3; up: Vec3 } | null;
 }
 
 /** Changed rows kept for a reader that does not come back; past it the reader looks at every row again. */
@@ -184,6 +209,8 @@ export interface UniverseDeps {
    * a height that depends on which tiles happen to be resident.
    */
   terrainHeight?: CoarseHeightFn | null;
+  /** The ground feet meet, m over the body's reference radius; null where it is not loaded, never a coarser one. Absent: nobody comes in on the ground. */
+  ground?: (bodyId: string, dir: Vec3) => number | null;
   /** Issues the ids of launched craft. Default: a seeded counter per vehicle (tests and replays are reproducible). */
   craftIds?: CraftIdSource;
   /**
@@ -329,6 +356,8 @@ export class UniverseCore {
     this.touch('session', id);
     this.touch('input', id);
   });
+  /** Everybody with a body, wherever they are, by person id. */
+  readonly persons = new RecordMap<PersonRec, PersonId>().watched((id) => this.touch('person', id));
   /** Forecast chains and coasts that somebody needed, by vessel id (U14: lazy). */
   readonly chains = new RecordMap<ForecastChain>().watched((id) => this.touch('chain', id));
   /** Documents being made (`reading`), nested. */
@@ -367,13 +396,23 @@ export class UniverseCore {
     (vesselId) => this.vessels.get(vesselId)?.crafts.map((c) => c.craftId) ?? [],
     (text) => this.effect({ kind: 'log', what: 'carrier', detail: text }),
   );
-  /** Who is in a crew with whom. */
+  /** The crews, as they are written down (./crews.ts), and who is in one with whom as those say. */
+  readonly crewBook = new RecordMap<Crew, CrewId>().watched((id) => this.touch('crew', id));
   crews: Crews = crewsOf([]);
+  /** The world's things that are not as its data has them, by `<entry>/<k>` (./rosterKeeper.ts). */
+  readonly slots = new RecordMap<RosterSlot>().watched((key) => this.touch('rosterSlot', key));
+  /** Who is about to use a place (./bookings.ts). */
+  readonly booked = new RecordMap<Booking>().watched((key) => this.touch('booking', key));
+  /** Where the world's own things are while nobody uses them, and the spots of its places. */
+  readonly roster: WorldRoster;
+  readonly ground: NonNullable<UniverseDeps['ground']>;
   /** Wall time of the last expiry sweep, and the total outage the deadlines were extended by, ms. */
   lastSweepWallMs: number | null = null;
   /** The pads of every site, by `site/pad`, and the launch requests that wait for one, in order of arrival (5.9). */
   readonly pads = new Map<string, PadRec>();
   private waiting: QueueEntry[] = [];
+  /** Nobody is put on a pad for now: whoever waits for one keeps their place, here and over a restart. */
+  launchesHeld = false;
   /** Issues the ids of launched craft (a seeded source locally; the server's own). */
   craftIds: CraftIdSource;
   /** How many craft ids the directory's own source has issued, by vehicle (the default of `craftIds`: stored, `meta/ids`). */
@@ -391,6 +430,21 @@ export class UniverseCore {
   effects: Effect[] = [];
   /** A host of real islands is attached (`UniverseHost`): it writes the islands' journals, in the order of its calls. */
   hostJournals = false;
+  /** Whoever keeps the towns (./settlements.ts); null: there are none. All places are in the axes of the body. */
+  towns: {
+    placedBy(accountId: AccountId): number;
+    /** A town or station as it stands now; null: there is none of that id. */
+    now(id: SettlementId): { doc: SettlementDoc } | null;
+    forget(id: SettlementId): void;
+    /** Somebody can stand at `p` with no module in their way. */
+    hasRoom(bodyId: string, p: Vec3): boolean;
+    /** A module stands within `reach` of a point of the ground. The height there is not asked: it may not be known. */
+    standsNear(bodyId: string, dir: Vec3, reach: number): boolean;
+    /** Where a part of a module is now; null: there is no such module. */
+    frame(ref: Extract<FrameRef, { kind: 'part' }>): { bodyId: string; p: Vec3 } | null;
+  } | null = null;
+  /** Set by that host. Null: rows are all there is, and a landed one is its footprint. */
+  present: Present | null = null;
   /**
    * What the attached host has to write with the next batch and has not handed over yet (the steps an island
    * made since its last journal row, a checkpoint that is due, what it keeps beside its islands and of the
@@ -456,6 +510,8 @@ export class UniverseCore {
     this.shared = deps.shared === true;
     this.warmsPads = deps.warmsPads === true;
     this.vehicleFacts = deps.vehicleFacts ?? null;
+    this.ground = deps.ground ?? (() => null);
+    this.roster = new WorldRoster(deps.defs, { slot: (entry, k) => this.slotNow(entry, k), ground: this.ground, settlement: () => null });
     // Without a state-only surface from the host, every ground-related decision (a horizon, a fate) uses the
     // TOP of the body's declared elevation range: conservative, and never a height query on a body that
     // may not be loaded.
@@ -604,6 +660,12 @@ export class UniverseCore {
 
   liveTick(): number {
     return scheduleTick(this.live, this.up);
+  }
+
+  /** What has become of a place of the world's things. One whose vessel is gone is empty, though nobody has written it down yet. */
+  private slotNow(entry: string, k: number): RosterSlot | null {
+    const slot = this.slots.get(`${entry}/${k}`);
+    return slot?.state === 'out' && this.carriers.of(craftIdOf(entry, slot.n)) === null ? { ...slot, state: 'away' } : (slot ?? null);
   }
 
   /** The tick the members of a clock are at for every interaction: its committed tick (U7). */
@@ -1012,7 +1074,7 @@ export class UniverseCore {
       rec.vy = coast.v.y;
       rec.vz = coast.v.z;
     }
-    rec.crafts = rec.crafts.map((c) => ({ ...c, joinedTick: c.joinedTick - back }));
+    rec.crafts = rec.crafts.map(({ broughtBy: _, ...c }) => ({ ...c, joinedTick: c.joinedTick - back }));
     if (rec.restSinceTick !== null) rec.restSinceTick -= back;
     if (rec.clearedTick !== null) rec.clearedTick -= back;
     if (rec.liftoffTick !== null) rec.liftoffTick -= back;
@@ -1152,7 +1214,8 @@ export class UniverseCore {
     // (The store drops the live part with the row.)
     this.changed.written.get('mirror')?.delete(rec.id);
     this.write({ kind: 'removed', vesselId: rec.id, reason, wallMs: this.wall });
-    for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
+    // (What was anchored has not ended: it stands in a town.)
+    if (reason !== 'anchored') for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
     this.effect({ kind: 'removed', vesselId: rec.id, reason, tick });
   }
 
@@ -1163,8 +1226,9 @@ export class UniverseCore {
    * no command and is no ship: its end is no news of the ship.
    */
   shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
-    if (!isCraft(this, craft)) return;
-    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
+    // (One of the world's things that is put away has gone home.)
+    if (!isCraft(this, craft) || (craft.ownerId === WORLD_OWNER && reason === 'recovered')) return;
+    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null && !this.crews.has(craft.ownerId) ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
     if (craft.ownerId === null) return;
     for (const owner of ownersBehind(this, craft.ownerId)) {
       // (A pad's roll-back is told at once to whoever has a session.)
@@ -1414,6 +1478,8 @@ export class UniverseCore {
 
   /** The advance policy of one craft, ticks (U2): its owner's value, else the default of its kind; never past the guard band. */
   advancePolicyTicks(craft: Craft): number {
+    // (What is the world's is nowhere but in the present.)
+    if (craft.ownerId === WORLD_OWNER) return 0;
     const t = this.rules.time;
     const seconds = craft.advanceLimit ?? (craft.station ? t.advanceLimitStation : t.advanceLimitDefault);
     return ticksOf(Math.min(seconds, t.leadCap - t.advanceGuardBand));

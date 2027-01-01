@@ -8,7 +8,8 @@
  * U5 pairs with their clearing timers; capture constraints with their timers; what the pair pass remembers of the contacts; admitted copies with their
  * old heads and reservation state; the pending merge tick; per pilot the latched controls, the hold
  * direction, the velocity reference, the craft she sits in and her control point; the jump in force; and the inputs queued for ticks
- * the island has not reached. It carries NO clock base and no phase of the control tick
+ * the island has not reached; the settlements near it by id, revision and the joints under way; the people in it, each with where their
+ * frame was when they were last stepped. It carries NO clock base and no phase of the control tick
  * or of the sun sample: those are fixed functions of the tick (src/sim/clock.ts).
  *
  * Layout: `FSPI`, u16 version, the defsHash it was written under, the island's id, the BODY as one length-prefixed block,
@@ -20,15 +21,18 @@
  * mode), the previous pose of presentation interpolation (the first frame after a restore is not
  * interpolated), terrain requests (they are issued again at the next control tick) and counters.
  */
-import type { Flow } from '@/core/contracts/assembly';
+import type { FlowAsk } from '../assembly/flow';
 import type { ActionArg, Controls } from '@/core/contracts/control';
 import type { PartKey } from '@/core/contracts/ids';
 import type { PersonOp } from '@/core/contracts/person';
+import type { JointDrive } from '@/core/contracts/settlement';
 import type { Vec3 } from '@/core/math/vec3';
 import { hashLibrary } from '@/core/defs/hash';
 import { TICKS_PER_SECOND } from '../clock';
 import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
+import type { Fixture } from '../settlement/types';
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
+import { readPerson, rQuat, wQuat, writePerson } from '../person/codec';
 import { Reader, Writer } from '../vessel/codec';
 import { poseLeaves, sameLeaf, setVesselLeaves, vesselLeaves } from '../vessel/leaves';
 import type { IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, NascentOrigin, ReservationState, StepMode } from './api';
@@ -38,6 +42,7 @@ import type { IslandImpl } from './island';
 import { fresh, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
 import { setReference } from './reference';
+import { seenNow, type Somebody } from './persons';
 import { Seat } from './seats';
 import type { RailsEvent, RailsEventKind } from './rails';
 import { orbitOf } from './rails';
@@ -47,7 +52,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 13;
+export const ISLAND_CODEC_VERSION = 18;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -63,7 +68,8 @@ const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter',
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
-const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use'];
+type PathArg = Extract<ActionArg, { kind: 'path' }>;
+const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use', 'path'];
 
 const indexIn = <T>(list: readonly T[], x: T, what: string): number => {
   const i = list.indexOf(x);
@@ -132,6 +138,17 @@ const wOptKey = (w: Writer, key: PartKey | null): void => {
 };
 const rOptKey = (r: Reader): PartKey | null => (r.bool() ? rKey(r) : null);
 
+/** A joint under way, started at a tick of the island (`setFixtureState` takes no other). */
+function wDrive(w: Writer, d: JointDrive): void {
+  wKey(w, d.key);
+  wStr(w, d.joint);
+  w.num(d.from);
+  w.num(d.to);
+  w.num(d.rate);
+  w.f64('tick' in d.at ? d.at.tick : 0);
+}
+const rDrive = (r: Reader): JointDrive => ({ key: rKey(r), joint: rStr(r), from: r.num(), to: r.num(), rate: r.num(), at: { tick: r.f64() } });
+
 function wArg(w: Writer, a: ActionArg): void {
   w.u8(indexIn(ARG_KINDS, a.kind, 'argument'));
   if (a.kind === 'number' || a.kind === 'partNumber') w.num(a.value);
@@ -144,11 +161,16 @@ function wArg(w: Writer, a: ActionArg): void {
     wStr(w, a.verb);
     wStr(w, a.item);
   }
+  if (a.kind === 'path') wPlain(w, [a.frame, a.points, a.speeds]);
 }
 function rArg(r: Reader): ActionArg {
   const kind = fromIndex(ARG_KINDS, r.u8(), 'argument');
   if (kind === 'none') return { kind };
   if (kind === 'use') return { kind, key: rKey(r), verb: rStr(r), item: rStr(r) };
+  if (kind === 'path') {
+    const [frame, points, speeds] = rPlain(r) as [PathArg['frame'], PathArg['points'], PathArg['speeds']];
+    return { kind, frame, points, speeds };
+  }
   const value = kind === 'number' || kind === 'partNumber' ? r.num() : 0;
   if (kind === 'number') return { kind, value };
   const key = rKey(r);
@@ -296,13 +318,13 @@ function wInput(w: Writer, i: IslandInput): void {
       break;
     case 'fixtureState':
       wStr(w, i.id);
-      w.uint(i.seq);
+      w.uint(i.stateSeq);
       wPlain(w, i.patch);
       break;
     case 'flow':
-      w.bool('start' in i);
+      w.uint('start' in i ? 0 : 'stop' in i ? 1 : 2);
       if ('start' in i) wPlain(w, i.start);
-      else w.uint(i.stop);
+      else w.uint('stop' in i ? i.stop : i.drop);
       break;
     case 'person':
       wStr(w, i.account);
@@ -361,9 +383,11 @@ function rInput(r: Reader): IslandInput {
     case 'fixture':
       return { ...base, kind, id: rStr(r), revision: rOptNum(r) };
     case 'fixtureState':
-      return { ...base, kind, id: rStr(r), seq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
-    case 'flow':
-      return r.bool() ? { ...base, kind, start: rPlain(r) as Omit<Flow, 'settled'> } : { ...base, kind, stop: r.uint() };
+      return { ...base, kind, id: rStr(r), stateSeq: r.uint(), patch: rPlain(r) as Of<'fixtureState'>['patch'] };
+    case 'flow': {
+      const what = r.uint();
+      return what === 0 ? { ...base, kind, start: rPlain(r) as FlowAsk } : what === 1 ? { ...base, kind, stop: r.uint() } : { ...base, kind, drop: r.uint() };
+    }
     case 'person':
       return { ...base, kind, account: rStr(r), op: rPlain(r) as PersonOp };
     case 'joint':
@@ -490,6 +514,32 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
   const queue = island.queue.slice().sort(inputOrder);
   b.uint(queue.length);
   for (const i of queue) wInput(b, i);
+  // The settlements near it by their numbers alone: their documents come from elsewhere.
+  b.uint(island.fixtures.length);
+  for (const f of island.fixtures) {
+    wStr(b, f.id);
+    b.uint(f.revision);
+    b.uint(f.seq);
+    b.uint(f.drives.length);
+    for (const d of f.drives) wDrive(b, d);
+  }
+  // People, by their accounts. A replica is told what they do and not how they walk: of that nothing is compared.
+  b.uint(island.persons.length);
+  for (const s of island.persons) {
+    if (form !== 'authoritative') {
+      wStr(b, s.person.account);
+      continue;
+    }
+    writePerson(b, s.person);
+    const seen = seenNow(island, s);
+    b.bool(seen !== null);
+    if (seen === null) continue;
+    b.f64(seen.tick);
+    wVec(b, seen.state.o);
+    wQuat(b, seen.state.r);
+    wVec(b, seen.state.v);
+    wVec(b, seen.state.w);
+  }
 
   const out = new Writer();
   for (const m of MAGIC) out.u8(m);
@@ -916,7 +966,23 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
       island.seats.set(accountId, seat);
     }
     for (let n = r.uint(); n > 0; n--) island.queue.push(rInput(r));
-    if (r.left !== 0) throw new IslandOpError('format', `the body has ${r.left} bytes after its queue`);
+    const fixtures: Fixture[] = [];
+    for (let n = r.uint(); n > 0; n--) {
+      const [id, revision, seq] = [rStr(r), r.uint(), r.uint()];
+      const drives: JointDrive[] = [];
+      for (let k = r.uint(); k > 0; k--) drives.push(rDrive(r));
+      const body = deps.settlements?.(id, revision) ?? null;
+      fixtures.push({ id, revision, seq, drives, body, made: body === null ? -1 : revision });
+    }
+    island.fixtures = fixtures;
+    const persons: Somebody[] = [];
+    for (let n = r.uint(); n > 0; n--) {
+      const person = readPerson(r);
+      const seen = r.bool() ? { tick: r.f64(), bodyId: island.bodyId, reference: island.reference?.tick ?? null, state: { o: rVec(r), r: rQuat(r), v: rVec(r), w: rVec(r) } } : null;
+      persons.push({ person, seen });
+    }
+    island.persons = persons;
+    if (r.left !== 0) throw new IslandOpError('format', `the body has ${r.left} bytes after its people`);
     if (o.names) {
       const nr = o.names;
       for (const rec of island.recs) {

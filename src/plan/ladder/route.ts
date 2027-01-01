@@ -2,7 +2,7 @@
  * FROM ONE BODY TO ANOTHER: up to the body both belong to and down again, one body at a time. Each step is a coast to the best moment, a
  * push that leaves, and small ones on the way that keep the low point it comes to where it is wanted.
  */
-import type { BodyId } from '@/core/contracts/defs';
+import type { BodyDef, BodyId } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, Goal, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { latLonToDir } from '@/core/geo/cubeSphere';
@@ -19,6 +19,7 @@ import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
 import { craftOf } from '../requirements';
 import { span } from '../say';
+import { dvLeft } from '../state';
 import { cannotPush, inRounds, ORBIT, planeOf, poleOf } from './orbit';
 import { climb, type GoalOf, type Ladder, type LegDraft, type Rung } from './rung';
 
@@ -44,6 +45,22 @@ const SLIGHT = 0.02;
 const LOOSE = 1.1;
 /** A closed orbit that leads out this many times as far as its low point comes from another body. */
 const FAR_OUT = 10;
+
+/** What it is worth to a craft that dives into air that its plane leads over the place, m/s per rad; that the place lies where the fall ends; and that it does not meet the air as it turns toward it. */
+const ASIDE = 3000;
+const OUT_OF_REACH = 2000;
+const AGAINST = 150;
+/** From here on it is worth a push on the way, m/s. */
+const STRAYS = 300;
+/** The hour it comes at: so often in a turn of the body, no longer than so many s, it is looked for; the middle of what is in reach is worth m/s per rad, and a day less of a change m/s. */
+const LOOKS = 24;
+const LONG_DAY = 2 * 86400;
+const MIDDLE = 200;
+const SOONER = 40;
+/** The plane of one that dives is set right from here on, rad: it cannot be turned any more later. */
+const DIVES_ASLANT = 0.4 * DEG;
+/** That may take this share of what is left in its tanks. */
+const AFFORDS = 0.8;
 
 const systemOf = (w: PlanWorld): BodySystem => w.system as BodySystem;
 const nowOf = (s: PlanState): number => s.tick / TICKS_PER_SECOND;
@@ -95,6 +112,46 @@ const over = (w: PlanWorld, body: BodyInfo, ground: Vec3, later: number): Aim['w
   return v3.dot(normal, body.spin) < 0 ? v3.neg(normal) : normal;
 };
 
+/**
+ * Into the air so that the place lies where such a fall ends: some way beyond the low point, in the plane it comes in, with the body
+ * turned to there by then. Where it lies is a matter of the hour it arrives at, and of the day.
+ */
+function into(w: PlanWorld, body: BodyInfo, ground: Vec3 | null, { beyond, after }: NonNullable<BodyDef['entry']>): Pick<Aim, 'wish' | 'after' | 'astray' | 'hour' | 'day'> {
+  if (ground === null) return { wish: () => null, after: () => 0 };
+  const [least, most] = beyond.map((x) => x * DEG) as [number, number];
+  /** The plane, the same way round as now, and how far beyond the low point the place then lies, rad. */
+  const over = (way: Vec3, ut: number, now: Vec3, bend: number): { normal: Vec3; on: number } | null => {
+    const place = quat.rotate(systemOf(w).orientation(body.id, ut + after), ground);
+    const across = v3.cross(way, place);
+    if (!(v3.len(across) > 1e-6)) return null;
+    const sign = v3.dot(across, now) < 0 ? -1 : 1;
+    return { normal: v3.scale(across, sign), on: sign * v3.angle(way, place) + bend };
+  };
+  const costs = (...how: Parameters<typeof over>): { astray: number; aside: number } => {
+    const found = over(...how);
+    if (found === null) return { astray: 0, aside: 0 };
+    return { astray: OUT_OF_REACH * Math.max(0, least - found.on, found.on - most) + (v3.dot(found.normal, body.spin) < 0 ? AGAINST : 0), aside: Math.abs(found.on - (least + most) / 2) };
+  };
+  const turn = Math.min(LONG_DAY, (2 * Math.PI) / Math.max(1e-9, v3.len(body.spin)));
+  return {
+    wish: (...how) => over(...how)?.normal ?? null,
+    after: (_speed, off) => ASIDE * off,
+    astray: (...how) => costs(...how).astray,
+    day: turn,
+    hour: (way, ut, now, bend) => {
+      let best = { by: 0, cost: Infinity };
+      const look = (by: number): void => {
+        const { astray, aside } = costs(way, ut + by, now, bend);
+        const cost = astray + MIDDLE * aside + SOONER * Math.abs(by / turn);
+        if (cost < best.cost) best = { by, cost };
+      };
+      for (let i = 0; i <= LOOKS; i++) look(turn * (i / LOOKS - 0.5));
+      for (let step = turn / LOOKS / 2; step > 60; step /= 2) for (const by of [best.by - step, best.by + step]) look(by);
+      return ut + best.by;
+    },
+  };
+}
+
 /** Where the goal is, and how a craft that comes from another body is to arrive there. `dive`: straight into its air. */
 function wanted(goal: Goal, s: PlanState, w: PlanWorld): { aim: Aim; dive: boolean } | null {
   const system = systemOf(w);
@@ -116,8 +173,8 @@ function wanted(goal: Goal, s: PlanState, w: PlanWorld): { aim: Aim; dive: boole
     if (!body) return null;
     const ground = groundOf(at, s, w);
     const { entry } = body.def;
-    const wish: Aim['wish'] = ground ? over(w, body, ground, entry ? 0 : SETTLED) : () => null;
-    if (entry) return { aim: { body: body.id, low: body.radius + entry.periapsis, wish, after: () => 0 }, dive: true };
+    if (entry) return { aim: { body: body.id, low: body.radius + entry.periapsis, ...into(w, body, ground, entry) }, dive: true };
+    const wish: Aim['wish'] = ground ? over(w, body, ground, SETTLED) : () => null;
     const low = body.radius + lowOf(body.def);
     return arriving(body, low, low, wish);
   };
@@ -192,9 +249,12 @@ function follow(s: PlanState, caps: Capabilities, w: PlanWorld, whole: Aim, arri
   const near = system.body(whole.body).parentId === s.body && v3.len(s.r) < NEAR * v3.len(system.stateRelParent(whole.body, nowOf(s)).r);
   const aim = near ? lowAlone(whole) : whole;
   const beside = Math.abs(arrival.low - aim.low) > TOLERANCE;
-  const wish = aim.wish(arrival.way, arrival.ut, arrival.normal);
-  if ((beside || (wish !== null && v3.angle(wish, arrival.normal) > ASLANT)) && left > LAST) {
-    const push = correct(s, caps, w, aim);
+  const wish = aim.wish(arrival.way, arrival.ut, arrival.normal, arrival.bend);
+  const strays = (aim.astray?.(arrival.way, arrival.ut, arrival.normal, arrival.bend) ?? 0) > STRAYS;
+  if ((beside || strays || (wish !== null && v3.angle(wish, arrival.normal) > (whole.astray ? DIVES_ASLANT : ASLANT))) && left > LAST) {
+    const best = correct(s, caps, w, aim);
+    // (Who cannot pay for the plane as well still needs the low point.)
+    const push = best !== null && whole.astray && v3.len(best.dv) > AFFORDS * dvLeft(s) ? correct(s, caps, w, { ...aim, wish: () => null }) : best;
     const dv = push === null ? Infinity : v3.len(push.dv);
     if (beside && dv > ASTRAY && !unbound) return 'astray';
     if (push !== null && dv >= Math.max(WORTH, leastPush(s, caps, w))) return toBurn(s, caps, w, { why: 'correct', ...push });

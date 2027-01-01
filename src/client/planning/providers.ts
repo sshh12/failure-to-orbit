@@ -102,7 +102,7 @@ export function servePlanning(scope: PlanWorkerScope, now: () => number): void {
   };
 }
 
-/** THE PAGE'S SIDE of a planning worker (`new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`, or a pair in process for a test). */
+/** THE PAGE'S SIDE of a planning worker (worker.ts, or a pair in process for a test). */
 export function workerProvider(worker: WorkerLike, bodies: PlanBodies): PlanningProvider {
   const waiting = new Map<number, { resolve: (a: PlanAnswer) => void; reject: (e: Error) => void }>();
   let nextId = 1;
@@ -118,6 +118,11 @@ export function workerProvider(worker: WorkerLike, bodies: PlanBodies): Planning
       e.name = m.name;
       w.reject(e);
     }
+  };
+  // (An error of a request comes as its answer: here one hears that there will be none.)
+  worker.onerror = (event: { message: string }) => {
+    for (const w of waiting.values()) w.reject(new Error(`planning: the worker failed: ${event.message}`));
+    waiting.clear();
   };
   const init: PlanWorkerIn = { type: 'init', bodies };
   worker.postMessage(init);

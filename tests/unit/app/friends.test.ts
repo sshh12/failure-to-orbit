@@ -66,6 +66,8 @@ class Page {
   ahead = 0;
   warp = 1;
   now = 100;
+  /** A crew that asks the player in. */
+  crew: { crew: string; text: string } | null = null;
   private events: SimSnapshot['events'] = [];
   private cmdId = 0;
 
@@ -81,6 +83,13 @@ class Page {
     this.friends = createFriends({
       defs,
       net: { stores: { link: this.link, roster: this.roster, prompts: this.prompts, feed: this.feed, rules: new MutableStore({ time: { inviteTime: 60 } } as UniverseRules) }, universe: { quick: (phrase, to) => void this.said.push([phrase, to]) } },
+      crews: ((p: Page) => ({
+        open: () => undefined,
+        get invitation() {
+          return p.crew;
+        },
+        answer: (crew: string, yes: boolean) => (p.calls.push(['crew', crew, yes]), Promise.resolve(yes ? 'The Diggers is full' : null)),
+      }))(this),
       shared: () => this.shared,
       me: () => 'BOB',
       commands: () => commands,
@@ -308,6 +317,23 @@ describe('an invitation', () => {
     p.answered(false, 'Leave the atmosphere first');
     expect(p.notes).toEqual(['Leave the atmosphere first']);
     expect(p.friends.view.prompt).not.toBeNull();
+  });
+
+  it('into a crew waits behind what cannot wait, and is answered in the same place', async () => {
+    const p = new Page();
+    p.crew = { crew: 'crew-1', text: 'ANA asks you into the crew The Diggers' };
+    p.prompts.set([{ id: 'q1', kind: 'invite', fromCallsign: 'MIRA', text: 'MIRA invites you to their time', expiresUpMs: null, onExpire: 'decline' }]);
+    p.frame();
+    expect(p.friends.view.prompt).toMatchObject({ text: 'MIRA invites you to their time' });
+    p.prompts.set([]);
+    p.frame();
+    expect(p.friends.view.prompt).toMatchObject({ text: 'ANA asks you into the crew The Diggers', yes: 'Join' });
+    p.frame('acceptPrompt');
+    expect(p.calls).toEqual([['crew', 'crew-1', true]]);
+    await Promise.resolve();
+    expect(p.notes).toEqual(['The Diggers is full']);
+    p.friends.answer(p.friends.view.prompt!.id, false);
+    expect(p.calls[1]).toEqual(['crew', 'crew-1', false]);
   });
 
   it('Y without one says so', () => {

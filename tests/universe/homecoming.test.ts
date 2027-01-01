@@ -217,7 +217,7 @@ describe('nobody is pushed aside for a home-coming', () => {
     expect(told(rg, 'bob')).toContain('ANN has joined your time');
   });
 
-  it('on the ground: what stands in the place refuses it, whatever time it stands there at; both ships are whole after', async () => {
+  it('on the ground: what stands in the place now refuses it, by name; what stands there on a later day has to wait its turn; the ships are whole after', async () => {
     const rg = await rigged();
     const L = rg.u.liveTick();
     for (const [i, days] of [0, 1, 6].entries()) {
@@ -225,12 +225,22 @@ describe('nobody is pushed aside for a home-coming', () => {
       landed(rg, `x${i}`, 'bob', east + 1.3, L + days * DAY);
       landed(rg, `a${i}`, `ann${i}`, east, L + 3 * DAY);
       rg.seat(`ann${i}`, `a${i}`);
-      const no = ask(rg, `ann${i}`, HOME);
-      expect(no.ok, `a ship ${days} days ahead stands there`).toBe(false);
-      expect(no.reason).toMatch(/stands in this place: \d m more between the two are needed/);
-      expect(ahead(rg, `a${i}`) / DAY).toBeCloseTo(3, 2);
+      const answer = ask(rg, `ann${i}`, HOME);
+      if (days === 0) {
+        expect(answer).toMatchObject({ ok: false, reason: expect.stringMatching(/bob's .* stands in this place: \d m more between the two are needed/) });
+        expect(ahead(rg, `a${i}`) / DAY).toBeCloseTo(3, 2);
+      } else {
+        expect(answer, `a ship ${days} days ahead stands there`).toMatchObject({ ok: true });
+        expect(Math.abs(ahead(rg, `a${i}`))).toBeLessThan(TPS);
+        expect(ahead(rg, `x${i}`) / DAY).toBeCloseTo(days, 2);
+      }
       expect(rg.u.vessel(`x${i}`)!.status).toBe('passive');
     }
+    // Bob's ship of the next day wants to stand where one of them is now.
+    rg.seat('bob', 'x1');
+    expect(ask(rg, 'bob', HOME)).toMatchObject({ ok: false, reason: expect.stringMatching(/ANN1's .* stands in this place/) });
+    await rg.fly(2);
+    expect(rg.fates).toEqual([]);
     // A neighbour thirty metres off is a neighbour.
     landed(rg, 'n', 'cat', 630, L);
     landed(rg, 'c', 'cy', 600, L + DAY);

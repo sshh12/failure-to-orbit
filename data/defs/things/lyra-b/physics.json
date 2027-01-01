@@ -1,0 +1,13 @@
+{
+  "name": "Lyra-B methalox landing engine",
+  "category": "engine",
+  "dryMass": 120,
+  "comOffset": [0, -0.4, 0],
+  "inertiaShape": { "kind": "solidCylinder", "r": 0.24, "h": 1.13 },
+  "crashTolerance": 2,
+  "joint": { "maxAccelG": 10 },
+  "thermal": { "surfaces": [{ "area": 1.95, "normal": "axisym", "noseRadius": 0.39, "emissivity": 0.7, "arealHeatCapacity": 12000, "maxTemp": 1300 }] },
+  "modules": [
+    { "type": "engine", "thrustVac": 45000, "ispVac": 360, "ispSL": 100, "minThrottle": 0.1, "throttleable": true, "spoolUp": 0.25, "spoolDown": 0.15, "maxIgnitions": null, "propellants": [{ "resource": "LOX", "ratio": 0.782608695652174 }, { "resource": "CH4", "ratio": 0.2173913043478261 }], "nozzles": [{ "pos": [0, -1.13, 0], "dir": [0, -1, 0], "exitDiameter": 0.78, "exitPressure": 10000 }], "gimbal": { "rangeDeg": 4, "rateDegPerS": 20 }, "chamberPressure": 6000000, "plume": "plume.methalox-lander", "sound": "engine.lander-ascent" }
+  ]
+}

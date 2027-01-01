@@ -17,10 +17,11 @@
  * A value is changed with LEFT and RIGHT (with the mouse: its arrows, or a level of the strip); Enter on a value
  * steps up and starts over.
  */
+import { byHand, hasKeys } from './dom/hands';
 import { el, focusable, playerText, scrollBox, setText } from './dom/kit';
 import { button, NAME_MAX, readout, row, titles, type ModalSpec, type PromptEntry, type ScreenCtx, type ScreenView } from './screens';
 import { calibrationWords, changeWords, graphicsRows, isCurrent, levelCells, lowestChange, profileWords, restartsView, ROW_PRESET, stepChange, UI_SCALES, type SettingsSection, type ValueRow } from './settingsView';
-import type { GraphicsChange, GraphicsHost, SoundHost } from './types';
+import type { GraphicsChange, GraphicsHost, IdentityHost, SoundHost } from './types';
 
 export interface SettingsExtras {
   /** The page that is open; null = the list. */
@@ -106,11 +107,13 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const g = deps.settings?.graphics ?? null;
   const list = el('div', 'sh-list');
   const graphics = row('sec-graphics', 'sh-none', 'Graphics', g ? '' : 'Not available here', '', '', () => x.open('graphics'), g === null);
-  const display = row('sec-display', 'sh-none', 'Display', 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
+  const display = row('sec-display', 'sh-none', 'Display', byHand() ? 'The size of the menu, motion, where a flight starts' : 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
   const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
   const sound = row('sec-sound', 'sh-none', 'Sound', 'How loud the game is', '', null, () => x.open('sound'));
-  list.append(graphics.row, display.row, sound.row, controls.row, callsign.row);
+  // (Fingers have no keys to look up, and no room for a tab of credits.)
+  const credits = byHand() && ctx.state.main === 'hub' ? row('sec-credits', 'sh-none', 'Credits', 'The data, sound and type this game is made with', null, null, () => ctx.send({ type: 'tab', tab: 'credits' })).row : null;
+  list.append(graphics.row, display.row, sound.row, ...(hasKeys() ? [controls.row] : []), callsign.row, ...(credits ? [credits] : []));
   const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list));
   const live = (): void => {
     if (g) {
@@ -157,17 +160,13 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
   const estimate = el('div', 'sh-stagecell sh-estimate-cell', el('span', 'sh-label', 'Estimated, a frame'), estimateText, estimateBar, working);
   estimate.dataset['testid'] = 'graphics-estimate';
   const cellsBox = el('div', 'sh-cells');
-  const strip = el('div', 'sh-strip', estimate, cellsBox);
+  // (Under fingers the picture has no room for it: it heads the list.)
+  const strip = el('div', 'sh-strip', byHand() ? null : estimate, cellsBox);
   strip.dataset['occupy'] = 'bottom';
   strip.dataset['testid'] = 'level-strip';
 
   const apply = (change: GraphicsChange | null): void => {
     if (!change || isCurrent(g.view(), change)) return;
-    const page = g.newPage?.(change) ?? null;
-    if (page) {
-      ctx.modal({ name: 'newPage', title: page.title, body: page.body, primary: { text: 'Load the page again', run: () => () => void g.apply(change) }, secondary: { text: 'Stay as it is' } });
-      return;
-    }
     const restarts = restartsView(g.view(), g.preview(change));
     // One restart of the view at a time: a held key does not queue a row of one-second fades.
     if (restarts && busy > 0) return;
@@ -189,10 +188,8 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
     repaint();
   };
   const step = (rowId: string, dir: -1 | 1): void => apply(stepChange(g.view(), g.presets, rowId, dir));
-  /** The presets of this page's renderer. */
-  const here = g.presets.filter((preset) => !g.newPage?.({ preset }));
   /** Enter on a value: one step up; from the top, back to the lowest. */
-  const cycle = (rowId: string): void => apply(stepChange(g.view(), g.presets, rowId, 1) ?? lowestChange(g.view(), here, rowId));
+  const cycle = (rowId: string): void => apply(stepChange(g.view(), g.presets, rowId, 1) ?? lowestChange(g.view(), g.presets, rowId));
 
   for (const r of graphicsRows(g.view(), g, fmt)) {
     const p = valueRow(`set-${r.id}`, r.label, (dir) => step(r.id, dir), () => cycle(r.id));
@@ -309,7 +306,7 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
   };
   repaint();
 
-  const main = el('div', 'sh-rail-body', titles('Graphics', 'Settings · the scene behind shows every change'), scrollBox('settings-graphics', profile, list, calibration));
+  const main = el('div', 'sh-rail-body', titles('Graphics', 'Settings · the scene behind shows every change'), scrollBox('settings-graphics', profile, byHand() ? estimate : null, list, calibration));
   const stepFocused = (dir: -1 | 1): boolean => {
     const id = focusedValue((k) => parts.has(k));
     if (id === null) return false;
@@ -336,8 +333,8 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
     },
     focus: `set-${ROW_PRESET}`,
     hero: heroOf(x, 'turntable'),
-    // The rows are the model's settings: another set of them is another screen.
-    key: () => g.view().rows.map((r) => r.settingId).join(','),
+    // The rows are the model's settings and the presets the picture's: another set of either is another screen.
+    key: () => [...g.presets, ...g.view().rows.map((r) => r.settingId), g.calibration.unavailable ?? ''].join(','),
     live: repaint,
     onFocus: (id) => {
       if (id.startsWith('set-') && parts.has(id.slice(4)) && focusRow !== id.slice(4)) {
@@ -421,15 +418,19 @@ function displayScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     (dir) => ctx.setReduced(dir > 0),
     () => ctx.setReduced(!ctx.reduced),
   );
-  add(
-    'capture',
-    'Fullscreen and keyboard',
-    () => ({ value: deps.captured() ? 'On' : 'Off', caption: 'Asked each visit: the game never takes the keyboard by itself', canLower: deps.captured(), canRaise: !deps.captured() }),
-    (dir) => {
-      if (dir > 0 !== deps.captured()) deps.intent({ kind: 'capture', on: dir > 0 });
-    },
-    () => deps.intent({ kind: 'capture', on: !deps.captured() }),
-  );
+  // (Many a phone lets no page have its whole screen.)
+  const hands = byHand();
+  if (!hands || document.fullscreenEnabled) {
+    add(
+      'capture',
+      hands ? 'Fullscreen' : 'Fullscreen and keyboard',
+      () => ({ value: deps.captured() ? 'On' : 'Off', caption: hands ? 'Asked each visit' : 'Asked each visit: the game never takes the keyboard by itself', canLower: deps.captured(), canRaise: !deps.captured() }),
+      (dir) => {
+        if (dir > 0 !== deps.captured()) deps.intent({ kind: 'capture', on: dir > 0 });
+      },
+      () => deps.intent({ kind: 'capture', on: !deps.captured() }),
+    );
+  }
   add(
     'startview',
     'A flight starts',
@@ -471,6 +472,28 @@ function soundScreen(ctx: ScreenCtx, x: SettingsExtras, s: SoundHost): ScreenVie
 
 /** Longest recovery code the field takes, in characters. */
 const CODE_MAX = 40;
+
+/** The card that takes a recovery code, with its own first words. */
+export function recoverCard(recover: NonNullable<IdentityHost['recover']>, show: (newCode: string | null) => void, words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: string }): ModalSpec {
+  return {
+    name: words.name,
+    title: words.title,
+    body: words.body,
+    field: { label: 'Recovery code', value: '', maxLength: CODE_MAX },
+    primary: {
+      text: 'Recover',
+      run: async (value) => {
+        const code = value.trim();
+        if (code === '') return 'Type the code you saved.';
+        const r = await recover(code);
+        if (!r.ok) return r.reason;
+        show(r.recoveryCode);
+        return null;
+      },
+    },
+    secondary: { text: words.notNow ?? 'Not now' },
+  };
+}
 
 /** The card that makes the account's recovery code, with its own first words. (The code goes to the shell and not through the card: it is shown also to a player who stopped waiting for it, since the one before works no more.) */
 export function recoveryCodeCard(renew: () => Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>, show: SettingsExtras['showNewCode'], words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: () => void }): ModalSpec {
@@ -519,24 +542,11 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     buttons.append(b);
   }
   if (identity && recover && closed === null) {
-    const spec: ModalSpec = {
+    const spec = recoverCard((code) => recover.call(identity, code), (code) => x.showNewCode(code, 'recovered'), {
       name: 'recover',
       title: 'Use a recovery code',
       body: [name !== null ? el('span', '', 'This browser becomes the account the code belongs to. ', playerText(name, NAME_MAX), ' is not lost: its own code brings it back.') : 'This browser becomes the account the code belongs to: its callsign and its ships.'],
-      field: { label: 'Recovery code', value: '', maxLength: CODE_MAX },
-      primary: {
-        text: 'Recover',
-        run: async (value) => {
-          const code = value.trim();
-          if (code === '') return 'Type the code you saved.';
-          const r = await recover.call(identity, code);
-          if (!r.ok) return r.reason;
-          x.showNewCode(r.recoveryCode, 'recovered');
-          return null;
-        },
-      },
-      secondary: { text: 'Not now' },
-    };
+    });
     const b = button('set-recover', 'Use a recovery code', () => ctx.modal(spec), null);
     if (!up) b.setAttribute('aria-disabled', 'true');
     buttons.append(b);

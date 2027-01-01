@@ -6,6 +6,7 @@ import type { BodyDef, OceanDef, OceanRenderDef } from '@/core/contracts/defs';
 import type { SwellComponent } from '@/core/geo/oceanSwell';
 import { DEG, type Vec3Tuple } from '@/core/math';
 import { fieldAt } from './fieldModel';
+import { jonswapPeak } from './spectrum';
 
 export interface OceanTunables {
   bodyId: string;
@@ -53,17 +54,6 @@ export interface OceanTunables {
   /** Decay rates (1/s) of the breaker's own foam and of the foam it leaves behind (foamMap.ts). */
   foamDecay: number;
   foamResidualDecay: number;
-  /** A wave breaks where the breaking criterion exceeds foamSigma of its standard deviations, fully over foamRampSigma more. */
-  foamSigma: number;
-  foamRampSigma: number;
-  /** A crest that already breaks goes on breaking while the criterion stays within foamHoldDrop sigmas below foamSigma. */
-  foamHoldDrop: number;
-  /**
-   * Foam of a texel without history (scrolled in, or a level starting): old foam of density foamOldDensity where
-   * the criterion is within foamOldDrop sigmas below the threshold.
-   */
-  foamOldDrop: number;
-  foamOldDensity: number;
   /** Albedo of fresh foam, and of the thinnest lace relative to it. */
   foamAlbedo: number;
   foamLaceAlbedo: number;
@@ -80,9 +70,6 @@ export interface OceanTunables {
   surfBedSlope: number;
   refractionDistortion: number;
   chromaticOffset: number;
-  vesselDampingHullRadii: number;
-  wakeExtent: number;
-  wakeFoamPerSplash: number;
   /**
    * The water's answer to a vessel entering it: ring waves of rippleWavelength (m) leave the hull's
    * radius R0, rippleAmplitude x R0 x strength high there (the parameter is that FRACTION of the radius; strength =
@@ -107,11 +94,11 @@ export interface OceanTunables {
   gustVariability: number;
   filamentStrength: number;
   /**
-   * The mean of the raw roughness field with the four numbers above (`fieldModel.fieldMean`: 57,600 evaluations,
-   * 54 to 94 ms), RECORDED in the definition: `brdf_water` divides by it, and the chunk is built in the start's
-   * first synchronous part, where nothing may take that long. The unit test holds it to the
-   * computed mean exactly and prints the number to record; a page whose record does not fit its parameters
-   * reports it when the near sea's tables are built (tables.ts).
+   * The mean of the raw roughness field with the four numbers above and the wind speed (`fieldModel.fieldMean`:
+   * 57,600 evaluations, 54 to 94 ms), RECORDED in the definition: `brdf_water` divides by it, and the chunk is built in
+   * the start's first synchronous part, where nothing may take that long. The unit test holds it to the computed mean
+   * exactly and prints the number to record; a page whose record does not fit its parameters reports it when the near
+   * sea's tables are built (tables.ts).
    */
   roughnessFieldMean: number;
   /**
@@ -197,11 +184,6 @@ export function oceanTunables(body: BodyDef): OceanTunables | null {
     imageryTint: need(file, p, 'imageryTint', fraction),
     foamDecay: need(file, p, 'foamDecayPerS', positive),
     foamResidualDecay: need(file, p, 'foamResidualDecayPerS', positive),
-    foamSigma: need(file, p, 'foamSigma', positive),
-    foamRampSigma: need(file, p, 'foamRampSigma', positive),
-    foamHoldDrop: need(file, p, 'foamHoldDropSigma', (v) => v >= 0),
-    foamOldDrop: need(file, p, 'foamOldDropSigma', (v) => v >= 0),
-    foamOldDensity: need(file, p, 'foamOldDensity', fraction),
     foamAlbedo: need(file, p, 'foamAlbedo', fraction),
     foamLaceAlbedo: need(file, p, 'foamLaceAlbedo', fraction),
     foamResidualDensity: need(file, p, 'foamResidualDensity', fraction),
@@ -211,9 +193,6 @@ export function oceanTunables(body: BodyDef): OceanTunables | null {
     surfBedSlope: need(file, p, 'surfBedSlope', positive),
     refractionDistortion: need(file, p, 'refractionDistortion', (v) => v >= 0),
     chromaticOffset: need(file, p, 'chromaticOffset', (v) => v >= 0),
-    vesselDampingHullRadii: need(file, p, 'vesselDampingHullRadii', positive),
-    wakeExtent: need(file, p, 'wakeExtentM', positive),
-    wakeFoamPerSplash: need(file, p, 'wakeFoamPerSplash', (v) => v >= 0),
     rippleWavelength: need(file, p, 'rippleWavelengthM', positive),
     rippleAmplitude: need(file, p, 'rippleAmplitudeM', (v) => v >= 0),
     rippleLifetime: need(file, p, 'rippleLifetimeS', positive),
@@ -244,6 +223,20 @@ export function oceanRoughnessField(t: OceanTunables): (dirFixed: { x: number; y
   // (The mean the shader divides by: the definition's record of it.)
   const mean = t.roughnessFieldMean;
   return (dirFixed, footprint) => fieldAt(dirFixed, t.seaRadius, t.windDir, t, mean, footprint);
+}
+
+/** Kinematic viscosity of air at the surface (m^2/s), and the reflectance of foam as it ages over that of fresh foam. */
+const AIR_VISCOSITY = 1.5e-5;
+const AGED_FOAM = 0.4;
+/**
+ * Share of the open sea that whitecaps make white, counted as fresh foam. It goes with the wind-sea Reynolds number
+ * u*^2 / (nu omega_p) (Zhao and Toba 2001): of the wind and of the waves it raises, so gravity and fetch are in it.
+ */
+export function whitecapCoverage(sea: Pick<OceanTunables, 'windSpeed' | 'fetch' | 'gravity'>): number {
+  const drag = (0.8 + 0.065 * sea.windSpeed) * 1e-3;
+  const { omegaP } = jonswapPeak(sea.windSpeed, sea.fetch, sea.gravity);
+  const reynolds = (drag * sea.windSpeed ** 2) / (AIR_VISCOSITY * omegaP);
+  return Math.min(0.2, 3.88e-7 * reynolds ** 1.09) * AGED_FOAM;
 }
 
 /** Cox-Munk mean square slope (both axes summed) for a U10 wind speed: 0.003 + 0.00512 U. */

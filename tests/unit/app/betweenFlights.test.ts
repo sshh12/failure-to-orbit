@@ -1,10 +1,12 @@
 /** The menu between flights: a launch the player goes back from lets its seat go, and a page that was loaded anew under a flight goes straight back into it. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createComeBack } from '@/app/comeBack';
-import type { MenuDeps, MenuHost } from '@/app/menu';
+import type { MenuDeps, MenuHost } from '@/app/menuScene';
+import { openMenu, type MenuEntry, type MenuOptions } from '@/app/start/menuEntry';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FlightSession, SpawnRequest } from '@/core/contracts/session';
-import type { ShellIntent } from '@/shell';
+import { menuLibraryOf } from '@/shell/library';
+import type { ShellIntent, ShellSession } from '@/shell';
 import { MutableStore } from '@/client/net';
 import type { LinkState, ShipRecord } from '@/core/contracts/net';
 import { createLocalSession } from '@/session';
@@ -14,9 +16,10 @@ import { flatTerrain, loadLibrary } from '../session/fixtures';
 const shell = vi.hoisted(() => ({ intent: null as ((i: unknown) => void) | null, state: 'hub', takenUp: [] as string[], told: [] as string[] }));
 vi.mock('@/shell', async (original) => ({
   ...(await original<Record<string, unknown>>()),
+  loadShellFonts: () => Promise.resolve(),
   createShell: (deps: { intent(i: unknown): void }) => {
     shell.intent = deps.intent;
-    return { transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };
+    return { ask() {}, booted() {}, gatePassed() {}, transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };
   },
 }));
 
@@ -24,32 +27,48 @@ let defs: DefLibrary;
 beforeAll(async () => {
   defs = await loadLibrary();
   vi.stubGlobal('window', { innerWidth: 1600, innerHeight: 900 });
+  vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('fetch', () => Promise.resolve({ ok: false }));
 });
 
 const free = { x0: 600, y0: 100, x1: 1600, y1: 800 };
 
-/** The menu's host over a page whose picture is always ready, with the calls it makes of the game. */
-async function menuOver(sim: FlightSession, deps: Partial<MenuDeps> = {}): Promise<MenuHost> {
-  const { createMenuHost } = await import('@/app/menu');
-  return createMenuHost({
+/** The menu as it stands before the program, over this universe. */
+async function entryOver(sim: FlightSession, lobby: ShellSession, comeBack = createComeBack(null, () => 0)): Promise<MenuEntry> {
+  const link = { ...lobby, identity: null, fly() {}, setHidden() {}, takeBack() {}, arrival: { get: () => 'none', subscribe: () => () => undefined } };
+  const entry = await openMenu({
     canvas: {},
     uiRoot: {},
+    facts: { defsHash: '', library: menuLibraryOf(defs), capabilities: {}, padLimitTolerance: { massShare: 0, diameter: 0 } },
+    link: { createUniverseLink: () => link, noUniverse: () => link },
+    platform: () => ({}),
+    invitedBy: null,
+    progress: () => ({ steps: [], pictureFinal: false }),
+    trouble: null,
+    comeBack,
+    silent: true,
+    mounting() {},
+    reportError: (m: string) => expect.unreachable(m),
+    reducedMotion: false,
+    uiScale: null,
+  } as unknown as MenuOptions);
+  entry.practice.follow(sim);
+  return entry;
+}
+
+/** The menu's scene over a page whose picture is always ready, with the calls it makes of the game. */
+async function menuOver(entry: MenuEntry, deps: Partial<MenuDeps> = {}): Promise<MenuHost> {
+  const { createMenuHost } = await import('@/app/menuScene');
+  return createMenuHost({
     defs,
-    gpu: { device: { createBuffer: () => ({ destroy() {} }), queue: { writeBuffer() {} } } },
-    lobby: sim,
-    practice: sim,
-    identity: null,
-    comeBack: createComeBack(null, () => 0),
-    takeBack() {},
+    entry,
     takeSeat() {},
     seated: () => true,
     leaveSeat() {},
     terrain: () => null,
-    renderer: () => ({ exposureInfo: () => ({ ev100: 14, targetEv100: 14 }), setUiScrim() {}, uiScrim: null }),
+    renderer: () => ({ exposureInfo: () => ({ ev100: 14, targetEv100: 14 }), resources: { publish() {}, reset() {} } }),
     input: { context: 'menu', setContext() {}, fullscreen: false },
-    boot: () => ({}),
-    settings: {},
-    cards: {},
     reportError: (m: string) => expect.unreachable(m),
     gates: () => ({ ground: false, models: true }),
     stageArrival: () => ({ vesselsWaiting: 0, partsBuilding: 0, siteBuilding: 0, heightsAsked: 0, heightsAnswered: 0, mapsUnseen: 0, seaIn: true }),
@@ -71,7 +90,7 @@ async function goneBack(next: (intent: (i: ShellIntent) => void, request: SpawnR
   await sim.ready;
   const seats: string[] = [];
   const universe = { ...sim.universe, attach: () => Promise.resolve({ ok: true, vesselId: 'v7' }) } as unknown as FlightSession['universe'];
-  const host = await menuOver(sim, { lobby: { stores: sim.stores, universe }, takeSeat: (_id, name) => void seats.push(`takes ${name}`), leaveSeat: () => void seats.push('leaves'), seated: (id) => id !== 'v7', ...deps });
+  const host = await menuOver(await entryOver(sim, { stores: sim.stores, universe }), { takeSeat: (_id, name) => void seats.push(`takes ${name}`), leaveSeat: () => void seats.push('leaves'), seated: (id) => id !== 'v7', ...deps });
   const intent = shell.intent as (i: ShellIntent) => void;
   const frames = (seconds: number): void => {
     for (let t = 0; t < seconds; t += 1 / 30) {
@@ -140,10 +159,10 @@ describe('a page loaded anew under a flight', () => {
     await sim.ready;
     const comeBack = createComeBack(tab, () => 1000);
     const stores = { ...sim.stores, link: new MutableStore({ state: link } as LinkState), ships: new MutableStore(listed.map((vesselId) => ({ vesselId }) as ShipRecord)) };
-    const host = await menuOver(sim, { comeBack, lobby: { stores, universe: sim.universe } as unknown as MenuDeps['lobby'] });
+    const entry = await entryOver(sim, { stores, universe: sim.universe }, comeBack);
     Object.assign(shell, { state: 'title', takenUp: [], told: [] });
     const run = (): void => {
-      for (let t = 0; t < seconds; t += 0.1) host.update(0.1, false);
+      for (let t = 0; t < seconds; t += 0.1) entry.update(0.1);
     };
     run();
     return {

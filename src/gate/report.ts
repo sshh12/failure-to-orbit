@@ -1,25 +1,25 @@
 /**
- * The capability gate's pure part (frontend-ux 9.1-9.2): the report, the adapter class, the
- * mobile rule, the browser family, the operating system and the two keys of the stored graphics settings.
+ * The capability gate's pure part: the report, the words for a device that draws nothing, the adapter class, the
+ * mobile rule, the browser family and the two keys of the stored graphics settings.
  * The gate runs before the main bundle, so it imports NOTHING (tools/dev/boundaries.test.ts): the full renderer's
  * features and limits and the class table are copies of src/core/gpu/device.ts, and
  * tests/unit/bench/gate.test.ts holds the two equal, and this report assignable to the contract's
  * `CapabilityReport` (src/core/contracts/net.ts).
  */
 
-/** Why the gate blocks (the contract's `CapabilityReport.reason`). */
-export type GateReason = 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'deviceFailed' | 'missingApi';
+/** Why the device draws no picture (the contract's `CapabilityReport.reason`). */
+export type GateReason = 'noWebGpu' | 'insecure' | 'noAdapter' | 'noAnswer' | 'missingApi' | 'checkFailed';
 
-/** The renderer a device can run at best (GraphicsTier of src/core/gpu/device.ts). */
-export type GateTier = 'full' | 'lite';
+/** What the device can draw the world with at best: nothing, the lite renderer, or the full one. */
+export type GateVerdict = 'none' | 'lite' | 'full';
 
 /** Structurally the contract's `CapabilityReport` (net.ts). Only vendor, architecture, browser and the reason may leave the client. */
 export interface GateReport {
-  pass: boolean;
+  result: GateVerdict;
+  /** Set with `none` alone; `reasonText` is the player's sentence. */
   reason: GateReason | null;
   reasonText: string | null;
-  tier: GateTier | null;
-  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'core' (an adapter of WebGPU's compatibility mode only). */
+  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'software', 'core' (an adapter of WebGPU's compatibility mode only), 'safe' (the page asks for the simple picture). */
   lacks: string[];
   vendor: string;
   architecture: string;
@@ -27,7 +27,6 @@ export interface GateReport {
   features: string[];
   limits: Record<string, number>;
   browser: string;
-  untestedBrowser: boolean;
   mobile: boolean;
   /** The screen's CSS size times the device pixel ratio (the display in device pixels at 100 % page zoom; under page zoom Chromium scales the ratio, so this moves with it: `contextOf` divides it out). */
   displayPx: [number, number];
@@ -130,17 +129,6 @@ export interface MobileSignals {
 
 const MOBILE_UA = /\b(Android|iPhone|iPod|iPad|Mobile|Windows Phone|webOS|BlackBerry|Opera Mini|IEMobile)\b/;
 
-/** The operating system, for the block page's copy (the steps differ per system). */
-export type GateOs = 'windows' | 'mac' | 'linux' | 'chromeos' | 'other';
-
-export function osOf(userAgent: string, platform: string): GateOs {
-  if (/\bCrOS\b/.test(userAgent)) return 'chromeos';
-  if (/^Win/i.test(platform) || /\bWindows NT\b/.test(userAgent)) return 'windows';
-  if (/^Mac/i.test(platform) || /\bMac OS X\b/.test(userAgent)) return 'mac';
-  if (/Linux|X11/i.test(platform) || /\b(Linux|X11)\b/.test(userAgent)) return 'linux';
-  return 'other';
-}
-
 /** A touch screen is the only pointer (no mouse, no trackpad). */
 const touchOnly = (s: MobileSignals): boolean => s.coarsePointer && !s.anyFinePointer;
 
@@ -149,9 +137,9 @@ const touchOnly = (s: MobileSignals): boolean => s.coarsePointer && !s.anyFinePo
  * (Android's "desktop site" mode sends a Linux desktop user agent, but its `navigator.platform` stays ARM).
  */
 function desktopSystem(s: MobileSignals): boolean {
-  const os = osOf(s.userAgent, s.platform);
-  if (os === 'windows' || os === 'chromeos') return true;
-  return os === 'linux' && !/arm|aarch64/i.test(s.platform);
+  if (/\b(CrOS|Windows NT)\b/.test(s.userAgent) || /^Win/i.test(s.platform)) return true;
+  if (/^Mac/i.test(s.platform) || /\bMac OS X\b/.test(s.userAgent)) return false;
+  return (/Linux|X11/i.test(s.platform) || /\b(Linux|X11)\b/.test(s.userAgent)) && !/arm|aarch64/i.test(s.platform);
 }
 
 /**
@@ -160,7 +148,7 @@ function desktopSystem(s: MobileSignals): boolean {
  * operating system. WebGPU being present says nothing: Chrome on Android and iPadOS Safari 26 have it.
  *
  * A Windows 2-in-1 with its keyboard detached, and a Chromebook folded into tablet mode, are desktop
- * computers without their keyboard, not phones: they pass this rule and get the `needsKeyboard` notice.
+ * computers without their keyboard, not phones: thumbs fly there too.
  */
 export function isMobile(s: MobileSignals): boolean {
   if (s.uaDataMobile === true) return true;
@@ -169,28 +157,41 @@ export function isMobile(s: MobileSignals): boolean {
   return touchOnly(s) && !desktopSystem(s);
 }
 
-/** A desktop computer whose only pointer is its touch screen (a 2-in-1 without its keyboard): a notice, not a block. */
-export function needsKeyboard(s: MobileSignals): boolean {
-  return !isMobile(s) && touchOnly(s);
+/** Browser family and major version from the client hints, or the user agent. */
+export function browserOf(brands: readonly { brand: string; version: string }[] | undefined, userAgent: string): string {
+  const list = brands || [];
+  for (const [brand, name] of [['Microsoft Edge', 'Edge'], ['Google Chrome', 'Chrome']] as const) for (const b of list) if (b.brand === brand) return `${name} ${b.version}`;
+  for (const b of list) if (!/not.?a.?brand|chromium/i.test(b.brand)) return `${b.brand} ${b.version}`;
+  const m = /\b(Edg|Chrome|Firefox|Version)\/(\d+)/.exec(userAgent);
+  if (!m) return 'unknown';
+  return `${m[1] === 'Edg' ? 'Edge' : m[1] === 'Version' ? 'Safari' : m[1]} ${m[2]}`;
 }
 
-/** Browser family and major version from the client hints (or the user agent), and whether it is a tested one (desktop Chrome or Edge). */
-export function browserOf(brands: readonly { brand: string; version: string }[] | undefined, userAgent: string): { browser: string; untested: boolean } {
-  const list = brands || [];
-  const pick = (name: string): string | null => {
-    for (const b of list) if (b.brand === name) return b.version;
-    return null;
-  };
-  const edge = pick('Microsoft Edge');
-  if (edge) return { browser: `Edge ${edge}`, untested: false };
-  const chrome = pick('Google Chrome');
-  if (chrome) return { browser: `Chrome ${chrome}`, untested: false };
-  for (const b of list) if (!/not.?a.?brand|chromium/i.test(b.brand)) return { browser: `${b.brand} ${b.version}`, untested: true };
-  const m = /\b(Edg|Chrome|Firefox|Version)\/(\d+)/.exec(userAgent);
-  if (!m) return { browser: 'unknown', untested: true };
-  const family = m[1] === 'Edg' ? 'Edge' : m[1] === 'Version' ? 'Safari' : String(m[1]);
-  const untested = !(family === 'Edge' || (family === 'Chrome' && !/\bOPR\//.test(userAgent)));
-  return { browser: `${family} ${m[2]}`, untested };
+/** First versions with WebGPU, where a later one that has none is held back by its settings or its driver. */
+const HAS_WEBGPU_FROM: Readonly<Record<string, number>> = { Chrome: 121, Edge: 121, Safari: 26 };
+
+/** Why there is no picture, as a player reads it: what is missing and the one thing that helps. */
+export function reasonWords(reason: GateReason, browser: string, detail: string, mobile: boolean): string {
+  switch (reason) {
+    case 'insecure':
+      return 'This page was opened over http, where browsers have no WebGPU. Open its https address to see the game.';
+    case 'noWebGpu': {
+      const [family, version] = browser.split(' ');
+      const from = HAS_WEBGPU_FROM[family || ''];
+      if (from !== undefined && Number(version) >= from)
+        return mobile ? 'This browser keeps WebGPU from the page. Update the browser and the system of this device, then try again.' : 'This browser keeps WebGPU from the page. Turn on graphics acceleration in its settings, or update the graphics driver.';
+      return 'This browser has no WebGPU. Chrome 121 or Safari 26 and later have it.';
+    }
+    case 'noAdapter':
+      if (mobile) return 'The browser gives this page no graphics chip. Close every tab and open the page again; if that does not help, update the browser and the system of this device.';
+      return 'The browser gives this page no graphics card. Close every window of the browser and open it again; if that does not help, update the graphics driver.';
+    case 'noAnswer':
+      return `The graphics of this browser did not answer within ${detail}. Close every window of the browser and open it again.`;
+    case 'missingApi':
+      return `This browser lacks ${detail}. Chrome 121 or Safari 26 and later have it.`;
+    case 'checkFailed':
+      return `This device could not be looked at (${detail}). Load the page again.`;
+  }
 }
 
 /**

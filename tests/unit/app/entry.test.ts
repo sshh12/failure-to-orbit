@@ -39,15 +39,22 @@ function staticImports(file: string): string[] {
   return out;
 }
 
-describe('the entry chunk (src/app/main.ts)', () => {
+/** Every module of the static graph that starts at a source file, by its path under src. */
+function graphOf(entry: string): string[] {
   const seen = new Set<string>();
   const walk = (file: string): void => {
     if (seen.has(file)) return;
     seen.add(file);
     for (const next of staticImports(file)) walk(next);
   };
-  walk(path.join(src, 'app', 'main.ts'));
-  const files = [...seen].map((f) => path.relative(src, f).replaceAll('\\', '/'));
+  walk(path.join(src, entry));
+  return [...seen].map((f) => path.relative(src, f).replaceAll('\\', '/'));
+}
+
+const partsOf = (files: readonly string[], parts: readonly string[]): string[] => files.filter((f) => parts.includes(f.split('/')[0]!));
+
+describe('the entry chunk (src/app/main.ts)', () => {
+  const files = graphOf('app/main.ts');
 
   it('asks for the program with import(), not statically', () => {
     const main = fs.readFileSync(path.join(src, 'app', 'main.ts'), 'utf8');
@@ -57,12 +64,24 @@ describe('the entry chunk (src/app/main.ts)', () => {
   });
 
   it('reaches no part of the program that belongs to the large chunk', () => {
-    const heavy = files.filter((f) => HEAVY.includes(f.split('/')[0]!));
+    const heavy = partsOf(files, HEAVY);
     expect(heavy, `the entry's static graph: ${files.join(', ')}`).toEqual([]);
   });
 
   it('is small', () => {
-    const bytes = [...seen].reduce((a, f) => a + fs.statSync(f).size, 0);
+    const bytes = files.reduce((a, f) => a + fs.statSync(path.join(src, f)).size, 0);
     expect(bytes, `${files.length} modules: ${files.join(', ')}`).toBeLessThan(MAX_SOURCE_BYTES);
+  });
+});
+
+/** What a menu without a picture and a socket without a flight run without: it would come before the first screen of every player. */
+describe('the chunks of the menu and of the link', () => {
+  it.each([
+    ['app/start/menuEntry.ts', ['render', 'sim', 'session', 'universe', 'terrain', 'audio', 'map', 'camera', 'pilot', 'net', 'client']],
+    ['app/start/linkEntry.ts', ['render', 'sim', 'session', 'universe', 'terrain', 'audio', 'map', 'camera', 'pilot', 'shell', 'ui']],
+  ])('%s reaches neither the picture, nor the simulation, nor the definitions', (entry, without) => {
+    const files = graphOf(entry);
+    expect(partsOf(files, without), `the static graph: ${files.join(', ')}`).toEqual([]);
+    expect(files).not.toContain('core/defs/loader.ts');
   });
 });

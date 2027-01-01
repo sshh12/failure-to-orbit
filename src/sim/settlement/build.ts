@@ -111,7 +111,7 @@ function ready(module: SettlementModule, make: Makers): Standing {
       for (const piece of g.pieces) pieces.push(transformPiece(piece, R, p.x, p.y, p.z, newPiece()));
       addBox(g.tree.bounds, R, p, box);
     }
-    return { part: part.instanceId, set, p: part.pos, q: part.rot };
+    return { part: part.instanceId, of: part, set, p: part.pos, q: part.rot };
   });
   return { module, parts, craft, sets, pieces, box, ports: portsOf(parts, module.craft), mass };
 }
@@ -219,8 +219,8 @@ function corners(face: PortFace, d: { half: number; sill: number; lintel: number
   return [at(-h, d.sill - grow), at(h, d.sill - grow), at(h, d.lintel + grow), at(-h, d.lintel + grow)];
 }
 
-/** Floor, walls and roof of a tunnel from door to door, straight, its ends turned to each face; in the axes of the port it runs out of. */
-function tunnelWalls(a: Standing, b: Standing, link: LinkDoc): { part: PartRuntime; walls: Vec3Tuple[][] } | null {
+/** The two doorways a tunnel runs between: four corners each, those `grow` farther out, and the port it runs out of; in the axes of the module it runs out of. */
+function tunnelEnds(a: Standing, b: Standing, link: LinkDoc): { part: PartRuntime; ring(end: 0 | 1, grow: number): Vec3[] } | null {
   const fa = a.ports.find((f) => f.key.part === link.a.part);
   const fb = b.ports.find((f) => f.key.part === link.b.part);
   if (fa === undefined || fb === undefined) return null;
@@ -232,8 +232,22 @@ function tunnelWalls(a: Standing, b: Standing, link: LinkDoc): { part: PartRunti
   const far = portAt(fb, p, quat.mul(turn, quat.fromTuple(b.module.q)));
   const up = fa.up ?? v3.anyOrthogonal(fa.out);
   const upB = far.up ?? v3.normalize(v3.reject(up, far.out));
-  const near = [corners(fa, doorway(pa, fa), up, false, 0), corners(fa, doorway(pa, fa), up, false, WALL)];
-  const ends = [corners(far, doorway(pb, fb), upB, true, 0), corners(far, doorway(pb, fb), upB, true, WALL)];
+  return { part: pa, ring: (end, grow) => (end === 0 ? corners(fa, doorway(pa, fa), up, false, grow) : corners(far, doorway(pb, fb), upB, true, grow)) };
+}
+
+/** What there is to see of a tunnel: the corners of its near and of its far doorway, sill left and right, lintel right and left as one looks out of the near one. */
+export const tunnelRings = (a: Standing, b: Standing, link: LinkDoc): [Vec3[], Vec3[]] | null => {
+  const ends = tunnelEnds(a, b, link);
+  return ends && [ends.ring(0, 0), ends.ring(1, 0)];
+};
+
+/** Floor, walls and roof of a tunnel from door to door, straight, its ends turned to each face; in the axes of the port it runs out of. */
+function tunnelWalls(a: Standing, b: Standing, link: LinkDoc): { part: PartRuntime; walls: Vec3Tuple[][] } | null {
+  const between = tunnelEnds(a, b, link);
+  if (between === null) return null;
+  const { part: pa, ring } = between;
+  const near = [ring(0, 0), ring(0, WALL)];
+  const ends = [ring(1, 0), ring(1, WALL)];
   const own = (x: Vec3): Vec3Tuple => v3.toTuple(quat.rotateInv(pa.rot, v3.sub(x, pa.pos)));
   const walls = [0, 1, 2, 3].map((i) => [near, ends].flatMap((e) => e.flatMap((ring) => [own(ring[i]!), own(ring[(i + 1) % 4]!)])));
   return { part: pa, walls };
@@ -281,7 +295,7 @@ function made(doc: SettlementDoc, make: Makers): SettlementBody {
     const port = a!.sets.find((s) => s.part === l.a.part)!;
     const own = tunnels.get(l.a.craft) ?? { said: '', sets: [] };
     own.said += JSON.stringify([l, b!.module.p, b!.module.q]);
-    own.sets.push({ part: l.a.part, set, p: port.p, q: port.q });
+    own.sets.push({ part: l.a.part, of: port.of, set, p: port.p, q: port.q });
     tunnels.set(l.a.craft, own);
   }
   const modules = doc.modules.map((m) => {

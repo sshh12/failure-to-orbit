@@ -47,7 +47,7 @@ describe('the smoke test', () => {
       else if (url.startsWith('/assets/')) res.writeHead(200, { 'Content-Type': 'text/javascript' }).end();
       else if (url === '/version.json') json({ ...page, bootLoaded: true, bootStale: [] });
       else if (url === '/endpoints.json') json({ v: 1, build: 'client', gate: [base.replace('http', 'ws')], api: [base], pub: [base], bootPack: { url: '/boot', hash: 'h', bytes: 4 } });
-      else if (url === '/boot') res.writeHead(206).end('FPB1');
+      else if (url === '/boot') res.writeHead(200).end('FPB1');
       else if (url === '/status.json') json({ state: 'open', build: game.buildId, defsHash: 'd', online: 0, softCap: 20, tiles: {} });
       else if (url === '/readyz') {
         const { status, body } = healthDocument([{ name: 'game', health: () => ({ ok: true }) }], game, 'ready');

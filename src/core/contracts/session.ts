@@ -12,11 +12,16 @@
  */
 import type { ConicElements } from '../math/conic';
 import type { Vec3 } from '../math/vec3';
+import type { Access } from './assembly';
+import type { ActionArg, Controls } from './control';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
-import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
+import type { AccountId, OwnerId } from './ids';
+import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, SharedShip, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
+import type { Crew, EnterRequest, LoadRequest } from './things';
+import type { CrewsMessage, EnteredMessage, ManageMessage } from './wire';
 
 // ------------------------------------------------------------------------------------------------ stores
 
@@ -29,6 +34,15 @@ export interface Store<T> {
   readonly version: number;
   /** Calls `listener` after every change; returns the function that removes it. */
   subscribe(listener: () => void): () => void;
+}
+
+/** The crews the player is in and those that ask them in, as the server last said it. */
+export interface CrewsState {
+  me: AccountId;
+  mine: readonly Crew[];
+  invited: CrewsMessage['invited'];
+  /** What the people in them are called, as far as it is known yet. */
+  names: ReadonlyMap<AccountId, string>;
 }
 
 /**
@@ -67,6 +81,12 @@ export interface ClientStores {
    * next session is told only what was moved after that.
    */
   movedShips?: Store<readonly MovedShip[]>;
+  /** What the account may fly through its crews; absent: a session without crews. */
+  sharedShips?: Store<readonly SharedShip[]>;
+  /** Ship slots of the account that are taken (`ShipsMessage.slots`); absent: a session that counts none. */
+  shipSlots?: Store<number>;
+  /** Null until the server has said it; absent: a session without crews. */
+  crews?: Store<CrewsState | null>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */
   assembly: Store<AssemblyView | null>;
   /** The other pilots who are online. */
@@ -102,6 +122,12 @@ export interface SpawnRequest {
   slot: SpawnSlot;
   /** Name of the new craft. */
   name: string;
+  /** Whose it is to be, the account's or one of its crews'; absent: the account's. */
+  owner?: OwnerId;
+  /** What its owner lets others do with it; absent: as its definition says. */
+  access?: Access;
+  /** What goes up in its bays, each a craft of its own. */
+  load?: LoadRequest[];
   /**
    * The id of a scenario whose objectives - milestones and failure rules - apply to the spawned craft from its
    * seat on; a network session ignores it today. (A `LocalSession`: the objectives are that craft's own and
@@ -207,6 +233,12 @@ export interface PrepareVehicleRequest {
   access: BoardAccess;
 }
 
+/** Every way into the world but a launch. */
+export type StandRequest = Exclude<EnterRequest, { kind: 'craft' }>;
+
+/** One act on a crew; `crew` null with a name: a new one. */
+export type CrewAsk = Omit<Extract<ManageMessage['ask'], { kind: 'crew' }>, 'kind'>;
+
 /**
  * Everything a player does to the universe from outside the seat: spawn, attach,
  * detach, subscriptions, rename, abandon. What a pilot does from the seat is `PlayerCommands`.
@@ -243,7 +275,12 @@ export interface UniverseCommands {
   cancelSpawn(): Promise<CommandResult>;
   /** Take the seat of one of the account's craft. `clockId` is honoured only as rule U8b allows. */
   attach(vesselId: string, clockId?: string): Promise<SeatResult>;
-  /** Leave the seat (the flight menu states what then happens to the craft, U16). */
+  /**
+   * Come into the world on foot, or into a seat, as the request says; a launch is `spawn`. With `craft` null in the answer the player
+   * stands there and has no craft.
+   */
+  enter(request: StandRequest): Promise<EnteredMessage['result']>;
+  /** Leave the seat, or the world for whoever is on foot (the flight menu states what then happens to the craft, U16). */
   detach(): Promise<CommandResult>;
   /** Replace the given parts of the session's subscriptions; absent keys keep their value. */
   subscribe(change: Subscriptions): void;
@@ -259,6 +296,9 @@ export interface UniverseCommands {
    * the `prepared…` values.
    */
   prepare(request: PrepareVehicleRequest): Promise<CommandResult>;
+  crew(ask: CrewAsk): Promise<CommandResult>;
+  /** Give a craft to a crew the player is in, or keep it for themselves again. */
+  give(craftId: string, owner: OwnerId): Promise<CommandResult>;
   /** Say one of `QUICK_PHRASES` to a pilot, or to everybody (null). The sender hears it too, as a line of the feed: that is how it knows it was said. */
   quick(phrase: string, toAccountId: string | null): void;
 }
@@ -352,6 +392,14 @@ export interface SimSession {
    */
   advance(realDt: number, onControlTick?: () => void): void;
   setControls(inputs: ControlInputs): void;
+  /**
+   * What the hands do at the place the player has, in the numbers of its profile: on foot (`UniverseRules.person.profile`) or at a
+   * station (`ViewerSnapshot.station`). They stay so until something else is said. At a station they go before `setControls`; numbers
+   * of another profile than the place's do nothing, and count when the player comes to a place that has it. Null: no hands of this kind.
+   */
+  setHands(hands: Controls | null): void;
+  /** An action of the place the player has, by its id in the profile: `use` on foot with what an `Offer` says, a switch at a station. */
+  act(action: string, arg?: ActionArg): CommandResult;
   /** Flight, target, time, port, helm and transfer commands: everything a pilot does from the seat. */
   readonly commands: PlayerCommands;
   /**

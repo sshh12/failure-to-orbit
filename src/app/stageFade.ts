@@ -13,7 +13,7 @@
  * Nothing is copied while no change is pending (the menu says so: `MenuHost.stageMayChange`), and the overlay is
  * hidden and takes no pointer.
  *
- * THE COVER (builder 7; the turntable's arrival on a cold page, menu.ts `stageHeld`): the kept frame may also be HELD
+ * THE COVER (builder 7; the turntable's arrival on a cold page, menuScene.ts `stageHeld`): the kept frame may also be HELD
  * over the canvas at full opacity for as long as the menu says, while the frames drawn under it go to a stage that is
  * still arriving (the camera at the turntable, where alone the terrain loads the ground of its view); `begin` then
  * blends the held frame away as it does any kept frame.
@@ -48,12 +48,13 @@ export interface StageFade {
   dispose(): void;
 }
 
-export function createStageFade(canvas: HTMLCanvasElement, opts: { seconds: number }): StageFade {
+/** `over`: the canvas the kept frame is laid over; `drawn`: the one on the screen (one under it, once the renderer has changed). */
+export function createStageFade(over: HTMLCanvasElement, drawn: () => HTMLCanvasElement, opts: { seconds: number }): StageFade {
   const overlay = document.createElement('canvas');
   overlay.setAttribute('aria-hidden', 'true');
   overlay.dataset['stageFade'] = '';
   Object.assign(overlay.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', display: 'block', pointerEvents: 'none', opacity: '0', visibility: 'hidden' });
-  canvas.insertAdjacentElement('afterend', overlay);
+  over.insertAdjacentElement('afterend', overlay);
   const ctx = overlay.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('stageFade: the browser gives no 2D context for the stage\'s cross-fade');
   let held = false;
@@ -64,6 +65,7 @@ export function createStageFade(canvas: HTMLCanvasElement, opts: { seconds: numb
     keep() {
       // (A fade under way, or a cover, shows the kept frame: it is not written over until the fade is done.)
       if (stats.fading || stats.holding) return;
+      const canvas = drawn();
       if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
         overlay.width = canvas.width;
         overlay.height = canvas.height;

@@ -84,8 +84,8 @@ export interface PersonDoc extends Omit<Person, 'values'> {
 
 export type PersonOp =
   | { op: 'frame'; frame: FrameRef; p: Vec3; v: Vec3 }
-  /** The station number counts from tick `from`: samples up to there are still their body's. */
-  | { op: 'station'; key: PartKey; item: string; station: number; from: number }
+  /** The station number counts from tick `from`: samples up to there are still their body's. `path`: of the station's, '' = straight into it. */
+  | { op: 'station'; key: PartKey; item: string; path: string; station: number; from: number }
   | { op: 'leave'; frame: FrameRef; p: Vec3 }
   | { op: 'take'; carries: CraftId | null }
   | { op: 'hurt'; hurt: number; cause: string }
@@ -123,6 +123,8 @@ export interface PersonRules {
   ladder: { up: number; down: number; slide: number; letGoG: number };
   /** Timed ways into a seat: s before the first step, m/s, the factor of haste, degrees/s about corners. */
   path: { start: number; speed: number; hurry: number; turning: number };
+  /** The word for sitting down at a station by its control profile, at most 7 letters; for any other it is that of the verb. */
+  sit: Record<string, string>;
   /** How far a hand reaches, m, and what the server allows on top. */
   reach: { hand: number; slack: number };
   /** Weightless inside: m/s; the push off a wall m/s; how near a wall must be, m; m/s^2 with nothing in reach. */

@@ -68,25 +68,6 @@ export function buildHapkeLut(p: HapkeParams, n = 256): Float32Array {
 }
 
 /**
- * How the stage's fragment shader is written (why one lighting pipeline takes the browser 3
- * to 4 s to create). The two forms compute the same terms from the same expressions in the same order:
- *
- *  - 'sites': the direct BRDF is called where each kind of light is handled - for the sun, in the
- *    planetshine's loop and in the local lights' loop. The backends have no calls: every call is the whole
- *    function in place, so the five materials' direct BRDFs (the water's is the ocean's, some 700 lines with
- *    its wave sums) stand three times in the compiled shader.
- *  - 'loop': the sun, the two planetshine fills and the local lights are slots of ONE loop whose body calls
- *    the direct BRDF once; the ambient term is added behind the sun's slot, where it always was in the sum.
- *  - 'sun-loop': the sun's site and the ambient term as at 'sites', the other lights at one site (two in all).
- *
- * THE DEFAULT IS 'loop' (first-frame round, by the lead's word): created alone in 1.9 s where 'sites' takes 3.8 to
- * 4.9 s and 'sun-loop' 2.6 s (out/scratch/first-frame/logs/j7-quiet-by-form.log, gpu-quiet), and the image gate with
- * it on 33 of 33 clean, every exact checkpoint at 0 pixels (j6-gate-loop.log): the same products in the same order.
- */
-export type LightingForm = 'sites' | 'loop' | 'sun-loop';
-export const LIGHTING_FORM_DEFAULT: LightingForm = 'loop';
-
-/**
  * SUN_LIT_TARGET (round picture-stability 3, the lead's corrected decision on METER2 rule 8): the stage's second
  * target, 'scene.sunLit', holds for every geometry pixel the share of what it shows (its pre-exposed luminance, the
  * emissive included) that the SUN'S BEAM gives it - the sun's slot of the sum, after the air, the eclipse, the cloud,
@@ -180,84 +161,19 @@ const RINGSHINE_BLOCK = /* wgsl */ `
   }
 `;
 
-/** The sun, the ambient term, the planetshine and the local lights with the direct BRDF called at each of them. */
-const lightsAtSites = (): string => /* wgsl */ `
-  // ---- sun
-  var lit = vec3f(0.0);
-  let muS = dot(upA, sunA);
-  var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
-  // Clouds: x = share of the sun's illuminance in the direct beam, y = share
-  // that arrives at all. The beam is the sun term; y - x comes from the cloud base and is ambient light.
-  // (Looked up at night as well: the share of the sky that is seen under cloud must not jump at sunset.)
-  var cl = vec2f(1.0);
-  if (bi >= 0) { cl = cloudLight(pos, bi, s.up, r, sunDir); }
-  var cloudBase = vec3f(0.0);
-  if (vis > 0.0) {
-    var sunE = frame.sunIlluminance.rgb * vis;
-    if (bi >= 0) {
-      sunE *= atmosphereSunTransmittance(transmittanceLut, u32(bi), r, muS);
-      // Illuminance of a horizontal surface by the cloud base: what the cloud passes on diffusely.
-      cloudBase = sunE * (max(muS, 0.0) * (cl.y - cl.x));
-      sunE *= cl.x;
-    }
-    // Cloth is lit on both sides (wrapped diffuse, light shining through), so its cascade lookup uses the
-    // normal turned towards the sun: whatever stands between the fabric and the sun shadows it whichever way
-    // it faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
-    var nShadow = s.n;
-    if (s.materialId == MATERIAL_CLOTH && dot(s.n, sunDir) < 0.0) { nShadow = -s.n; }
-    // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
-    // coarse terrain mesh on itself is softened to the size of its caster quads.
-    var soft = 0.0;
-    if (s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
-    let shadow = sampleSunShadowSoft(pos, nShadow, pix, soft) * aoc.y;
-    if (shadow > 0.0) {
-      s.lightAlpha = 0.6 * frame.sunDir.w;
-      lit += brdfDirect(s, sunDir) * sunE * shadow;
-    }
-  }
-  // (What the sun's beam alone gives the pixel: the meter's share of sunlit geometry, SUN_LIT_TARGET.)
-  let sunLight = lit;
-  s.lightAlpha = 0.0;
-
-${AMBIENT_INPUT}
-  lit += brdfAmbient(s, amb);
-${RINGSHINE_BLOCK}
-  // ---- planetshine (directional fills computed on the CPU from the snapshot)
-  var receiver = MAX_BODIES;
-  if (bi >= 0 && s.altitude < 0.5 * bodyRadius) { receiver = u32(bi); }
-  for (var k = 0u; k < 2u; k++) {
-    let sh = frame.shine[receiver * 2u + k];
-    if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
-      // The other bodies hide the shining one by the overlap of their discs (the Moon
-      // under a low orbit's horizon lights nothing). A planet's disc is an extended source without a shadow
-      // map: the baked occlusion (RT0.a) stands in for the vessel's own parts, as it does for the probe. A
-      // closed cabin writes 0 and receives none of it.
-      let shVis = shineVisibility(pos, sh);
-      if (shVis > 0.0) { lit += brdfDirect(s, sh.dir.xyz) * sh.illuminance.rgb * (g.ao * shVis); }
-    }
-  }
-
-  // ---- local lights (point, capsule and spot; source radius; chunk local_lights)
-  var near = lightsNear(pos);
-  for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) {
-    let ll = localLightSample(i, pos, s.n);
-    if (ll.w > 0.0) {
-      var vis = 1.0;
-      let kind = lightGrid.lights[i].endKind.w;
-      if (kind > 2.5) { vis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(lightGrid.lights[i].posRange.xyz, pos)); }
-      lit += brdfDirect(s, ll.xyz) * lightGrid.lights[i].intensity.rgb * (ll.w * vis);
-    }
-  }
-`;
-
 /**
- * The same sum with the direct BRDF called once: slot 0 is the sun (the ambient term is added behind it), slots
- * 1 and 2 the planetshine, the rest the local lights. Each slot states its light as a direction, an
- * illuminance and a factor, and the body adds brdfDirect(s, l) * e * k - the product each site formed.
+ * The sum of the lights with the direct BRDF called at ONE place: slot 0 is the sun (the ambient term is added behind it),
+ * slots 1 and 2 the planetshine, the rest the local lights. The backends have no calls: every call is the whole function
+ * in place, and the five materials' direct BRDFs called for each kind of light take the browser twice as long to compile.
  */
-const lightsInOneLoop = (): string => /* wgsl */ `
+const lightsSum = (): string => /* wgsl */ `
   // ---- sun
   var lit = vec3f(0.0);
+  // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
+  // coarse terrain mesh on itself is softened to the size of its caster quads.
+  var soft = 0.0;
+  let isGround = s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH;
+  if (isGround) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
   let muS = dot(upA, sunA);
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
   // Clouds: x = share of the sun's illuminance in the direct beam, y = share
@@ -276,16 +192,7 @@ const lightsInOneLoop = (): string => /* wgsl */ `
       cloudBase = sunE * (max(muS, 0.0) * (cl.y - cl.x));
       sunE *= cl.x;
     }
-    // Cloth is lit on both sides (wrapped diffuse, light shining through), so its cascade lookup uses the
-    // normal turned towards the sun: whatever stands between the fabric and the sun shadows it whichever way
-    // it faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
-    var nShadow = s.n;
-    if (s.materialId == MATERIAL_CLOTH && dot(s.n, sunDir) < 0.0) { nShadow = -s.n; }
-    // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
-    // coarse terrain mesh on itself is softened to the size of its caster quads.
-    var soft = 0.0;
-    if (s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
-    sunShadow = sampleSunShadowSoft(pos, nShadow, pix, soft) * aoc.y;
+    sunShadow = sampleSunShadowSoft(pos, shadowNormal(s, sunDir), pix, soft) * aoc.y;
   }
 
 ${AMBIENT_INPUT}
@@ -314,15 +221,21 @@ ${AMBIENT_INPUT}
       let sh = frame.shine[receiver * 2u + (slot - 1u)];
       if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
         // The other bodies hide the shining one by the overlap of their discs (the Moon
-        // under a low orbit's horizon lights nothing). A planet's disc is an extended source without a shadow
-        // map: the baked occlusion (RT0.a) stands in for the vessel's own parts, as it does for the probe. A
-        // closed cabin writes 0 and receives none of it.
+        // under a low orbit's horizon lights nothing).
         let shVis = shineVisibility(pos, sh);
         if (shVis > 0.0) {
           lightOn = true;
           lightDir = sh.dir.xyz;
           lightE = sh.illuminance.rgb;
-          lightK = g.ao * shVis;
+          // The shadow of a beam: under a cloud what arrives has no direction. The baked occlusion (RT0.a) stands in for
+          // the vessel's own parts where no cascade holds them, as it does for the probe; a closed cabin writes 0 and
+          // receives none of the light.
+          let nShade = shadowNormal(s, sh.dir.xyz);
+          var shade = sampleShineShadow(sh.dir.w, pos, nShade, pix, soft, select(1.0, min(dot(s.up, sh.dir.xyz), dot(nShade, sh.dir.xyz)), isGround), shVis);
+          if (shade < 1.0 && bi >= 0) {
+            shade = mix(1.0, shade, cloudBeamShare(pos, bi, r, max(dot(s.up, sh.dir.xyz), 0.05), sh.dir.xyz));
+          }
+          lightK = min(g.ao, shade) * shVis;
         }
       }
     } else {
@@ -348,54 +261,6 @@ ${AMBIENT_INPUT}
     }
   }
 ${RINGSHINE_BLOCK}`;
-
-/**
- * TWO SITES of the direct BRDF (first-frame round, the lead's follow-up): the sun and the ambient term exactly as at
- * the sites (`lightsAtSites`, token for token), then the planetshine and the local lights in one loop with one call -
- * the same products added in the same order: slots 0 and 1 the planetshine, the rest the local lights.
- */
-const lightsSunThenLoop = (): string => {
-  const sites = lightsAtSites();
-  const cut = sites.indexOf('  // ---- planetshine');
-  if (cut < 0) throw new Error('deferred lighting: the sites form has no planetshine section');
-  return `${sites.slice(0, cut)}  // ---- planetshine (slots 0 and 1) and local lights (the rest): one site of the direct BRDF
-  var receiver = MAX_BODIES;
-  if (bi >= 0 && s.altitude < 0.5 * bodyRadius) { receiver = u32(bi); }
-  var near = lightsNear(pos);
-  for (var slot = 0u; ; slot++) {
-    var lightOn = false;
-    var lightDir = vec3f(0.0);
-    var lightE = vec3f(0.0);
-    var lightK = 0.0;
-    if (slot < 2u) {
-      let sh = frame.shine[receiver * 2u + slot];
-      if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
-        let shVis = shineVisibility(pos, sh);
-        if (shVis > 0.0) {
-          lightOn = true;
-          lightDir = sh.dir.xyz;
-          lightE = sh.illuminance.rgb;
-          lightK = g.ao * shVis;
-        }
-      }
-    } else {
-      let i = nextLight(&near);
-      if (i == NO_LIGHT) { break; }
-      let ll = localLightSample(i, pos, s.n);
-      if (ll.w > 0.0) {
-        var spotVis = 1.0;
-        let kind = lightGrid.lights[i].endKind.w;
-        if (kind > 2.5) { spotVis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(lightGrid.lights[i].posRange.xyz, pos)); }
-        lightOn = true;
-        lightDir = ll.xyz;
-        lightE = lightGrid.lights[i].intensity.rgb;
-        lightK = ll.w * spotVis;
-      }
-    }
-    if (lightOn) { lit += brdfDirect(s, lightDir) * lightE * lightK; }
-  }
-`;
-};
 
 /** What the ambient BRDF is handed: the sky table or the probe, under cloud (reads s, cl, cloudBase, muS; declares amb). */
 const AMBIENT_INPUT = /* wgsl */ `
@@ -455,8 +320,8 @@ const AMBIENT_INPUT = /* wgsl */ `
   }
 `;
 
-/** The stage's module in a form, before the library expands its `#include`s (`bindings`: the scene bindings' declarations). */
-export const lightingSource = (bindings: string, form: LightingForm): string => /* wgsl */ `
+/** The stage's module, before the library expands its `#include`s (`bindings`: the scene bindings' declarations). */
+export const lightingSource = (bindings: string): string => /* wgsl */ `
 #include "frame"
 #include "fullscreen"
 #include "gbuffer"
@@ -596,6 +461,19 @@ struct LightingOut {
   @location(1) sunShare: vec4f,
 }
 
+/// The normal a surface's shadow is looked up with. The lookup returns 1 on faces turned away and leaves their dark to the
+/// BRDF; two materials have light there and need its answer. Cloth is lit on both sides (wrapped diffuse, light shining
+/// through), so its normal is turned towards the light: whatever stands between the fabric and the light shadows it whichever
+/// way it faces. Of regolith some grains still face a light that the pixel's mean slope is turned from (s.metallic = twice
+/// the RMS slope of its facets): as far as they reach it is looked up as a slope the light just grazes, at the least cosine
+/// that the lookup's receiver plane knows, or ground behind a hill would be lit wherever it leans away from the light.
+fn shadowNormal(s: Surface, l: vec3f) -> vec3f {
+  let d = dot(s.n, l);
+  if (s.materialId == MATERIAL_CLOTH && d < 0.0) { return -s.n; }
+  if (s.materialId == MATERIAL_REGOLITH && d < 0.02 && d > -1.6 * s.metallic) { return normalize(s.n + l * (0.02 - d)); }
+  return s.n;
+}
+
 @fragment fn fs(in: FullscreenOut) -> LightingOut {
   let pix = vec2u(in.position.xy);
   let depth = textureLoad(sceneDepthOpaqueTex, pix, 0);
@@ -671,7 +549,7 @@ struct LightingOut {
     s.albedo *= mix(1.0, 0.6, s.param * (1.0 - s.metallic));
     s.roughness = mix(s.roughness, min(s.roughness, 0.2), s.param);
   }
-${form === 'loop' ? lightsInOneLoop() : form === 'sun-loop' ? lightsSunThenLoop() : lightsAtSites()}
+${lightsSum()}
 
   // ---- map-view fill light (declared ambient, unshadowed)
   lit += s.albedo * frame.sunIlluminance.rgb * (frame.misc.x / PI);
@@ -718,7 +596,6 @@ export class DeferredLighting {
   constructor(
     private readonly ctx: RenderContext,
     shaders: CoreShaderLibrary,
-    readonly form: LightingForm = LIGHTING_FORM_DEFAULT,
   ) {
     const device = ctx.device;
     this.bindings = createSceneBindings(ctx, 1, 0, ['shadow', 'atmosphereLuts', 'env', 'cloudShadow', 'sceneDepthOpaque']);
@@ -756,7 +633,7 @@ export class DeferredLighting {
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       ],
     });
-    this.pipeline = shaders.tracked(() => device.createRenderPipeline(this.descriptor(shaders.createModule('core.lighting', lightingSource(this.bindings.wgsl, this.form)))));
+    this.pipeline = shaders.tracked(() => device.createRenderPipeline(this.descriptor(shaders.createModule('core.lighting', lightingSource(this.bindings.wgsl)))));
   }
 
   /** What the stage's pipeline is created with, from a module of its source. */
@@ -770,14 +647,6 @@ export class DeferredLighting {
       // Fullscreen triangle at clip z = 0: with reversed-Z 'less' passes only where geometry was drawn.
       depthStencil: { format: RENDER_FORMATS.depth, depthWriteEnabled: false, depthCompare: 'less' },
     };
-  }
-
-  /**
-   * For measurements of the stage's creation: its module's source in a form, before
-   * the library expands its `#include`s, and the descriptor its pipeline is created with from a module.
-   */
-  probe(form: LightingForm = this.form): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor } {
-    return { label: 'core.lighting', wgsl: lightingSource(this.bindings.wgsl, form), descriptor: (module) => this.descriptor(module) };
   }
 
   /** The spot-light shadow maps and their uniform (src/render/core/shadows/spotShadows.ts). */

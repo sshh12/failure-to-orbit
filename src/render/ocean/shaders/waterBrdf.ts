@@ -26,8 +26,8 @@
  *  - Roughness field (fieldModel.ts): wind, slicks, gusts and wind rows in the planet-fixed wind chart.
  *  - Sky reflection: mean Fresnel of the visible facets (a fit to the integral over a Gaussian sea: 0.44 at the
  *    horizon at 7 m/s) x the sky along the mean direction those facets mirror (up to 2 sigma above a flat sea's at
- *    the horizon, below it from 20 degrees up), from the environment probe (kept above the horizon) or the
- *    sky-view table near the camera, the local sky irradiance / pi far away; where that ray meets a cloud (chunk
+ *    the horizon, below it from 20 degrees up), from the sky-view table near the camera (by night the environment
+ *    probe, kept above the horizon), the local sky irradiance / pi far away; where that ray meets a cloud (chunk
  *    "cloud_shadow", looked up where the ray crosses the layer) the cloud's under-side with the sky behind it by
  *    the share the cloud lets through: the sky the camera would see there.
  *  - The imagery colour and the bed count over a shelf only (they fade out between 60 and 150 m of depth): deep
@@ -39,16 +39,16 @@
  *    (rho_b / pi) e^-(1/muW + Db/muV) K H, Rrs = 0.5 rrs / (1 - 1.5 rrs). H = decodeWaterDepth(s.param); the
  *    bottom albedo rho_b is the imagery colour (s.albedo: turquoise over shelves), whose chroma also tints the
  *    deep term (regional colour: plankton, sediment). Fresnel transmission at grazing sun and view angles.
- *  - Foam: statistical whitecap coverage (Monahan & O'Muircheartaigh 1980, 3.84e-6 U^3.41, aged-foam
- *    reflectance factor 0.4) everywhere; the forward pass hands its resolved foam in (below). Foam is a diffuse
- *    layer lit on the wave's own slope; it hides the specular and the body under it.
+ *  - Foam: the forward pass hands its resolved foam in (below) and the share of the pixel that breaking crests make
+ *    white beside it (waterWhite); the far sheet has the mean of both, the body's whitecap coverage (params.ts). Foam is
+ *    a diffuse layer lit on the wave's own slope; it hides the specular and the body under it.
  *
  * Surface fields for MATERIAL_WATER (what the far sheet writes leaves the extras 0):
  *   n         shading normal (the sheet's normal, or the resolved wave normal)
  *   roughness FRACTION of the Cox-Munk slope variance already carried by n (0 = none, the far sheet)
  *   albedo    imagery colour of the water;  param = encodeWaterDepth(depth below the sea surface)
- *   metallic  resolved foam coverage x opacity, clearcoatRoughness its weight against the statistical whitecaps
- *             (0 far), clearcoat the albedo of that foam relative to the body's foam albedo
+ *   metallic  resolved foam coverage x opacity, clearcoat the albedo of that foam relative to the body's foam albedo;
+ *             clearcoatRoughness 0 = a pass without foam of its own, 1 = with, above 1 by the surf's share of it
  *   t         where clearcoatRoughness is set (the forward pass): the normal of the foam's own relief
  *
  * Private inputs a forward pass may set before calling (the deferred pass leaves the defaults):
@@ -64,12 +64,9 @@ import { FAR_WAVE_COUNT, type FarWave } from '../farWaves';
 import { FIELD } from '../fieldModel';
 import type { OceanTunables } from '../params';
 import { WATER_IMAGERY_DEPTH } from '../brdfModel';
-import { GGX_KAPPA } from '../params';
+import { GGX_KAPPA, whitecapCoverage } from '../params';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : String(x));
-
-/** Statistical whitecap coverage x aged-foam factor, the same in WGSL. */
-export const whitecapCoverage = (windSpeed: number): number => Math.min(0.2, 3.84e-6 * windSpeed ** 3.41) * 0.4;
 
 /** What the chunk compiles in per body with an ocean. */
 export interface WaterBody {
@@ -221,8 +218,8 @@ fn waterStream(ch: WaterChart, footprint: f32) -> WaterStream {
 
 /// The roughness field before normalisation (fieldModel.fieldRaw) at chart point 'ch'. The footprint it is seen with
 /// is an ellipse on the sea (surface m): fpS.x across the view, fpS.y along the unit direction 'vh' of the view in
-/// the chart's axes. q = (wind variability, front strength, gust variability, filament strength).
-fn waterFieldRaw(ch: WaterChart, q: vec4f, fpS: vec2f, vh: vec2f) -> f32 {
+/// the chart's axes. q = (wind variability, front strength, gust variability, filament strength), u10 the sea's wind.
+fn waterFieldRaw(ch: WaterChart, q: vec4f, u10: f32, fpS: vec2f, vh: vec2f) -> f32 {
   let fp = fpS.x / ch.cosLat;
   let fpM = max(fpS.x, fpS.y) / ch.cosLat;
   let n0 = waterChartNoise(ch, vec2f(${f(FIELD.wind)}), vec2f(0.0), 11);
@@ -230,15 +227,14 @@ fn waterFieldRaw(ch: WaterChart, q: vec4f, fpS: vec2f, vh: vec2f) -> f32 {
   let ow = waterOctave(fpM, ${f(FIELD.wind2)});
   if (ow > 0.0) { n1 = waterChartNoise(ch, vec2f(${f(FIELD.wind2)}), vec2f(1.9, 5.3), 12) * ow; }
   let wind = exp(1.3 * q.x * (n0 + 0.5 * n1));
-  // Surface films survive where the wind is light: fronts only there, filaments over a wider range of wind.
-  let calm = 1.0 - smoothstep(-0.1, 0.35, n0);
-  let films = 1.0 - smoothstep(-0.3, 0.45, n0);
+  // Films survive a light wind only (FIELD.filmWind0); the field's wind term is the local wind over the sea's.
+  let films = 1.0 - smoothstep(${f(FIELD.filmWind0)}, ${f(FIELD.filmWind1)}, u10 * wind);
   let st = waterStream(ch, fpM);
   var slick = 0.0;
   var front = 0.0;
   if (films > 0.0) {
     // The function the filaments are level sets of: the stream function with the meander (a film does not lie on
-    // a streamline to the metre; without it the bundles were exactly parallel, evenly spaced contour lines).
+    // a streamline to the metre; without it the bundles are exactly parallel, evenly spaced contour lines).
     // An octave of it fades out where the footprint no longer resolves it: the filament is then drawn on the
     // streamline itself, spread over the band it wanders in (blur: the variance, in psi^2, of what has faded).
     var psiL = st.psi;
@@ -295,7 +291,7 @@ fn waterFieldRaw(ch: WaterChart, q: vec4f, fpS: vec2f, vh: vec2f) -> f32 {
       slick = mix(min(cov, 1.0), ${f(FIELD.lineMean)}, smoothstep(0.8, 1.6, fpv)) * films * smoothstep(${f(FIELD.lineSlow0)}, ${f(FIELD.lineSlow1)}, length(st.g));
     }
   }
-  if (calm > 0.0) {
+  if (films > 0.0) {
     // Fronts: one long line (a level set of a slow noise, bent by the currents), calm right behind it, the open
     // sea's roughness again some kilometres further on. Distances from the function's value over its gradient.
     let zf = waterNoise2G(ch.base / ${f(FIELD.front)}, ch.d / ${f(FIELD.front)} + vec2f(2.7, 6.1), 18);
@@ -305,7 +301,7 @@ fn waterFieldRaw(ch: WaterChart, q: vec4f, fpS: vec2f, vh: vec2f) -> f32 {
     let d = phi / pl;
     let ax = abs(dot(gp, vh)) / pl;
     let edge = max(sqrt(sq(fpM * ax) + sq(fp) * (1.0 - ax * ax)), ${f(FIELD.frontEdge)});
-    front = smoothstep(-edge, edge, d) * exp(-max(d, 0.0) / ${f(FIELD.frontTail)}) * calm;
+    front = smoothstep(-edge, edge, d) * exp(-max(d, 0.0) / ${f(FIELD.frontTail)}) * films;
   }
   // Gusts (cat's paws): broad and weak.
   var gust = 0.0;
@@ -338,29 +334,29 @@ fn waterFieldRaw(ch: WaterChart, q: vec4f, fpS: vec2f, vh: vec2f) -> f32 {
 }
 /// The roughness field (mean 1) at the chart point of variant 0 'ch'; 'c', 'dlt', 'radius', 'wind' as it was made
 /// from (the other cut of the chart is blended in near the +-180 deg meridian). invMean = 1 / fieldMean.
-fn waterField(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
-  var m = waterFieldRaw(ch, q, fpS, vh);
-  if (ch.seam > 0.0) { m = mix(m, waterFieldRaw(waterChartOf(c, dlt, radius, wind, 1.0), q, fpS, vh), ch.seam); }
+fn waterField(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, u10: f32, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
+  var m = waterFieldRaw(ch, q, u10, fpS, vh);
+  if (ch.seam > 0.0) { m = mix(m, waterFieldRaw(waterChartOf(c, dlt, radius, wind, 1.0), q, u10, fpS, vh), ch.seam); }
   return m * invMean;
 }
 `;
 
 // Deferred path: the field per shaded point (evaluated once per point by waterPoint).
 const FIELD_PER_PIXEL = /* wgsl */ `
-fn waterFieldOf(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
-  return waterField(ch, c, dlt, radius, wind, q, invMean, fpS, vh);
+fn waterFieldOf(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, u10: f32, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
+  return waterField(ch, c, dlt, radius, wind, q, u10, invMean, fpS, vh);
 }`;
 
 // Forward near field: the pass sets waterFieldValue from its baked field texture before lighting (the noise
-// itself cost that pass 0.15 ms at 1440p), and waterFieldBaked to how far that value is used: towards fadeStart
+// itself costs that pass 0.15 ms at 1440p), and waterFieldBaked to how far that value is used: towards fadeStart
 // (and for the sheet's own pixels in the band) the pass asks for the field as the deferred pass evaluates it, so
 // the two passes shade the same field where they meet.
 const FIELD_FROM_PASS = /* wgsl */ `
 var<private> waterFieldValue: f32 = 1.0;
 var<private> waterFieldBaked: f32 = 1.0;
-fn waterFieldOf(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
+fn waterFieldOf(ch: WaterChart, c: vec3f, dlt: vec3f, radius: f32, wind: vec2f, q: vec4f, u10: f32, invMean: f32, fpS: vec2f, vh: vec2f) -> f32 {
   if (WATER_PROBE_LEAN || waterFieldBaked >= 1.0) { return waterFieldValue; }
-  return mix(waterField(ch, c, dlt, radius, wind, q, invMean, fpS, vh), waterFieldValue, waterFieldBaked);
+  return mix(waterField(ch, c, dlt, radius, wind, q, u10, invMean, fpS, vh), waterFieldValue, waterFieldBaked);
 }`;
 
 /**
@@ -382,7 +378,7 @@ fn waterCoxMunk(s: Surface) -> f32 { return 0.003 + 0.00512 * waterWind(s); }
 /// The ray is that of the sea as a WHOLE: the flat sea's mirror ray turned by all of the sea's slopes (waterMirror's
 /// turn with the full Cox-Munk variance), not the ray of the pixel's own wave face: the clouds stand in the water
 /// as the blurred image a rough sea gives, and a wave face does not fetch a cloud kilometres from its neighbour's
-/// (tried first: patches with the outlines of the facets). A ray lower than 4.6 degrees counts as that high: the
+/// (patches with the outlines of the facets). A ray lower than 4.6 degrees counts as that high: the
 /// layer is met within 12.5 times its height (25 km for a base of 2 km: inside the near shadow map or its coverage
 /// map, and near enough for the layer to be flat). A body without a cloud layer, or water above it: the water point.
 fn waterCloudLook(s: Surface, r: f32, sunDir: vec3f) -> vec4f { return waterCloudLookTurned(s, r, sunDir, 0.0); }
@@ -416,9 +412,7 @@ fn waterCloudSpread(s: Surface) -> f32 {
 /// four-hundredth of the globe's girth wide (100 km on the Earth; the published view begins at a level of the
 /// clouds' choosing, so the level is worked out from its width): what decides whether the clouds about are sunlit heaps, which the
 /// published sky holds as its own model draws them, or a deck seen from under its shade. NOT the sun's share on the
-/// water itself (the mirror of visual round 3; tried again in this round's second form): the sea in a cumulus's
-/// shadow mirrors the same sky as the sea beside it (round 3's "dark smear band" in shoreline; in the second form
-/// a dark blob on the dawn sea wherever a cloud's shadow fell).
+/// water itself: the sea in a cumulus's shadow mirrors the same sky as the sea beside it.
 fn waterCloudClosed(s: Surface) -> f32 {
   if (s.bodyIndex < 0 || i32(frame.cloudFar.x) != s.bodyIndex) { return 0.0; }
   let d = normalize(rootToFixed(u32(s.bodyIndex), s.pos - frame.bodies[s.bodyIndex].center.xyz));
@@ -433,8 +427,7 @@ fn waterCloudClosed(s: Surface) -> f32 {
  * What the two variants of the chunk know about the pixel and the cloud its mirrored ray meets. The deferred pass
  * (and whoever includes "brdf_water") works everything out from the surface point; the forward near-field pass
  * ("ocean_water_forward") has the pixel, the sun and the sky at hand and sets them, and its variant holds the one
- * cloud lookup alone (a lookup behind a switch that is never taken was still paid for: 0.03 ms of the near pass
- * in the first run of round 3).
+ * cloud lookup alone (a lookup behind a switch that is never taken is still paid for: 0.03 ms of the near pass).
  */
 const PIXEL_AND_CLOUD_PER_PIXEL = /* wgsl */ `
 /// The eye ray through the centre of the pixel that shows the surface point (unit, camera-relative).
@@ -469,9 +462,8 @@ const PIXEL_AND_CLOUD_FROM_PASS = /* wgsl */ `
 // Set by the pass: the uv of the pixel's centre, and the two factors of the sky's mirror under cloud, which the
 // pass works out ONCE per pixel (waterCloudFromGrid) before it lights the surface. Not looked up by waterCloudAlong
 // itself: waterSkyRadiance is inlined at every place the pass calls it (the ambient term, each tap of a hull's
-// image, the debug view), and the cloud lookup with it; in the first runs of this round that cost the near pass
-// 0.32 ms at the splashdown and 0.38 ms at the coast under a CLEAR sky, where it is never taken (the profile's
-// probe "the mirror without its cloud terms"), and the budget table's splashdown row 0.44 ms.
+// image, the debug view), and a cloud lookup in it would cost the near pass 0.3 to 0.4 ms under a CLEAR sky too, where it is
+// never taken.
 var<private> waterPixelUv: vec2f = vec2f(0.5);
 var<private> waterCloudIn: vec4f = vec4f(0.0, 0.0, 0.0, 1.0);
 fn waterPixelRay(s: Surface) -> vec3f { return normalize(viewRay(waterPixelUv)); }
@@ -483,8 +475,8 @@ fn waterCloudAlong(s: Surface) -> vec4f { return waterCloudIn; }
 /// sea's image through the screen cell: y = the share of the clear sky's mean luminance (a veil: (1 - clear) show),
 /// z = the share of the sun's illuminance that the cloud base passes on (cl.y - cl.x), w = the share of the
 /// published sky (clear show). The lookups themselves, and the arithmetic that leads to them (the regional cover's
-/// direction with its atan2 and acos, the mirrored rays), are the grid's: in this pass they cost 0.08 ms under ANY
-/// sky (the waiver of 2026-12-02). Exactly (0, 0, 0, 1) where no deck is.
+/// direction with its atan2 and acos, the mirrored rays), are the grid's: in this pass they would cost 0.08 ms under ANY
+/// sky. Exactly (0, 0, 0, 1) where no deck is.
 fn waterCloudFromGrid(g: vec4f, sunE: vec3f, muS: f32, skyE: vec3f) -> vec4f {
   if (g.x <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   let deck = saturate(g.x);
@@ -510,10 +502,12 @@ export function buildWaterBrdfWgsl(bodies: readonly (WaterBody | null)[], option
   // (A perf probe: the field without the filaments' meander. The bake of the field texture keeps it.)
   const fieldWgsl = options.meander === false ? WATER_FIELD_WGSL.replace('const WATER_FIELD_MEANDER = true;', 'const WATER_FIELD_MEANDER = false;') : WATER_FIELD_WGSL;
   const rows: string[] = [];
+  const white: string[] = [];
   const farA: string[] = [];
   const farB: string[] = [];
   for (let i = 0; i < MAX_BODIES; i++) {
     const b = bodies[i] ?? null;
+    white.push(f(b ? whitecapCoverage(b.tunables) : 0));
     if (b) {
       const t = b.tunables;
       rows.push(
@@ -550,7 +544,7 @@ const WATER_IMAGERY_DEPTH1 = ${f(WATER_IMAGERY_DEPTH[1])};
 // 1 = normal; 0 isolates the direct specular for tests (debug hook of the ocean feature).
 const WATER_DIRECT_SPECULAR = ${options.directSpecular === false ? '0.0' : '1.0'};
 // 1 = the sky the water mirrors is the sky the clouds leave (waterSkyRadiance); 0 = the published sky tables as
-// they are, whatever stands over the water (the state before visual round 3; debug hook, for the A/B of a spec).
+// they are, whatever stands over the water (a debug hook).
 const WATER_CLOUD_MIRROR = ${options.cloudMirror === false ? '0.0' : '1.0'};
 // true = a perf probe (OceanDebug.setForwardProbe): the paths a pixel of the near field with its waves at full
 // strength never takes (the evaluated roughness field, the far-wave bank) are compiled out, to measure what they
@@ -561,6 +555,8 @@ const WATER_PROBE_LEAN = ${options.probeLean ? 'true' : 'false'};
 // filament strength), (area of a glitter facet in m^2, slope variance left to the lobe below every wave layer,
 // large glints per facet of that area = (facet / large glint)^2, share of the lobe's energy in the large glints).
 const WATER_BODY = array<vec4f, ${MAX_BODIES * BODY_ROWS}>(${rows.join(', ')});
+// Per frame body: the share of the open sea that whitecaps make white.
+const WATER_WHITE = array<f32, ${MAX_BODIES}>(${white.join(', ')});
 // The far-wave bank per frame body: (k along the wind, k across it (rad per chart m), slope amplitude, omega) and
 // (unit direction along / across, |k|, phase at t = 0).
 const WATER_FAR_N = ${FAR_WAVE_COUNT}u;
@@ -574,6 +570,9 @@ const WATER_GLINT_RATE = 14.0;
 
 var<private> waterAnchor: vec4f = vec4f(0.0);
 var<private> waterFarWeight: f32 = 1.0;
+// Share of the pixel that whitecaps make white beside the foam the pass hands in, where the pass knows the waves the
+// pixel sees; below zero: the body's mean.
+var<private> waterWhite: f32 = -1.0;
 // Factor on the weight of the drawn glitter (1; a forward pass's profiling switch sets 0).
 var<private> waterGlintScale: f32 = 1.0;
 // Factor on the tint the imagery colour gives the water column (waterOptics; 1 = the body's imageryTint). The near
@@ -588,7 +587,7 @@ var<private> waterTintScale: f32 = 1.0;
 /// share. As MUCH light as the deferred pass lights the scene with from the cloud base (sunE muS (cl.y - cl.x)), in
 /// the COLOUR of what falls on the cloud, the beam and the sky together: a cloud scatters all of it many times,
 /// and its base is near white, not the colour of a beam that has come down through the air to the sea (with the
-/// beam's colour alone the sea under a deck was a warm brown under a grey sky). Exactly (0, 0, 0, 1) under a clear sky.
+/// beam's colour alone the sea under a deck is a warm brown under a grey sky). Exactly (0, 0, 0, 1) under a clear sky.
 fn waterCloudTerms(cl: vec2f, sunE: vec3f, muS: f32, skyE: vec3f) -> vec4f {
   let share = cl.y - cl.x;
   if (share <= 0.0 || muS <= 0.0) { return vec4f(0.0, 0.0, 0.0, cl.x); }
@@ -707,7 +706,7 @@ fn waterPoint(s: Surface) -> WaterPoint {
     let across = east * wind.y - north * wind.x;
     var vh = vec2f(dot(s.v, along), dot(s.v, across));
     vh = vh / max(length(vh), 1e-4);
-    pt.field = waterFieldOf(ch, cF, dF, radius, wind, waterBodyParam(s, 2u), wb.w, vec2f(fpMinor, fpMajor), vh);
+    pt.field = waterFieldOf(ch, cF, dF, radius, wind, waterBodyParam(s, 2u), waterWind(s), wb.w, vec2f(fpMinor, fpMajor), vh);
 
     // Far waves: the bank's slopes in the wind axes. A component is drawn where the pixel resolves it in EVERY
     // direction: the footprint's long axis counts whatever the wave's heading. (Band-limited along its own heading
@@ -779,8 +778,7 @@ fn waterPoint(s: Surface) -> WaterPoint {
         let idx = vec2i(floor(cb)) + vec2i(xf);
         let u = waterGlintDraw(idx, i32(level), tk);
         // (One draw per cell, constant over it. The two passes of the hand-over look the cell up from the same
-        // pixel's ray, above: the same cell in both. Round 2 let the draw run into the neighbours' near a cell's
-        // border, because the passes then placed the point centimetres apart; that cost 0.04 ms of every near pixel.)
+        // pixel's ray, above: the same cell in both.)
         pt.glintU[k] = u.x;
         pt.glintV[k] = u.y;
         // The facets the pixel integrates: those of its whole footprint on the sea (at a grazing angle many cells
@@ -810,7 +808,7 @@ fn waterAlpha(s: Surface) -> f32 { return waterAlphaOf(s, waterPoint(s)); }
 /// about k = 1). Few facets: most cells show the dark water (the share above half the peak is 0.35 k) and a few a
 /// sparkle of up to 1 + 2 / k times the lobe; many: a grain, then a sheen. Its logarithm is smooth in k: two
 /// shadings of one point whose inputs differ in the fourth digit (the forward and the deferred pass at the
-/// hand-over) differ in the fourth digit. (A drawn COUNT of facets, tried in round 2, turns such a difference into a
+/// hand-over) differ in the fourth digit. (A drawn COUNT of facets would turn such a difference into a
 /// whole facet in the pixels that sit on a step of the count: 3-7 % at the hand-over.) k below 1/16 is drawn as
 /// 1/16: a sparkle is at most 33 times the lobe, so far out on the flanks the sparkles fade with the lobe instead
 /// of standing alone as stray stars.
@@ -848,8 +846,8 @@ fn waterGlint(pt: WaterPoint, pFacet: f32, large: vec2f) -> f32 {
 }
 
 fn waterFoamCoverage(s: Surface) -> f32 {
-  let stat = min(0.2, 3.84e-6 * pow(waterWind(s), 3.41)) * 0.4;
-  return clamp(mix(stat, s.metallic, min(s.clearcoatRoughness, 1.0)), 0.0, 1.0);
+  let white = select(waterWhite, WATER_WHITE[max(s.bodyIndex, 0)], waterWhite < 0.0);
+  return 1.0 - (1.0 - saturate(s.metallic)) * (1.0 - white);
 }
 /// Albedo of the foam on this surface (the forward pass hands thin lace in greyer than fresh foam).
 fn waterFoamAlbedo(s: Surface) -> f32 { return waterBodyParam(s, 1u).x * mix(1.0, s.clearcoat, min(s.clearcoatRoughness, 1.0)); }
@@ -882,9 +880,9 @@ fn waterOptics(s: Surface) -> WaterOptics {
   // The imagery colour (s.albedo) is the colour of water a satellite sees the bed or its sediment through: of a
   // shelf. Over deep water it says nothing about the water (the tile sets fill the open ocean with one colour, and a
   // coarse tile bleeds the land's into it), and in the near field it is the colour of whatever seabed fragment the
-  // eye ray happens to meet kilometres off, in whatever level of detail the terrain holds that tile (request
-  // lead-9: the far sea drawn in another state on one load in eight). So it fades out with the depth, and from
-  // WATER_IMAGERY_DEPTH1 the water takes nothing from the fragment under it: neither tint nor bed.
+  // eye ray happens to meet kilometres off, in whatever level of detail the terrain holds that tile, not the same on every
+  // load. So it fades out with the depth, and from WATER_IMAGERY_DEPTH1 the water takes nothing from the fragment under it:
+  // neither tint nor bed.
   o.shelf = 1.0 - smoothstep(WATER_IMAGERY_DEPTH0, WATER_IMAGERY_DEPTH1, o.depth);
   var deep = (0.084 + 0.17 * o.u) * o.u;
   let li = luminance(s.albedo);
@@ -951,18 +949,15 @@ fn waterBodyAmbient(s: Surface, a: AmbientInput) -> WaterBody {
 }
 
 /// The sky a water surface mirrors along 'dir' (cd/m^2), blurred over a GGX lobe of alpha 'alpha': the sky the
-/// camera would see in that direction (lead decision of 2026-12-02), as near as what is published
-/// allows (request ocean-14 asks the atmosphere for the drawn sky by direction). Where the sun reaches the water,
+/// camera would see in that direction, as near as what is published allows. Where the sun reaches the water,
 /// the published sky (waterSkyTable) as it is, sunlit clouds included. Where a cloud keeps the sun off the water
 /// (waterCloudAlong, waterCloudMirror), the cloud that the sea's mirrored ray meets is looked up THERE, not over
 /// the water point (a cumulus in the sun's beam shades the water and hides nothing of the sky the water mirrors;
 /// one that stands in the mirrored direction does): its under-side, a diffuse sheet that sends down what the
 /// lighting says the cloud passes on, E / pi in every direction (the cloud march draws a deck that even from
-/// overhead to the horizon: 2,586 to 2,643 cd/m^2 in the splashdown under overcast; until this
-/// round the mirror halved it towards the horizon, and the far sea stood at a sixth of its sky), with the sky
-/// behind it by the share the cloud lets through along the ray. The published tables are not that sky under
-/// cloud: they carry a cloud base of their own model and the SUNLIT air of a clear day in front of it; mirrored
-/// as they are, a sea under an overcast came out 1.5 times brighter than the deck above it.
+/// overhead to the horizon, to about 2 per cent), with the sky behind it by the share the cloud lets through along the ray.
+/// The published tables are not that sky under cloud: they carry a cloud base of their own model and the SUNLIT air of a
+/// clear day in front of it; mirrored as they are, a sea under an overcast is 1.5 times brighter than the deck above it.
 /// Energy: the mirrored field never holds more than the published sky and
 /// the clear sky's mean and the light the cloud passes on together; it is the published sky to the bit where the
 /// sun reaches the water, and the under-side alone under a closed deck; brdfWaterAmbient reflects the Fresnel
@@ -984,8 +979,9 @@ fn waterSkyTable(s: Surface, dir: vec3f, alpha: f32) -> vec3f {
   let du = dot(d, s.up);
   if (du < 0.0) {
     // Reflected below the horizon: the ray meets the sea again and, mostly by reflection, sees the sky near the horizon.
+    // (The loss comes in over the first six degrees: the faces on either side of the horizon mirror one sky.)
     d = normalize(d - 2.0 * du * s.up);
-    fold = 0.85;
+    fold = 1.0 - 0.15 * min(-10.0 * du, 1.0);
   }
   var far = vec3f(0.0);
   let layer = i32(b.fixedX.w);
@@ -993,41 +989,37 @@ fn waterSkyTable(s: Surface, dir: vec3f, alpha: f32) -> vec3f {
   let r = rb + s.altitude;
   // (Within a kilometre the sky itself is the whole of it; the far term comes in from there to 50 km.)
   let near = saturate((1.0 - s.viewDist / 50000.0) / 0.98);
+  let muS = dot(s.up, sunDir);
   if (near < 1.0 && layer >= 0 && r < b.prevCenter.w) {
-    let uv = skyIrradianceUvFromRMuS(max(r, rb), dot(s.up, sunDir), rb, b.prevCenter.w);
+    let uv = skyIrradianceUvFromRMuS(max(r, rb), muS, rb, b.prevCenter.w);
     far = textureSampleLevel(skyIrradianceLut, linearClamp, uv, layer, 0.0).rgb / PI;
   }
   var nearL = vec3f(0.0);
   if (near > 0.0) {
+    // Under a lit sky the water mirrors the sky table: it holds the clouds as the scene has them, where the probe
+    // lays a second layer of them over it, which turns the sea away from the sun beige. The table has no stars: the
+    // probe comes in between the end of civil and of nautical twilight (sun 6 to 12 degrees down), while the sky
+    // falls to a hundredth, so that nobody sees it come; and it serves a world without air.
     let c0 = envSh9.c[0].rgb;
-    if (c0.r + c0.g + c0.b > 0.0) {
+    var probe = 0.0;
+    if (c0.r + c0.g + c0.b > 0.0) { probe = select(1.0, 1.0 - smoothstep(-0.208, -0.105, muS), layer >= 0); }
+    if (probe > 0.0) {
       let mips = f32(textureNumLevels(envProbeCube)) - 1.0;
       let mip = sqrt(clamp(alpha, 0.0, 1.0)) * mips;
       // The filter of that level reaches about a texel to each side. The lower half of the probe is the ground or
       // the sea itself, which a wave facet near the horizon does not mirror: the lookup stays that far above it.
       let reach = min(1.5708 * exp2(mip) / f32(textureDimensions(envProbeCube).x), 1.2);
       let dd = normalize(d + s.up * max(sin(reach) - dot(d, s.up), 0.0));
-      nearL = textureSampleLevel(envProbeCube, linearClamp, dd, mip).rgb;
-    } else {
-      let camUp = b.cameraUp.xyz;
-      let spread = min(alpha * 0.75, 0.6);
-      let centre = textureSampleLevel(skyViewLut, linearClamp, skyViewUv(d, camUp, sunDir), 0.0).rgb;
-      // A lobe narrower than the table's own smoothness needs no blur (where the near field resolves the waves only
-      // a few hundredths of a radian are left): one tap there, the four-tap ring fading in over the next few.
-      let blur = smoothstep(0.03, 0.08, spread);
-      nearL = centre;
-      if (blur > 0.0) {
-        let tf = tangentFrame(d);
-        var ring = vec3f(0.0);
-        for (var k = 0u; k < 4u; k++) {
-          let ang = f32(k) * 1.5707963 + 0.785398;
-          var dk = normalize(d + (tf[0] * cos(ang) + tf[1] * sin(ang)) * spread);
-          let dku = dot(dk, s.up);
-          if (dku < 0.0) { dk = normalize(dk - 2.0 * dku * s.up); }
-          ring += textureSampleLevel(skyViewLut, linearClamp, skyViewUv(dk, camUp, sunDir), 0.0).rgb * 0.25;
-        }
-        nearL = mix(centre, centre * 0.4 + ring * 0.6, blur);
-      }
+      nearL = textureSampleLevel(envProbeCube, linearClamp, dd, mip).rgb * probe;
+    }
+    if (probe < 1.0) {
+      // The lobe's blur, by two taps one above the other: the sky changes with the elevation, over a lobe's width
+      // hardly with the azimuth.
+      let uv = skyViewUv(d, b.cameraUp.xyz, sunDir);
+      let el = 2.0 * PI * sq(0.5 - uv.y);
+      let turn = min(0.41 * alpha, 0.35);
+      let v = 0.5 - 0.5 * sqrt(min(vec2f(el + turn, abs(el - turn)) / (0.5 * PI), vec2f(1.0)));
+      nearL += (textureSampleLevel(skyViewLut, linearClamp, vec2f(uv.x, v.x), 0.0).rgb + textureSampleLevel(skyViewLut, linearClamp, vec2f(uv.x, v.y), 0.0).rgb) * (0.5 * (1.0 - probe));
     }
   }
   return mix(far, nearL, near) * fold;
@@ -1037,9 +1029,8 @@ fn waterSkyTable(s: Surface, dir: vec3f, alpha: f32) -> vec3f {
 /// average (weighted by what each reflects), w = their mean Fresnel reflectance. Both are fits to the integral
 /// over a Gaussian sea (each facet weighted by the area it shows the viewer; brdfModel.ts has the fit and
 /// tests/unit/ocean/brdf.test.ts the integral), with sigma = the root mean square of ONE component of the slopes
-/// the shading normal does not carry (the lobe's alpha is that of both components together: until this round the
-/// formula took the two for one and gave a sea of 7 m/s 0.30 of its sky at the horizon, where the integral gives
-/// 0.44 and photographs 0.45).
+/// the shading normal does not carry (the lobe's alpha is that of both components together). A sea of 7 m/s mirrors 0.44 of
+/// its sky at the horizon by the integral, 0.45 in photographs.
 ///  - At grazing angles the facets seen are the ones tilted towards the viewer: their incidence cosine does not
 ///    fall below about 1.2 sigma, and the mean reflectance tends to 0.44 at 7 m/s (a flat sea: 1), 0.68 on a sea
 ///    with a fifth of that slope variance. Further up (20 to 30 degrees) a rough sea mirrors MORE than a flat one

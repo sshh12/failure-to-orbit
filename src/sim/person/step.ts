@@ -8,16 +8,22 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { fly, frameOfTheLoose, handOver, placeIn, sameFrame, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
+import { down, fallDown } from './modes/down';
+import { ladder } from './modes/ladder';
+import { path } from './modes/path';
 import { FORESIGHT, stand } from './modes/stand';
+import { station } from './modes/station';
 import { GROUND, newNear, NOTHING, surround, type Size, type Walker } from './mover';
-import type { BodyInput, PersonEvents, PersonWorld, Stride } from './stride';
+import type { BodyInput, Carried, PersonEvents, PersonWorld, Stride } from './stride';
 import { sinCos, TURN, type SinCos } from './turns';
 
-/** What each mode does with a step. A mode that is not here leaves the person where they are: a seat carries them. */
-const MODES: Partial<Record<PersonMode, (s: Stride) => void>> = { stand, air };
+/** What each mode does with a step: those who move by themselves, and those who are carried. */
+const MODES: Partial<Record<PersonMode, (s: Stride) => void>> = { stand, air, down };
+const CARRIED: Partial<Record<PersonMode, (c: Carried) => void>> = { ladder, path, station };
 
 /** Felt weights under this are counted as this when a sideways share is taken, m/s^2. */
 const LIGHT = 0.05;
+const G = 9.80665;
 
 const near = newNear();
 const sc: SinCos = { s: 0, c: 1 };
@@ -30,13 +36,19 @@ const cosOfDegrees = (deg: number): number => sinCos(Math.round((deg / 360) * TU
 export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rules: PersonRules, dt: number, presence = false): PersonEvents {
   const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false, frameLost: false };
   if (p.mode !== 'float') look(p, input.turn, input.tilt);
-  p.timers.hurt = Math.max(0, p.timers.hurt - dt);
+  if (p.timers.hurt > 0) {
+    p.timers.hurt = Math.max(0, p.timers.hurt - dt);
+    if (p.timers.hurt === 0) p.body.hurt = 0;
+  }
 
   const f0 = world.frames.at(p.frame, -12);
   const f1 = world.frames.at(p.frame, 4);
   if (f1 === null) return orphan(p, f0, world, dt, out);
   if (f0 === null) {
-    out.waits = true;
+    // Who is carried goes on all the same: a timed way ends when all were told it does.
+    const carry = CARRIED[p.mode];
+    if (carry) carry({ p, input, world, rules, dt, pull: v3.zero(), out });
+    else out.waits = true;
     return out;
   }
 
@@ -44,6 +56,12 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
   const pull = v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
 
   sway(p, pull, rules, dt);
+  const carry = CARRIED[p.mode];
+  if (carry) {
+    carry({ p, input, world, rules, dt, pull, out });
+    return out;
+  }
+  if (p.mode === 'stand' && tipped(p, pull, rules, dt)) fallDown(p);
   const room = world.room(p.frame, p.p);
   setUp(p, upright(p, pull, room?.up ?? null, rules, dt));
 
@@ -109,7 +127,7 @@ export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rule
 
     p.p = v3.add(p.p, inFrame(w));
     p.v = inFrame({ x: w.vx, y: w.vy, z: w.vz });
-    out.blow = w.blow;
+    out.blow = w.floor === GROUND && near.ground.water > 0 ? w.blow / rules.fall.waterTimes : w.blow;
     if (w.grounded) out.surface = w.floor === GROUND ? near.ground.surface : near.source[w.floor]!.surface;
 
     const to = w.grounded
@@ -162,6 +180,14 @@ function sway(p: Person, pull: Vec3, rules: PersonRules, dt: number): void {
   const down = -v3.dot(pull, p.up);
   const side = Math.sqrt(Math.max(0, v3.lenSq(pull) - down * down));
   p.k += ((Math.min(1, side / Math.max(LIGHT, down)) - p.k) * dt) / rules.sway.mean;
+}
+
+/** Thrown about, or pressed down, harder than feet bear for longer than they do. */
+function tipped(p: Person, pull: Vec3, { sway }: PersonRules, dt: number): boolean {
+  const pressed = -v3.dot(pull, p.up) > sway.downG * G;
+  const thrown = p.k > sway.push;
+  p.timers.tip = pressed || thrown ? p.timers.tip + dt / (thrown ? sway.mean : sway.downFor) : 0;
+  return p.timers.tip >= 1 - 1e-9;
 }
 
 /** Up for this step: that of the room while weight agrees with it, else against the weight; the body turns there no faster than a person can. */

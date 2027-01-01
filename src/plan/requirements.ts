@@ -1,6 +1,7 @@
 /** WHAT MUST BE SO BEFORE ANYTHING IS RECKONED: whole sentences, all of them at once, each about this craft and this goal. Empty: go on and plan. */
 import type { BodyId } from '@/core/contracts/defs';
 import type { Capabilities, CraftRef, Goal, PlaceRef, PlanState, PlanWorld, Resolved } from '@/core/contracts/plan';
+import { facesFit } from '@/core/defs/sockets';
 import { v3 } from '@/core/math/vec3';
 import { apsidesOf, bodyAt, bodyOf, floorOf, hasGround, isAwaited, nameOf } from './body';
 import { list, metres } from './say';
@@ -79,6 +80,8 @@ function landingNeeds(body: BodyId, s: PlanState, caps: Capabilities, w: PlanWor
   if (info === null) return [];
   const { atmosphere, name } = info.def;
   if (atmosphere === null) return [any(caps, (c) => c.space?.legs) ? null : 'No landing legs.'];
+  // (What has come down for good is judged by where it stands.)
+  if (s.landed && s.body === body && dvLeft(letGo(s)) <= 0) return [];
   const pastFire = s.body === body && !s.landed && v3.len(s.v) < SLOW_IN_AIR && apsidesOf(s, info).pe < floorOf(info.def);
   return [
     any(caps, (c) => c.space?.legs ?? c.space?.chutes) ? null : 'No landing legs and no parachutes.',
@@ -103,12 +106,15 @@ function reachNeeds(goal: GoalOf<'reach'>, s: PlanState, caps: Capabilities, w: 
   return [goal.arrive === 'stop' ? null : 'It cannot stay over a place on the ground; it can land there.', ...landingNeeds(body, s, caps, w)];
 }
 
-const types = (classes: readonly string[]): string => `type ${list([...new Set(classes)].sort().map((c) => c.toUpperCase()))}`;
+const types = (classes: readonly string[]): string => `type ${list([...new Set(classes.map((c) => c.split('-')[0]!.toUpperCase()))].sort())}`;
 
 function dockNeeds(goal: GoalOf<'dock'>, s: PlanState, caps: Capabilities, w: PlanWorld): (string | null)[] {
   const { with: at, own } = goal;
   const all = [...combinations(caps)].flatMap((c) => c.ports);
-  const mine = own ? all.filter((p) => p.key.part === own.part) : all;
+  const bearer = own ? craftOf(own.craft, s) : null;
+  // (A port of what it carries is that craft's to show.)
+  const shown = bearer !== null && 'id' in bearer && bearer.id !== s.craft ? (w.craft(bearer.id, s.tick)?.ports ?? []) : all;
+  const mine = own ? shown.filter((p) => p.key.part === own.part) : all;
   const noPort = mine.length > 0 ? null : all.length > 0 ? 'That port is not free.' : 'It has no docking port.';
   if (at.kind !== 'port' && at.kind !== 'craft') return [noPort, w.resolve(at, s.tick) === null ? NO_PLACE : null];
   const ref = at.kind === 'port' ? at.key.craft : at.craft;
@@ -119,7 +125,7 @@ function dockNeeds(goal: GoalOf<'dock'>, s: PlanState, caps: Capabilities, w: Pl
   if (host.id === s.dockedTo) return [];
   const theirs = w.craft(host.id, s.tick)!.ports.filter((p) => at.kind === 'craft' || p.key.part === at.key.part);
   if (theirs.length === 0) return [noPort, at.kind === 'port' ? 'That port is not there any more.' : 'It has no docking port to come to.'];
-  const fits = mine.some((p) => theirs.some((t) => t.cls === p.cls));
+  const fits = mine.some((p) => theirs.some((t) => facesFit(t, p)));
   return [noPort, noPort === null && !fits ? `No port that fits: it has ${types(theirs.map((t) => t.cls))}, this craft has ${types(mine.map((p) => p.cls))}.` : null];
 }
 

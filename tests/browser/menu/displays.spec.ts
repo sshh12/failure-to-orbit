@@ -241,7 +241,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   expect(colours.got).toBe(colours.want);
   expect((await hooks(page)).rebuilds).toBe(rebuilds);
   await press(page, 'ArrowDown', undefined, 'ship-ship-2');
-  await expect(detail).toContainText('shortened: the universe is nearly full');
+  await expect(detail).toContainText('Kept after its owner was last seen.');
   await expect(damage).toBeHidden();
   await heroSettled(page);
   await shot(page, 'hub-ships-dated-1280');

@@ -5,10 +5,10 @@
  * wait for it; `bootGame` does the rest, on either path (settings.ts `isDirectPath`):
  *
  * THE MENU PATH (the game): no loading screen.
- *   1. ask for the high-performance WebGPU adapter and device; load the definitions and the menu's type faces
- *   2. put the shell on the page (menu.ts): the title offers its key AT ONCE, its status line carries the boot's steps,
- *      and the link to the shared universe opens its socket beside it. Every screen of the menu works from here
- *   3. behind it build the game (game.ts) on the page's local universe (the scenario whose start enters no craft):
+ *   1. the menu is on the page before this program is (start/menuEntry.ts), with the link to the shared universe: every
+ *      screen of it works, and its status line carries the boot's steps
+ *   2. ask for the high-performance WebGPU adapter and device; load the definitions. No device: the menu says so and stays
+ *   3. behind the menu build the game (game.ts) on the page's local universe (the scenario whose start enters no craft):
  *      renderer with every feature, the graphics profile of this adapter, input, HUD, cameras, audio
  *   4. the frame loop runs; when the view has come round to the menu orbit and is final there, the status line goes. A
  *      launch chosen meanwhile begins its flight down with the first frame.
@@ -24,21 +24,24 @@
  */
 import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';
-import { acquireGpu, type GraphicsTier } from '@/core/gpu/device';
+import { acquireGpu } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
-import { loadShellFonts, pageStorage, type SettingsHost } from '@/shell';
+import { pageStorage } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
 import type { ComeBack, LastScreen } from './comeBack';
 import type { PackSourceStats } from '@/terrain/packSource';
-import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
+import { resolveDelivery, type DeliveryReport } from './delivery';
 import { createArrivals } from './arrivals';
+import { seenHere } from './device/seen';
+import { classify, diedOfItsClass } from './device/tier';
+import { browserHost, createPageMemory } from './load';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
-import type { PictureModule } from './picture';
+import type { PictureSource } from './picture';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
 import { createSoundSettings } from './sound';
 import { installGameTestHooks, installMenuTestHooks } from './testHooks';
-import { browserPlatform } from './universePlatform';
+import type { MenuEntry } from './start/menuEntry';
 
 declare global {
   interface Window {
@@ -56,9 +59,10 @@ export interface BootDeps {
   testApi: TestApiController;
   /** Where the boot's steps are reported: the loading screen (direct path) or the boot's progress without a screen (menu path). */
   loading: LoadingScreen;
-  /** The renderer this page draws with (tier.ts), and its chunk, asked for by the entry. */
-  tier: GraphicsTier;
-  picture: Promise<PictureModule>;
+  /** What the page can draw with (tier.ts); the first renderer's chunk was asked for by the entry. */
+  picture: Omit<PictureSource, 'device' | 'regain'>;
+  /** The menu that stands on the page (menu path); null on the direct path. */
+  menu: MenuEntry | null;
   /** The menu path's progress (the same object as `loading` there); null on the direct path. */
   bootProgress: BootProgressTracker | null;
   /**
@@ -106,18 +110,6 @@ function countedDefSource(source: DefSource, onProgress: (read: number, listed: 
   };
 }
 
-/** The cards' pictures (renders of the game itself; public/assets/ui/cards/cards.json names them): `id -> URL`. A page without them shows none. */
-async function loadCards(): Promise<Record<string, string>> {
-  const cards: Record<string, string> = {};
-  try {
-    const res = await fetch('/assets/ui/cards/cards.json');
-    if (res.ok) for (const c of ((await res.json()) as { cards: { id: string; file: string }[] }).cards) cards[c.id] = `/assets/ui/cards/${c.file}`;
-  } catch (err) {
-    console.info(`[app] no card pictures on this page: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return cards;
-}
-
 /** Boot the game; resolves when the view is revealed (the title's picture is final or left behind, or the loading screen has gone). */
 export async function bootGame(deps: BootDeps): Promise<Game> {
   const { settings, direct, testApi, loading, bootProgress } = deps;
@@ -125,13 +117,19 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   const uiRoot = document.getElementById('ui-root') as HTMLElement;
   // WHAT THE BOOT'S FIRST SECONDS RUN SIDE BY SIDE (the cold start's T1; each a measure `app.boot.<step>`): the
   // endpoint document, the boot pack and the definitions are in flight since the page's entry (main.ts:
-  // deliveryAhead.ts, defsAhead.ts); here, at once and none behind another: the GPU's adapter and device, the
-  // type, the cards' pictures, and the delivery made of what the entry asked for - THE BOOT PACK IS HANDED TO THE
+  // deliveryAhead.ts, defsAhead.ts); here, at once and none behind another: the GPU's adapter and device,
+  // and the delivery made of what the entry asked for - THE BOOT PACK IS HANDED TO THE
   // READER AS SOON AS THE DELIVERY EXISTS, not when the title is up (run c10: asked for at 3.15 s, in at 4.55 s,
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
-  const arrivals = createArrivals(() => performance.now());
+  // What kind of device this is, and how much the page may hold and have on its way on it: less after a page that died of it.
+  const { best, visits } = deps.picture;
+  const gate = window.__ftoGate?.report;
+  const device = classify(seenHere({ best, software: gate?.lacks.includes('software') ?? false, mobile: gate?.mobile ?? false }), visits.before);
+  const memory = createPageMemory(device.cls, browserHost());
+  if (diedOfItsClass(device.cls, memory.alive.died, memory.alive.level)) visits.note({ fell: device.cls });
+  const arrivals = createArrivals(memory.queue, () => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
-  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, tier: deps.tier })).then((got) => {
+  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, onLoss: () => undefined, want: best === 'full' ? 'best' : 'lite' })).then((got) => {
     testApi.setAdapter(got.report);
     loading.finish('gpu', { detail: got.report.description || `${got.report.vendor} ${got.report.architecture}`.trim() });
     return got;
@@ -139,13 +137,8 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // (Awaited by the game; a failure of what is begun beside it must not leave this one unhandled.)
   gpu.catch(() => undefined);
 
-  // The menu's type faces and card pictures (7 faces, 155 kB): the title is set in them.
-  const type = bootProgress?.extra('Loading the type');
-  let fonts: Promise<void> = Promise.resolve();
-  if (bootProgress) {
-    arrivals.add({ what: 'the type faces', moment: 'clickable', bytes: 155e3, ask: () => (fonts = measured('the type faces', loadShellFonts('/assets/ui/fonts/', testApi.reportError).then(() => type?.done()))) });
-  }
-  const cards = bootProgress ? measured("the cards' pictures", loadCards()) : Promise.resolve({});
+  const { menu } = deps;
+  if (menu) arrivals.add({ what: 'the type faces', moment: 'clickable', bytes: 155e3, ask: () => menu.type });
 
   // Where the baked data comes from (delivery.ts): the endpoint document, the pack list and the boot pack were
   // asked for by the page's entry (deliveryAhead.ts) and are answered from those requests here.
@@ -159,7 +152,9 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     bootPack: settings.bootPack,
     cache: settings.packCache,
     // The menu path offers its key before the sky's faces are needed: the bridge holds them back until the game releases them.
-    holdBack: !direct,
+    ...(direct ? {} : { queue: memory.queue, kept: 'caches' in window ? caches.open('fto-files').catch(() => null) : Promise.resolve(null) }),
+    cacheBytes: memory.limits.disk,
+    memoryBytes: memory.limits.reader,
     onBootPack: (received, total, done) => (done ? firstData?.done() : firstData?.progress(received, total)),
   }));
   // (Awaited below the definitions; a failure of theirs must not leave this one unhandled. The pack's own failure
@@ -182,22 +177,23 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // The loading screen's heading: the scenario, and where it starts (a pad start: its site; any other: the craft's
   // own name, which the game states from the session's snapshot when the craft is in: game.ts).
   loading.setHeading(scenario.name, scenario.start.kind === 'pad' ? (defs.sites[scenario.site]?.name ?? '') : '');
-  await fonts;
   const delivery = await deliveryMade;
   // A page that reads plain files has no boot pack to wait for: its step is done.
   if (delivery.boot.done) firstData?.done();
+  memory.reader(delivery.keepInMemory);
   window.__delivery = () => delivery.report();
   window.__deliveryRead = () => delivery.readStats();
 
-  // Settings > Graphics: the model is put in place when the features have declared their settings (game.ts).
-  const sound = createSoundSettings(pageStorage(), settings.mute);
-  const settingsHost: SettingsHost = { graphics: null, sound };
+  // (A device that draws nothing after all leaves the menu standing, which the program would take over.)
+  if (menu) await gpu;
+  const sound = menu?.sound ?? createSoundSettings(pageStorage(), settings.mute);
   const game = await createGame({
     canvas,
     uiRoot,
     gpu,
     arrivals,
-    picture: deps.picture,
+    memory,
+    picture: { ...deps.picture, device, regain: () => acquireGpu({ onError: testApi.reportError, onLoss: () => undefined, want: 'lite' }) },
     defs,
     scenarioId,
     settings,
@@ -208,21 +204,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     onFrameDone: () => testApi.frameDone(),
     comeBack: deps.comeBack,
     onFatal: deps.onFatal,
-    ...(bootProgress
-      ? {
-          menu: {
-            // (A page that was given an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
-            universe: delivery.endpoints ? (reload) => browserPlatform(defs, deps.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
-            boot: () => ({ steps: bootProgress.steps(), mayClick: true, pictureFinal: !bootProgress.active }),
-            made: installMenuTestHooks,
-            settings: settingsHost,
-            cards: await cards,
-            mounting: () => bootProgress.mounting(),
-            ...(settings.reducedMotion !== null ? { reducedMotion: settings.reducedMotion } : {}),
-            ...(settings.uiScale !== null ? { uiScale: settings.uiScale } : {}),
-          },
-        }
-      : {}),
+    ...(menu ? { menu: { entry: menu, made: installMenuTestHooks } } : {}),
   });
   installGameTestHooks(testApi, game);
   // The session is let go with the page (`FlightSession.dispose`: its terrain holds, timers and workers).

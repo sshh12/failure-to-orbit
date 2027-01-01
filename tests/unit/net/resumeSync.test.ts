@@ -79,6 +79,8 @@ describe('the client\'s time sync across a resume', () => {
     // The socket is lost; the directory is down for ten seconds, in which its up-time stands.
     l.at(4000);
     l.c.transportClosed({ code: CLOSE.lost, reason: 'lost', clean: false });
+    // (A probe that was on its way is lost with it.)
+    l.sent = [];
     l.upOffset -= 10_000;
     let opened = false;
     for (let t = 4000; t <= 20_000 && !opened; t += 100) {
@@ -103,6 +105,29 @@ describe('the client\'s time sync across a resume', () => {
     expect(l.c.clock!.upOffsetMs).toBeCloseTo(-10_500, 6);
     expect(l.c.clock!.rttMs).toBeCloseTo(40, 6);
     expect(l.c.clock!.samples).toBe(answered);
+  });
+
+  it('says within two seconds that the line is full, and keeps the clock it has for as long as it is', () => {
+    const l = new Link();
+    l.at(0);
+    l.c.connect();
+    l.at(0);
+    l.welcome(false);
+    const run = (until: number, rttMs: number): void => {
+      for (let t = l.now; t <= until; t += 50) {
+        l.at(Math.max(l.now, t));
+        l.answerProbes(rttMs);
+      }
+    };
+    run(5000, 20);
+    expect(l.c.linkState().line).toEqual({ floorMs: 20, excessMs: 0 });
+    run(7000, 220);
+    expect(l.c.linkState().line).toEqual({ floorMs: 20, excessMs: 200 });
+    run(50_000, 220);
+    expect(l.c.linkState().line!.excessMs).toBe(200);
+    expect(l.c.clock!.rttMs).toBeCloseTo(20, 6);
+    run(53_000, 20);
+    expect(l.c.linkState().line!.excessMs).toBe(0);
   });
 
   it('THE CATCH-UP OF A RESUME NEVER PUTS MORE INPUT SAMPLES IN ONE FRAME THAN THE GATEWAY TAKES (limits.inputSamplesPerFrame, 128): 300 samples of a five-second outage go a message a flush, each sample once (in one frame the gateway closed the socket as malformed, at every resume again: the server\'s kill point 17)', () => {

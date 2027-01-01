@@ -1,5 +1,5 @@
 /**
- * validateVehicle: nothing for the eight vehicles of the fleet; the right issue for each broken fixture.
+ * validateVehicle: nothing for the vehicles of the fleet; the right issue for each broken fixture.
  * Every fixture is a real vehicle of the library with one thing broken, so each finding is the only one.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -75,8 +75,8 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
 });
 
 describe('validateVehicle: the fleet', () => {
-  it('reports nothing for the eight vehicles under the class limits proposed from the fleet table', () => {
-    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican']);
+  it('reports nothing for the vehicles that fly from a pad under the class limits proposed from the fleet table', () => {
+    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'heavy-lander', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'pelican-45', 'solstice-atoll', 'solstice-egret', 'solstice-kestrel', 'solstice-pelican', 'tug-medium']);
     for (const v of Object.values(lib.vehicles)) expect(validateVehicle(lib, v, { rules: PROPOSED }), v.id).toEqual([]);
   });
 
@@ -89,7 +89,7 @@ describe('validateVehicle: the fleet', () => {
     const provisional: UniverseRules = { ...DEFAULT_UNIVERSE_RULES, pads: { ...DEFAULT_UNIVERSE_RULES.pads, classLimits: { light: { maxLiftoffMass: 70000, maxDiameter: 2.5 }, medium: { maxLiftoffMass: 700000, maxDiameter: 7 }, heavy: { maxLiftoffMass: 3000000, maxDiameter: 9.5 } } } };
     for (const v of Object.values(lib.vehicles)) {
       const found = validateVehicle(lib, v, { rules: provisional });
-      if (v.id.startsWith('solstice-')) {
+      if (v.id.startsWith('solstice-') || v.id === 'tug-medium') {
         expect(found.map((i) => i.code), v.id).toEqual(['padClassExceeded']);
         expect(found[0]!.value!).toBeCloseTo(8.0, 2);
       } else expect(found, v.id).toEqual([]);
@@ -172,8 +172,7 @@ describe('validateVehicle: twelve broken fixtures, each with its issue', () => {
     const v = vehicle('solstice-pelican');
     v.parts.push({ id: 'stray-quad', def: 'rcs-quad-440', parent: 'lv-interstage', position: [0, -6, 0], stageGroup: 'lv-s1' });
     const issues = validateVehicle(lib, v, { rules: PROPOSED });
-    // (The fairing shields quads by their definition: the stray one is also outside it.)
-    expect(issues.map((i) => i.code)).toEqual(['overlap', 'fairingContainment']);
+    expect(issues.map((i) => i.code)).toEqual(['overlap']);
     expect(issues[0]!.parts).toContain('stray-quad');
   });
 

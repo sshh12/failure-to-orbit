@@ -68,6 +68,16 @@ describe('the state machine', () => {
     expect(stateName(transition(transition(flight, { type: 'back' })!, { type: 'back' })!)).toBe('flight');
   });
 
+  it('the page with everything chosen launches at once, and a page of one choice leads back to it in one step', () => {
+    const start = go([{ type: 'booted' }, { type: 'gatePassed' }, { type: 'begin' }]);
+    expect(stateName(transition(start, { type: 'commit' })!)).toBe('transit');
+    for (const step of DEPLOY_STEPS) {
+      const deploy = transition(start, { type: 'launch' })!;
+      expect(stateName(transition(transition(deploy, { type: 'step', step }) ?? deploy, { type: 'home' })!)).toBe('hub/play');
+    }
+    expect(transition(transition(start, { type: 'tab', tab: 'ships' })!, { type: 'commit' })).toBeNull();
+  });
+
   it('side states overlay the main state; practice ends with the flight; a block takes no other event', () => {
     let s = go([{ type: 'booted' }, { type: 'gatePassed' }, { type: 'begin' }, { type: 'side', side: 'practice', on: true }, { type: 'side', side: 'reconnecting', on: true }]);
     expect(s.main).toBe('hub');

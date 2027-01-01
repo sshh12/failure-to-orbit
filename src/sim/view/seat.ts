@@ -122,11 +122,14 @@ export class PilotSeat {
   /** The pilot's continuous controls: latched by the island for the seat. */
   setControls(inputs: ControlInputs): void {
     const h = this.h;
-    const before = h.island.seatOf(this.accountId)?.controls ?? NEUTRAL_CONTROLS;
+    const seat = h.island.seatOf(this.accountId);
+    const before = seat?.controls ?? NEUTRAL_CONTROLS;
     const p = { ...before, translate: { ...before.translate } };
     const c = inputs;
     const live = (x: number): boolean => Number.isFinite(x) && x !== 0;
-    if ((Number.isFinite(c.throttle) && c.throttle > 0) || live(c.pitch) || live(c.yaw) || live(c.roll) || live(c.translate.x) || live(c.translate.y) || live(c.translate.z)) h.liveInput();
+    // (While a plan flies, a lever that merely stands where the hand left it is no hand.)
+    const stands = seat?.station?.goal != null && Math.abs(c.throttle - seat.hand.controls.throttle) < 1e-3;
+    if ((!stands && Number.isFinite(c.throttle) && c.throttle > 0) || live(c.pitch) || live(c.yaw) || live(c.roll) || live(c.translate.x) || live(c.translate.y) || live(c.translate.z)) h.liveInput();
     if (!h.view.present) return;
     this.input({ kind: 'controls', controls: inputs, sasHold: h.island.seatOf(this.accountId)?.sasHold ?? null });
     // (An island that has no seat for the pilot latched nothing: the levers were refused there, and nothing a snapshot shows changed.)
@@ -158,7 +161,8 @@ export class PilotSeat {
     if (!seat || seat.vesselId !== this.craft.id || h.island.member(this.craft.id)?.pilot !== this.accountId) return;
     const mode = this.craft.sas.mode;
     const hold = mode === 'maneuver' ? h.plan.maneuverHold() : (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) ? h.view.targetHold(mode) : this.driftHold(mode);
-    if (hold !== null || seat.sasHold !== null) this.input({ kind: 'controls', controls: seat.controls, sasHold: hold });
+    // (Of what a plan has, the levers as the hands have them: its own said back would be a hand that takes them.)
+    if (hold !== null || seat.sasHold !== null) this.input({ kind: 'controls', controls: seat.hand.controls, sasHold: hold });
   }
 
   /** The velocity the pilot's holds refer to follows the navball's mode. */

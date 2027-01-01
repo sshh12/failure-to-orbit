@@ -1,6 +1,6 @@
 /** What the specs of the shared universe share: a player's page from its first visit to the flight, and what it sees of the others. */
 import fs from 'node:fs';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
 import { assertDiscreteGpu, expect, openPage, saveScreenshot, test as base } from '../harness';
 import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 
@@ -51,8 +51,8 @@ export const test = base.extend<{ players: void }>({
 });
 
 /** A browser of its own: the title, and the menu behind it. */
-export async function arrive(browser: Browser, callsign: string, options: { query?: string; viewport?: { width: number; height: number } } = {}): Promise<Player> {
-  const context = await browser.newContext({ viewport: options.viewport ?? { width: 1024, height: 640 } });
+export async function arrive(browser: Browser, callsign: string, options: { query?: string; viewport?: { width: number; height: number }; device?: BrowserContextOptions } = {}): Promise<Player> {
+  const context = await browser.newContext({ viewport: options.viewport ?? { width: 1024, height: 640 }, ...options.device });
   const page = await context.newPage();
   open.push([callsign, page]);
   const errors: string[] = [];

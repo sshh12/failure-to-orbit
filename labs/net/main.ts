@@ -32,8 +32,10 @@ import { fetchDefSource } from '@/core/defs/fetchSource';
 import { loadDefs } from '@/core/defs/loader';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { startWorker } from '@/core/pageWorker';
 import { installTestApi } from '@/core/testing/testApi';
-import { KEEP_ALIVE_WORKER_SOURCE, NetSession, workerScheduler, type NetStats } from '@/client/net';
+import { ClientLink } from '@/client/link';
+import { createNetStores, KEEP_ALIVE_WORKER_SOURCE, NetSession, workerScheduler, type NetStats } from '@/client/net';
 import { planBodiesOf, workerProvider, type PlanningStats } from '@/client/planning';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { injectTransport, roundTripProfile, type Scheduler } from '@/net';
@@ -257,10 +259,8 @@ async function boot(): Promise<void> {
       }),
   };
   const sockets: PortTransport[] = [];
-  const planner = workerProvider(new Worker(new URL('../../src/client/planning/worker.ts', import.meta.url), { type: 'module' }), planBodiesOf(defs));
-  const session = new NetSession({
-    defs,
-    terrain: smoothGround(defs),
+  const planner = workerProvider(startWorker((Worker) => new Worker(new URL('../../src/client/planning/worker.ts', import.meta.url), { type: 'module' })), planBodiesOf(defs));
+  const link = new ClientLink({
     scheduler,
     connect: () => {
       const channel = new MessageChannel();
@@ -273,6 +273,13 @@ async function boot(): Promise<void> {
     identity: { accountId: 'ann', sign: () => new Uint8Array([1, 2, 3, 4]) },
     build: ready.build,
     defsHash: ready.defsHash,
+    random: Math.random,
+    stores: createNetStores(),
+  });
+  const session = new NetSession({
+    link,
+    defs,
+    terrain: smoothGround(defs),
     countBytes: true,
     // (`drain=0`: the picture as it was before either rule, the comparison: it keeps its lead under a watch AND flies through a foreseen outcome.)
     drainUnderWatch: drain,
@@ -280,7 +287,7 @@ async function boot(): Promise<void> {
     planning: { local: planner, now: () => performance.now() },
   });
   session.stores.link.subscribe(() => hidden.link.push({ wallMs: wall(), state: session.stores.link.get().state }));
-  session.start();
+  link.start();
   // THE CRAFT IS ENTERED WHEN THE SESSION IS ONLINE (the handshake and the first time sync done), and the seat asked
   // for at once: a craft that is entered falling comes to the ground whoever sits in it, and a handshake behind
   // 300 ms would otherwise take a part of the fall this page exists to show.

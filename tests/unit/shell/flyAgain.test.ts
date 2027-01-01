@@ -6,6 +6,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { padsOf } from '@/core/defs/sites';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
+import { menuLibraryOf } from '@/shell/library';
 import { INITIAL_SHELL_STATE, transition } from '@/shell/machine';
 import { launchAgain, offeredVehicles } from '@/shell/screens';
 import type { ShellSession } from '@/shell/types';
@@ -19,7 +20,7 @@ const difficulty = (id: string): string => (defs.sections[`visuals/vehicles/${id
 
 describe('the first launch', () => {
   it('is offered in the easiest ship to fly', () => {
-    const offered = offeredVehicles(defs);
+    const offered = offeredVehicles(menuLibraryOf(defs));
     expect(difficulty(offered[0]!.id)).toBe('beginner');
   });
 });

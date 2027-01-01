@@ -24,7 +24,7 @@ import { FAKE_SCENES } from '@/core/fakes/fakeSession';
 import { createFakeSim } from '@/core/fakes/fakeSim';
 import { mat4, quat, v3, type Vec3 } from '@/core/math';
 import { focusSystem, frameBodyIds } from '@/render/core/frame/bodies';
-import { buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, lensShiftOf, planetshineAt, shineVisibleFraction, sunAt, sunVisibilityAt } from '@/render/core/frame/math';
+import { buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, lensShiftOf, planetshineAt, shineAtCamera, shineVisibleFraction, sunAt, sunVisibilityAt } from '@/render/core/frame/math';
 import { BODY_UNIFORM_FLOATS, FRAME_UNIFORM_FLOATS, OFFSET, packFrameUniforms } from '@/render/core/frame/uniforms';
 import { MAX_BODIES, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '@/render/core/frame/limits';
 import { v1LibrarySource } from '../../../tools/bodies/lib/v1Library';
@@ -120,6 +120,22 @@ function packed(s: SimSnapshot, defs: DefLibrary, cam: CameraState): { ids: stri
 const chase = (s: SimSnapshot): CameraState => camera(v3.add((s.vessels.find((v) => v.id === s.activeVesselId) ?? s.vessels[0]!).rRoot, { x: 30, y: -12, z: 8 }), quat.fromAxisAngle(v3.normalize({ x: 0.2, y: 1, z: -0.3 }), 0.7));
 
 describe("the frame's bodies by role", () => {
+  it('what lights the ground round the camera, the shadow maps by night, goes by the index and the direction its shading has', () => {
+    for (const { name, defs } of libraries) {
+      for (const scene of ['lowOrbit', 'lunarSurface', 'translunar'] as const) {
+        const s = createFakeSim(defs, { scene }).snapshot();
+        const cam = chase(s);
+        const { ids, f32 } = packed(s, defs, cam);
+        const lights = shineAtCamera(frameShine(ids, s, defs, cam.positionRoot), ids, s, defs, cam.positionRoot);
+        expect(lights.length, `${name} ${scene}`).toBeGreaterThan(0);
+        for (const l of lights) {
+          const shaded = Array.from({ length: SHINE_RECEIVERS * SHINE_PER_RECEIVER }, (_, k) => f32.subarray(OFFSET.shine + k * 8, OFFSET.shine + k * 8 + 8));
+          expect(shaded.some((d) => d[3] === l.body && d[4]! > 0 && Math.hypot(d[0]! - l.dirRoot.x, d[1]! - l.dirRoot.y, d[2]! - l.dirRoot.z) < 1e-6), `${name} ${scene} ${ids[l.body]}`).toBe(true);
+        }
+      }
+    }
+  });
+
   it('both libraries are here', () => {
     expect(libraries[0]!.defs.rootBodyId).toBe(homeBodyId(libraries[0]!.defs));
     if (libraries[1]) expect(libraries[1].defs.rootBodyId).toBe(starBodyId(libraries[1].defs));

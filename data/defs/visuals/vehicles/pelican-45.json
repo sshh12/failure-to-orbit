@@ -1,0 +1,15 @@
+{
+  "vehicle": "pelican-45",
+  "title": "Meridian / Pelican 45",
+  "tagline": "45 t of propellant to low orbit",
+  "description": "A tanker without an engine of its own: its upper stage stays on to raise the orbit and hold still while others dock. It fills a lunar lander in three minutes and has some left for the next.",
+  "role": "tanker",
+  "tags": [
+    "uncrewed",
+    "heavy",
+    "docking",
+    "refuelling"
+  ],
+  "difficulty": "intermediate",
+  "firstOffer": false
+}

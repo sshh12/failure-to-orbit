@@ -732,8 +732,9 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
           compute: { module: core.shaders.createModule(`${id}.flareVis`, FLARE_VIS_CS(visBindings.wgsl)), entryPoint: 'main' },
         }),
       );
-      for (const p of [backgroundPipeline, starPipeline, impostorPipeline, flarePipeline, ghostPipeline]) p.get();
-      visPipeline.get();
+      // Made ahead on the browser's worker threads and not waited for here: the game may be on the screen meanwhile, drawn by
+      // another renderer, and a pipeline made in this call holds up the whole page's picture. `renderer.warm()` waits for them.
+      core.shaders.warm([backgroundPipeline, starPipeline, impostorPipeline, flarePipeline, ghostPipeline, visPipeline]).catch((e: unknown) => fail('pipelines', e));
 
       probe = new EnvironmentProbe(c, id, blankCube);
       if (parts.probe && (options.probeAlbedo ?? 'tileset') === 'tileset') probe.loadAlbedoMaps(defs);

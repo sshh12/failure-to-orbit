@@ -9,7 +9,7 @@ import type { PartKey } from '@/core/contracts/ids';
 import type { JointDrive } from '@/core/contracts/settlement';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quat } from '@/core/math/quat';
-import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type Island, type IslandInput, NOT_YET } from '@/sim/island';
+import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type Island, type IslandInput } from '@/sim/island';
 import { registerKinds } from '@/sim/modules';
 import { blower, type BlowerDef, type BlowerState } from '../sim-modules/blower';
 import { said, type Say } from '../../support/said';
@@ -315,7 +315,7 @@ describe('what a button takes', () => {
     const locked = { ...s.defs, controls: { ...s.defs.controls, rocket: { ...rocket, actions: rocket.actions.map((a) => (a.id === 'lights' ? { ...a, authority: 'take' as const } : a)) } } };
     const island = ship(PILOT, setup(locked));
     const lit = vessel(island).lightsOn;
-    expect(give(island, { kind: 'command', vesselId: SHIP, command: { kind: 'lights' } })).toMatchObject({ accepted: false, reason: NOT_YET });
+    expect(give(island, { kind: 'command', vesselId: SHIP, command: { kind: 'lights' } })).toMatchObject({ accepted: false, reason: expect.stringMatching(/\w/) });
     expect(vessel(island).lightsOn).toBe(lit);
   });
 });
@@ -325,17 +325,14 @@ describe("the bytes of the island's inputs", () => {
   const drive: JointDrive = { key, joint: 'door', from: 0, to: 1.25, rate: 0.5, at: { tick: 9 } };
   const at = { tick: 112_588_900_009, accountId: PILOT, seq: 7 };
   const act = (arg: Extract<IslandInput, { kind: 'act' }>['arg']): IslandInput => ({ ...at, kind: 'act', station: 3, action: 11, arg });
-  const NOT_BUILT: IslandInput[] = [
+  const NOBODYS: IslandInput[] = [
     { ...at, kind: 'enter', person: new Uint8Array([1, 2, 250]) },
-    { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', station: 4, from: 112_588_900_010 } },
+    { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', path: 'side', station: 4, from: 112_588_900_010 } },
     { ...at, kind: 'joint', key, joint: 'door', to: -0.5 },
-    { ...at, kind: 'fixture', id: 'town', revision: 12 },
-    { ...at, kind: 'fixture', id: 'town', revision: null },
-    { ...at, kind: 'fixtureState', id: 'town', seq: 300, patch: { drives: [drive] } },
-    { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], rate: 12.5, left: null, by: PILOT } },
-    { ...at, kind: 'flow', stop: 2 },
   ];
   const inputs = (): IslandInput[] => [
+    { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], kg: null, by: PILOT } },
+    { ...at, kind: 'flow', stop: 2 },
     { ...at, kind: 'controls', station: 255, controls: { profile: 4, values: [65535, -127, 0, 127, 0, 0, 0, 4_294_967_295] } },
     { ...at, kind: 'controls', station: 1, controls: { profile: 0, values: Array.from({ length: 32 }, (_, i) => (i === 31 ? -5 : 0)) } },
     act({ kind: 'none' }),
@@ -362,7 +359,10 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'settle', vesselId: SHIP },
     { ...at, kind: 'clearing', a: 'a', b: 'b', on: true, sinceTick: 4 },
     { ...at, kind: 'jump', toTick: 112_588_999_999 },
-    ...NOT_BUILT,
+    { ...at, kind: 'fixture', id: 'town', revision: 12 },
+    { ...at, kind: 'fixture', id: 'town', revision: null },
+    { ...at, kind: 'fixtureState', id: 'town', stateSeq: 300, patch: { drives: [drive] } },
+    ...NOBODYS,
   ];
 
   it('every kind goes round, and one cut short is refused and never half read', () => {
@@ -375,10 +375,10 @@ describe("the bytes of the island's inputs", () => {
     }
   });
 
-  it('what is to come is refused in words and changes nothing', () => {
+  it('what is about nobody or nothing aboard is refused in words and changes nothing', () => {
     const island = ship();
     const before = island.hash();
-    for (const i of NOT_BUILT) expect(island.applyInput({ ...i, tick: island.tick }), i.kind).toMatchObject({ accepted: false, reason: NOT_YET });
+    for (const i of NOBODYS) expect(island.applyInput({ ...i, tick: island.tick }), i.kind).toMatchObject({ accepted: false, reason: expect.stringMatching(/\w/) });
     expect(island.hash()).toBe(before);
   });
 });

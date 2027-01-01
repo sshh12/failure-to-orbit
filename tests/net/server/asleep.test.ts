@@ -23,6 +23,8 @@ const mb = (bytes: number): number => Math.round(bytes / 1e6);
 async function clock(): Promise<{ tick: number; atS: number }> {
   const t0 = Date.now();
   const doc = (await (await fetch(`${endpoints().pub[0]}/status.json`)).json()) as { liveTick: number };
+  // (A page starts its menu's scene at this tick, and no scene starts between two.)
+  expect(Number.isInteger(doc.liveTick)).toBe(true);
   return { tick: doc.liveTick, atS: (t0 + Date.now()) / 2000 };
 }
 

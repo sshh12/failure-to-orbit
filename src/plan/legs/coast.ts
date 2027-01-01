@@ -76,6 +76,8 @@ export const coast: LegModel = {
     const { until, facing } = l.params as { until: number; facing: Facing | null };
     let begun: number | null = null;
     let asked = -Infinity;
+    /** How its thrusters were last seen to stand as they should: whoever turns them over after that has their way. */
+    let stood: boolean | null = null;
     return {
       step: ({ tick, state: s, caps }, out) => {
         begun ??= tick;
@@ -85,9 +87,11 @@ export const coast: LegModel = {
         const { error, ...stick } = steer(s.q, s.w, facing ? v3.fromTuple(facing.axis) : v3.unitY(), dir, caps.space?.turn ?? [0, 0, 0], turnRate(caps));
         const still = (error < POINTED && v3.len(s.w) < STILL) || tick - begun > SETTLE * TICKS_PER_SECOND;
         if (!still) Object.assign(out.channels, stick);
+        if (facing) out.aims = facing;
+        if (s.configuration['rcs'] === !still) stood = !still;
         if (tick - asked < AGAIN * TICKS_PER_SECOND) return 'going';
         // (Thrusters only while it turns: the path must be the one that was reckoned.)
-        if (s.configuration['rcs'] !== !still) {
+        if (stood !== !still) {
           out.acts.push({ action: 'rcs', arg: { kind: 'none' } });
           asked = tick;
         } else if (still) {

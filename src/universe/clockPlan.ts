@@ -21,13 +21,14 @@ import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { quat } from '@/core/math/quat';
 import { maxWarpIndexForAltitude, nextRadiusCrossing, warpAltitudeLimit, warpFactor } from '@/sim/orbit';
 import { chainPatchAt, chainStateAt, orbitApproaches, type Approach } from '@/sim/orbit/conjunction';
-import { linked, partyOf } from './access';
+import { linked } from './access';
 import { limit, newClock, reanchor, scheduleTick, upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './removal';
 import { armFateTimer, repaceFrom } from './fates';
-import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
+import { emptied, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
+import { clockEnds } from './persons';
 import { craftText } from './pilotList';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
@@ -158,8 +159,7 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   // the clock paces outside its islands, and the passive vessels that are solid for it and not admitted yet.
   const clock = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
   if (clock && !rec.landed) {
-    const exempt = new Set<string>();
-    for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
+    const exempt = new Set(u.pilotsAboard(rec.id).map((p) => p.accountId));
     const from = Math.max(tick, rec.headTick);
     const hit = screenAgainstClock(u, rec, clock, exempt, from, from + ticksOf(seconds), u.rules.time.encounterMargin).hits.find((h) => comesCloser(u.vessels.get(h.id)!));
     if (hit) return refused(hit.id);
@@ -244,8 +244,7 @@ function cannotFollow(u: UniverseCore, clock: ClockRec, rec: VesselRec, now: num
     const down = nextRadiusCrossing(patch.orbit, body.radius + floor, -1, now / TPS);
     if (down !== null && down * TPS < until) return true;
   }
-  const exempt = new Set<string>();
-  for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
+  const exempt = new Set(u.pilotsAboard(rec.id).map((p) => p.accountId));
   const s = screenVessel(u, rec, clock, exempt, now, until, u.rules.time.encounterMargin);
   return s.hits.length > 0 || s.computedTo < until;
 }
@@ -417,13 +416,22 @@ function targetApproach(u: UniverseCore, clock: ClockRec, fromTick: number, toTi
     const pb = chainPatchAt(b, lo);
     if (!pa || !pb || pa.bodyId !== pb.bodyId) continue;
     const end = Math.min(hi, pa.toTick, pb.toTick);
-    const found: Approach[] = [];
-    // Wide enough for the join distance at any closing speed two coasting vessels of one body have.
-    orbitApproaches(pa.orbit, pb.orbit, lo / TPS, end / TPS, joinDistance(u, 16_000), found);
-    for (const f of found) {
-      if (f.distance > joinDistance(u, f.relSpeed) + mover.radius + target.radius) continue;
-      if (!first || f.tick < first.tick) first = f;
+    const joins = (speed: number): number => joinDistance(u, speed) + mover.radius + target.radius;
+    // Wide enough for the join distance at any closing speed two coasting vessels of one body have. Of a row of passes the search tells
+    // the first that is as near as it was asked for, and the closest. The first that joins may lie between the two: what is before the
+    // one that was found is searched again, as near as its speed needs. (Two or three rounds find it. Beside a craft at rest every round
+    // would find another a little earlier, by the rounding of a distance that does not change.)
+    let here: Approach | null = null;
+    for (let near = joins(16_000), until = end, round = 0; round < 5; round++) {
+      const found: Approach[] = [];
+      orbitApproaches(pa.orbit, pb.orbit, lo / TPS, until / TPS, near, found);
+      const earlier = found.filter((f) => f.distance <= joins(f.relSpeed) && (!here || f.tick < here.tick)).sort((p, q) => p.tick - q.tick)[0];
+      if (!earlier) break;
+      here = earlier;
+      near = joins(here.relSpeed);
+      until = here.tick;
     }
+    if (here && (!first || here.tick < first.tick)) first = here;
   }
   return first;
 }
@@ -785,7 +793,7 @@ function cruise(u: UniverseCore, clock: ClockRec, tick: number, rate: number): v
       if (island) {
         island.vessels.delete(rec.id);
         handOver(u, rec, null, tick);
-        if (island.vessels.size === 0) dissolveIsland(u, island);
+        emptied(u, island);
       } else handOver(u, rec, null, tick);
       u.writeRow(rec);
     } else if (!above && rec.status === 'cruising') {
@@ -827,6 +835,7 @@ export function dropClockIfEmpty(u: UniverseCore, clock: ClockRec): boolean {
   if ((u.fateWatch.get(clock.id)?.size ?? 0) > 0) repaceFrom(u, clock, true);
   if (clock.kind === 'cohort') return false;
   u.clocks.delete(clock.id);
+  clockEnds(u, clock.id);
   u.disarm(`clock:${clock.id}`);
   u.disarm(`fate:${clock.id}`);
   u.fateWatch.delete(clock.id);
@@ -917,7 +926,7 @@ export function moveVesselToClock(u: UniverseCore, rec: VesselRec, toClock: Cloc
         if (pair.a === rec.id || pair.b === rec.id) island.clearing.delete(key);
       }
       islandInput(u, island, { ...stamp(island), kind: 'remove', vesselId: rec.id, reason: 'left' });
-      if (island.vessels.size === 0) dissolveIsland(u, island);
+      emptied(u, island);
     }
     rec.islandId = null;
   }

@@ -12,6 +12,7 @@ import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
+import { timed } from '../../support/speed';
 import { crewBlowLimit, destroyParts, EXPLOSION_IMPULSE_PER_KG, EXPLOSION_MAX_DELTA_V, presentedArea } from '@/sim/dynamics/failure';
 import {
   abort,
@@ -644,8 +645,7 @@ describe('robustness', () => {
     expect(c.hash).not.toBe(a.hash);
   }, 180000);
 
-  // (A shared CI machine is several times slower from one run to the next: a time says nothing there.)
-  it.skipIf(process.env.CI)('timing: one step of the full stack takes less than 80 microseconds', () => {
+  timed('one step of the full stack takes less than 80 microseconds', () => {
     const env = makeEnv({ densityTable: STANDARD_DENSITY, heating: defs.bodies['earth']!.atmosphere!.heating });
     const v = assembleInternal(defs, VEHICLE, { stagesAlreadyFired: 1 });
     // Ascent near max-q: all nine engines burning, SAS holding, aerodynamics and heating active.

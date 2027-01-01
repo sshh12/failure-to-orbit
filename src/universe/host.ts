@@ -20,6 +20,7 @@
  *   approach.ts     islands that come near each other and merge      states.ts       where a vessel is at a tick; its row
  *   world.ts        the far sets; who is where; who is gone          transfers.ts    vessels handed from holder to holder
  *   inputs.ts       the pilots' inputs                               seats.ts        the seats aboard a vessel that is handed over
+ *   people.ts       what people of an island did                    walkers.ts      in which island everybody is
  *   terrain.ts      islands that stand for ground                    range.ts        pads, tows, impact points
  *   home.ts         a parked vessel back on the live clock           forcedRest.ts   what will not come to rest with nobody there
  *   journal.ts      the calls on an island, written down             replay.ts       and made again
@@ -35,22 +36,25 @@ import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import { BodyFrames, type AddOptions, type AdvanceReport, type FarObject, type FarSet, type Island, type IslandDeps, type IslandInput, type IslandMember, type InputReceipt, TerrainPolicy } from '@/sim/island';
 import type { DefResolver, libraryResolver, Vessel } from '@/sim/vessel';
+import { type Homes, RosterHomes } from '@/sim/world/homes';
 import { RecordMap } from './core';
 import { advanceIsland, factsOf, stepIsland } from './host/advance';
 import type { HostedIsland, HostFate, HostListener, HostOptions, PoseOp, RunOptions, SeatInput, TerrainWait, TerrainWaitCounts } from './host/api';
 import type { IslandGrid } from './host/approach';
-import { holdingOf, VesselDocuments } from './host/documents';
+import { holdingOf, VesselDocuments, type Away } from './host/documents';
 import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
-import { pilotInput, type QueuedInput } from './host/inputs';
+import { pilotInput, rouse, walksIn, type QueuedInput } from './host/inputs';
 import { adoptIsland, checkpointOf, epochOf, giveInput, journalAdd, journaledIsland, journalOf, writeRow } from './host/journal';
-import { type ShellGrid, type Still, type StillAsked, stillNear } from './host/neighbours';
+import { type ShellGrid, type Still, type StillAsked, outside, stillNear } from './host/neighbours';
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
-import { checkpointAll, codecOf, type FarWritten, restoreFrom, writeAhead } from './host/store';
+import { checkpointAll, codecOf, deedDone, type FarWritten, restoreFrom, underWay, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
+import type { Between } from './host/walkers';
+import { everywhereIn, presentOf, type Settled } from './host/present';
 import { copiesOf, enterVessel, farObject, farSetOf, figuresHeld, holdVessel, islandOfMember, orderOf, tickFar, vesselOf } from './host/world';
 import type { DirectoryPort } from './port';
 import type { Effect, VesselRec } from './records';
@@ -104,6 +108,7 @@ export class HostImpl {
   readonly restoredInexact: string[] = [];
 
   // ---- The host's settings (`HostOptions`).
+  private readonly settlements: HostOptions['settlements'];
   readonly recordOps: boolean;
   readonly canonicalPose: (op: PoseOp) => PoseOp;
   readonly padDuties: boolean;
@@ -155,6 +160,14 @@ export class HostImpl {
   /** The bodies that have a pad: the shared range is about them alone. */
   padBodies: Set<string> | null = null;
 
+  // ---- The people (./host/walkers.ts).
+  /** Who is between two islands, exactly as the first gave them up. */
+  readonly between = new Map<string, Between>();
+  /** Everybody's island is looked at before `settle` is done; somebody waits for theirs to have what they stand on; and when all were looked at last. */
+  peopleDue = false;
+  peopleWait = false;
+  peopleLookUpMs = -Infinity;
+
   // ---- The pilots' inputs.
   /** Sequence numbers of the pilots' inputs, by account. */
   readonly inputSeq = new Map<string, number>();
@@ -179,6 +192,8 @@ export class HostImpl {
   readonly docs = new Map<string, string>();
   /** What every vessel is stored as while it rests, and goes back to when an island cannot be read (./host/documents.ts). */
   readonly documents: VesselDocuments;
+  /** Members of islands something was done to that their documents do not show (`deed`). */
+  readonly deeds = new Set<string>();
   /** The accounts whose last input number the store does not hold yet: written once, with the newest, at the next batch. */
   readonly seqUnwritten = new Set<string>();
   /** Islands with something to write at the next batch (pending steps, a checkpoint that may be due, a changed `hosted` document). */
@@ -198,6 +213,10 @@ export class HostImpl {
    * built, with the up-time they were last asked for, ms, the longest ago first.
    */
   readonly awake = new Map<string, number>();
+  /** The modules of the towns, for whoever has to stand clear of them; null: there are none. */
+  settled: Settled | null = null;
+  /** What an account may do with a craft or a module (`IslandDeps.rights`): said by whoever knows whose it is. */
+  rights: NonNullable<IslandDeps['rights']> = () => true;
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   restoring = false;
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settleRestored`). */
@@ -210,6 +229,8 @@ export class HostImpl {
     // (The rules' lost distance: an open patch about the root is predicted that far, as the islands predict it.)
     this.frames = new BodyFrames(this.u.system, options.terrain, {}, this.u.rules.expiry.lostDistance);
     this.policy = options.policy ?? new TerrainPolicy(options.terrain);
+    this.homes = new RosterHomes(this.u.defs, this.u.roster);
+    this.settlements = options.settlements;
     this.recordOps = options.recordOps ?? false;
     this.canonicalPose = options.canonicalPose ?? ((op) => op);
     this.padDuties = options.padDuties ?? true;
@@ -219,6 +240,7 @@ export class HostImpl {
     this.ownerOf = options.ownerOf ?? null;
     this.cadence = options.checkpoints === undefined ? DEFAULT_CHECKPOINT_CADENCE : options.checkpoints;
     this.u.hostJournals = true;
+    this.u.present = presentOf(this);
     // The host's part of every batch is handed over at the head of the directory's `flush` (`UniverseCore.hostWrites`).
     // (`stateless`: a host that writes nothing ahead is never restored, so its directory encodes no state for its batches.)
     this.u.hostWrites = { write: () => writeAhead(this), unwritten: () => this.unwrittenIslands.size > 0 || this.unwrittenFars.size > 0 || (this.cadence !== null && this.seqUnwritten.size > 0), stateless: this.cadence === null };
@@ -236,8 +258,11 @@ export class HostImpl {
     return this.shared;
   }
 
+  /** The world's things at home, for the feet of whoever is near them. */
+  readonly homes: Homes;
+
   get islandDeps(): IslandDeps {
-    return { defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy };
+    return { homes: this.homes, defs: this.u.defs, system: this.u.system, terrain: this.terrain, rules: this.u.rules, policy: this.policy, rights: (account, craft, act) => this.rights(account, craft, act), ...(this.settlements ? { settlements: this.settlements } : {}) };
   }
 
   /** Tell the listener and every tap. */
@@ -326,6 +351,17 @@ export class HostImpl {
     return pilotInput(this, accountId, input, stampTick);
   }
 
+  /** Whether somebody walks about in an island of this host. */
+  walks(accountId: string): boolean {
+    return walksIn(this, accountId) !== null;
+  }
+
+  /** An island that rests, at its clock's tick: before anything is done to what runs in it. */
+  rouse(h: HostedIsland): void {
+    rouse(this, h);
+    settle(this);
+  }
+
   // ------------------------------------------------------------------------------------ the vessels
 
   enter(vessel: Vessel, bodyId: string, tick: number, clockId?: string, options?: { seated?: boolean }): VesselRec {
@@ -352,6 +388,11 @@ export class HostImpl {
     return figuresHeld(this, vesselId);
   }
 
+  /** What there is of a vessel now: itself, or the document it rests as; null when it is gone. */
+  heldAs(vesselId: string): Vessel | Away | null {
+    return islandOfMember(this, vesselId)?.island.member(vesselId)?.vessel ?? this.documents.awayAs(vesselId) ?? this.fars.get(this.home.get(vesselId) ?? '')?.find(vesselId)?.vessel ?? null;
+  }
+
   islandOfMember(vesselId: string): HostedIsland | null {
     return islandOfMember(this, vesselId);
   }
@@ -364,8 +405,17 @@ export class HostImpl {
     return orderOf(this, vesselId);
   }
 
+  /** Who and what is about a place on whatever clock, by shape (./host/present.ts). */
+  everywhereIn(bodyId: string, at: Vec3, reach: number): ReturnType<typeof everywhereIn> {
+    return everywhereIn(this, bodyId, at, reach);
+  }
+
   stillNear(asked: StillAsked): Still[] {
     return stillNear(this, asked);
+  }
+
+  outside(vesselId: string): ReturnType<typeof outside> {
+    return outside(this, vesselId);
   }
 
   farStateAt(far: FarSet, o: FarObject, tick: number): { r: Vec3; v: Vec3 } {
@@ -419,8 +469,16 @@ export class HostImpl {
     return checkpointOf(this, islandId);
   }
 
+  deed(vesselId: string): void {
+    deedDone(this, vesselId);
+  }
+
   checkpointAll(): string[] {
     return checkpointAll(this);
+  }
+
+  underWay(): { vessel: Vessel; island: Island }[] {
+    return underWay(this);
   }
 
   // ------------------------------------------------------------------------------------ the ground
@@ -454,11 +512,11 @@ export type UniverseHost = Pick<
   | 'listener' | 'taps' | 'clockDriver' | 'protect' | 'retainJournal'
   | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
-  | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
-  | 'input'
-  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
-  | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
-  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
+  | 'settle' | 'settled' | 'rights' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
+  | 'input' | 'walks' | 'rouse'
+  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'heldAs' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
+  | 'stillNear' | 'everywhereIn' | 'outside' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
+  | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll' | 'underWay' | 'deed'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;
 export const UniverseHost: new (options: HostOptions) => UniverseHost = HostImpl;

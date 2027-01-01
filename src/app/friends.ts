@@ -15,6 +15,7 @@ import { spanText, whenText } from '@/core/spans';
 import type { Binding, FlightInputFrame } from '@/input';
 import { formatDeg, formatDistance, formatDuration, formatSpeed, type FriendsView, type PilotRowView, type TargetView } from '@/ui';
 import { keyOf } from './assist';
+import type { CrewDesk } from './crews';
 
 export const WARP_WARNING_KEY = 'fto.warpWarning.v1';
 
@@ -29,6 +30,8 @@ export interface FriendsOptions {
   defs: DefLibrary;
   /** The shared universe; null in a page without one. */
   net: { stores: Pick<ClientStores, 'link' | 'roster' | 'prompts' | 'feed' | 'rules'>; universe: Pick<UniverseCommands, 'quick'> } | null;
+  /** The player's crews; absent: the page has none. */
+  crews?: Pick<CrewDesk, 'open' | 'invitation' | 'answer'> | null;
   /** The flight is one in the shared universe (not Practice). */
   shared(): boolean;
   me(): string | null;
@@ -59,6 +62,7 @@ export interface Friends {
   readonly homing: 'asked' | 'away' | 'arrived' | null;
   answer(promptId: string, accept: boolean): void;
   copyLink(): void;
+  openCrews(): void;
   openPhrases(open: boolean): void;
   say(index: number): void;
   sayTo(): void;
@@ -173,7 +177,27 @@ export function createFriends(o: FriendsOptions): Friends {
     if (aim(next ? { kind: 'vessel', id: next.id } : null)) o.notify(next ? `Target: ${titleOf(next, s)}` : 'No target', 'info');
   };
 
+  /** An invitation into a crew waits behind what has to be answered soon. */
+  const crewPrompt = (): { id: string; crew: string; text: string } | null => {
+    const asks = o.crews?.invitation;
+    return asks ? { ...asks, id: `crew ${asks.crew}` } : null;
+  };
+  const promptNow = (): FriendsView['prompt'] => {
+    const p = net?.stores.prompts.get()[0];
+    if (p) return { id: p.id, text: p.text, yes: p.kind === 'invite' ? 'Join them' : p.kind === 'notice' ? 'Understood' : 'Agree' };
+    const crew = crewPrompt();
+    return crew && { id: crew.id, text: crew.text, yes: 'Join' };
+  };
+
   const answer = (promptId: string, accept: boolean): void => {
+    const crew = crewPrompt();
+    if (crew?.id === promptId) {
+      void o.crews!.answer(crew.crew, accept).then((no) => {
+        if (no !== null) o.notify(no);
+        viewDue = 0;
+      });
+      return;
+    }
     const p = net?.stores.prompts.get().find((x) => x.id === promptId);
     if (!p) return;
     const from = p.fromCallsign;
@@ -299,14 +323,13 @@ export function createFriends(o: FriendsOptions): Friends {
     // (A schedule a moment off the live clock's is the live clock's to a reader.)
     const live = s.time.relation === 'live' || Math.abs(ahead) < 1;
     const cut = net.stores.link.get().state !== 'online';
-    const prompt = net.stores.prompts.get()[0];
     const to = phrases?.to ? pilot(phrases.to) : undefined;
     const order = (e: RosterEntry): number => (e.clockId === null ? 2 : sameTime(e) ? 0 : 1);
     return {
       time: cut ? { live: false, label: 'No connection', home: false } : { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live`, home: !live && ahead > 0 },
       online: others.length,
       list: listOpen ? { rows: [...others].sort((a, b) => order(a) - order(b) || a.callsign.localeCompare(b.callsign)).map((e) => rowOf(e, s)), empty: NOBODY, link } : null,
-      prompt: prompt ? { id: prompt.id, text: prompt.text, yes: prompt.kind === 'invite' ? 'Join them' : prompt.kind === 'notice' ? 'Understood' : 'Agree' } : null,
+      prompt: promptNow(),
       phrases: phrases
         ? {
             to: to ? to.callsign : 'everybody',
@@ -394,7 +417,7 @@ export function createFriends(o: FriendsOptions): Friends {
       if (take('toggleRoster')) openList(!listOpen);
       if (take('cycleTarget')) nextTarget(s);
       if (take('acceptPrompt')) {
-        const p = o.shared() ? net?.stores.prompts.get()[0] : undefined;
+        const p = o.shared() ? promptNow() : null;
         if (p) answer(p.id, true);
         else o.notify('Nobody has invited you', 'info');
       }
@@ -535,6 +558,7 @@ export function createFriends(o: FriendsOptions): Friends {
         () => o.notify('The browser did not copy the link: select it in the list and copy it', 'caution'),
       );
     },
+    openCrews: () => o.crews?.open(),
     openPhrases,
     say,
     sayTo,

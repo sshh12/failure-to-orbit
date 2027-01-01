@@ -11,6 +11,7 @@ import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } f
 import type { PartFit } from '../modules/kind';
 import type { LegsRef } from '../modules/legs';
 import { emptyFittings, emptyRuns, fitModules, moduleFeet, settleModules, shieldedBy, type ModuleRuns } from '../modules';
+import { stowedCrafts } from './stowed';
 import type { CarriedState, HeatShieldDef, HeatShieldState, PartRuntime, ProbeState, Vessel } from './types';
 
 export { partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
@@ -39,6 +40,10 @@ export interface Probe {
   leg: number;
   /** Within contact range in the current step. */
   near: boolean;
+  /** Height of the water over the reference radius where the probe is in the current step, m; -Infinity where there is none. */
+  water: number;
+  /** A leg's pad: something that was built is right under it in the current sub-step, and the strut takes the load. */
+  floor: boolean;
   /** The probe's state between steps (contact flag, wet flag, friction anchor): an entry of `Vessel.carried.probes`. */
   s: ProbeState;
   /** Cached terrain normal (BCI) for the current step and whether it is valid. */
@@ -60,6 +65,8 @@ export type Fittings = { readonly [K in keyof ModuleRefs]: ModuleRefs[K][] };
 export const AERO_AXISYM = 0;
 export const AERO_CAPSULE = 1;
 export const AERO_PLATE = 2;
+/** A turning lump of no stated shape: drag against the wind whichever way it comes. */
+export const AERO_LUMP = 3;
 
 export interface AeroElem {
   kind: number;
@@ -155,7 +162,7 @@ export interface Structure {
   feet: Probe[];
   buoy: BuoyRef[];
   buoyVolume: number;
-  /** Open water under the vessel in the current step, and its surface height above the reference radius. */
+  /** Open water under some point of the vessel in the current step, and its height above the reference radius under the middle (-Infinity: none there). */
   waterHere: boolean;
   waterHeight: number;
   boundingRadius: number;
@@ -232,8 +239,8 @@ function contactPointsOf(def: PartDef): ContactPointDef[] {
 }
 
 function isShieldedBy(parts: PartRuntime[], target: PartRuntime): boolean {
-  // (A fairing names what it shields within its own craft; one of its panels flying alone shields nothing.)
-  for (const p of parts) if (p !== target && !p.panel && p.craft === target.craft && shieldedBy(p, target)) return true;
+  // (A fairing shields what is inside it, whatever craft it is of; one of its panels flying alone shields nothing.)
+  for (const p of parts) if (p !== target && !p.panel && shieldedBy(p, target)) return true;
   return false;
 }
 
@@ -250,13 +257,21 @@ function tanksFor(parts: PartRuntime[], craft: number, group: string, resource: 
   return out;
 }
 
-/** Largest (rQ / rP)^2 of the unshielded parts lying ahead (sign +1) or behind (-1) of part `i` along its axis. */
+/** The face of the body a part states to the air, m^2; 0 for legs, an engine or a strut, which hide nothing behind them from the wind. */
+function faceArea(p: PartRuntime): number {
+  let area = 0;
+  for (const e of p.def.aero ?? []) if (e.kind === 'axisymBody' || e.kind === 'bluntCapsule') area = Math.max(area, e.refArea);
+  return area;
+}
+
+/** Largest share of the face of part `i` that one unshielded body ahead of it (sign +1) or behind it (-1) along its axis covers. */
 function coverFraction(parts: PartRuntime[], i: number, sign: number): number {
   const p = parts[i]!;
   const axis = quat.rotate(p.rot, Y_AXIS);
   const b = p.def.bounds;
   const centre = partPoint(p, [0, (b.yMin + b.yMax) / 2, 0]);
   const half = (b.yMax - b.yMin) / 2;
+  const own = faceArea(p);
   let best = 0;
   for (let j = 0; j < parts.length; j++) {
     if (j === i) continue;
@@ -270,8 +285,7 @@ function coverFraction(parts: PartRuntime[], i: number, sign: number): number {
     if (along + (ob.yMax - ob.yMin) / 2 <= half + 1e-6 || along <= 0) continue;
     const lateral = v3.len(v3.addScaled(d, axis, -v3.dot(d, axis)));
     if (lateral > 0.5 * b.radius) continue;
-    const f = Math.min(1, (ob.radius * ob.radius) / (b.radius * b.radius));
-    if (f > best) best = f;
+    best = Math.max(best, Math.min(1, faceArea(o) / own));
   }
   return best;
 }
@@ -317,7 +331,7 @@ export function adoptCarried(vessel: Vessel, s: Structure): void {
 }
 
 /**
- * WHAT A PART SET SAYS OF ITSELF, STORED IN THE VESSEL'S BYTES: each part's `shielded` (inside a closed fairing of its craft),
+ * WHAT A PART SET SAYS OF ITSELF, STORED IN THE VESSEL'S BYTES: each part's `shielded` (inside a closed fairing),
  * every docking port's state (free, occupied, docked, disabled: its tree, its links, its shielding), every antenna's
  * `deployed` (out in the open and off the pad's clamps). A function of the parts, the links and the hold, MADE TRUE WHERE ONE
  * OF THEM CHANGES - a division (`separateVessel`), a merge, a weld, a dock, the clamps' release and every hold a division
@@ -364,6 +378,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     lumpEmissivity: 0.8,
   };
 
+  const stowed = stowedCrafts(vessel);
   for (let i = 0; i < n; i++) {
     const p = parts[i]!;
     const def = p.def;
@@ -377,7 +392,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
       if (def.joint.maxQAlpha !== undefined) s.anyQAlpha = true;
     }
     const fit: PartFit = { tanks: (resource) => tanksFor(parts, p.craft, p.stageGroup, resource), ownProbes: false, standsOnBase: false, shield: null };
-    fitModules(s, p, i, fit);
+    fitModules(s, p, i, fit, stowed.has(p.craft));
 
     if (!fit.ownProbes) {
       const pts = p.panel ? [] : contactPointsOf(def);
@@ -543,12 +558,23 @@ export function rebuildStructure(vessel: Vessel): Structure {
       }
     }
   }
+  // Wreckage none of whose parts states a shape (loose engines, struts) falls as a lump, not as in a vacuum. (A hull and an airframe have laws of their own, which the step does not ask yet.)
+  if (parts.every((p) => !p.def.aero?.length && !p.def.modules.some((m) => m.type === 'hull'))) {
+    for (let i = 0; i < n; i++) if (!parts[i]!.shielded) s.aero.push(lump(i, parts[i]!));
+    for (const e of s.aero) s.cdAAverage += e.area;
+  }
   if (s.cdAAverage === 0) s.cdAAverage = Math.PI * s.boundingRadius * s.boundingRadius * 0.3;
   if (!Number.isFinite(s.lumpHeatCap)) s.lumpHeatCap = 6000;
   if (!Number.isFinite(s.lumpMaxTemp)) s.lumpMaxTemp = 800;
   linkCarried(vessel, s);
   vessel.struct = s;
   return s;
+}
+
+/** A part as a tumbling cylinder of its bounds: the mean of its outline over all directions is a quarter of its surface. */
+function lump(index: number, p: PartRuntime): AeroElem {
+  const { radius, yMin, yMax } = p.def.bounds;
+  return { ...plate(index, Y_AXIS, partPoint(p, [0, (yMin + yMax) / 2, 0]), (Math.PI * radius * (radius + yMax - yMin)) / 2), kind: AERO_LUMP };
 }
 
 function plate(part: number, n: Vec3, pos: Vec3, area: number): AeroElem {

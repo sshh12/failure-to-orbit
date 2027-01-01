@@ -9,6 +9,7 @@ import { eventPartId } from '../vessel/ids';
 import type { Structure } from '../vessel/structure';
 import type { ModuleRuntimes, RcsDef, RcsState, Vessel } from '../vessel/types';
 import { type Authority, fast, inner, type KindOf, type ModuleStep, SAVED, type Wrench } from './kind';
+import { stickTips } from './tip';
 
 declare module '../vessel/types' {
   interface ModuleRuntimes {
@@ -52,10 +53,10 @@ function tankAmount(vessel: Vessel, tanks: { part: number; res: number }[]): num
 /** The largest torque of one thruster at full level about each axis, N m, of the thrusters that can fire in this step. */
 const maxArm: [number, number, number] = [0, 0, 0];
 
-/** The torque the thrusters can give both ways about each axis: each at the level its place earns it. */
-function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void {
+/** The torque the thrusters can give both ways about each axis, N m: each at the level its place earns it. */
+const torque = { x: 0, y: 0, z: 0 };
+function thrusterTorque(vessel: Vessel, st: Structure): Vec3 {
   maxArm[0] = maxArm[1] = maxArm[2] = 0;
-  if (vessel.hold !== null || !vessel.rcsEnabled) return;
   const com = vessel.mp.com;
   const pos = [0, 0, 0];
   const neg = [0, 0, 0];
@@ -97,7 +98,19 @@ function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void 
       }
     }
   }
-  for (let k = 0; k < 3; k++) out.reserve[k]! += Math.min(pos[k]!, neg[k]!);
+  torque.x = Math.min(pos[0]!, neg[0]!);
+  torque.y = Math.min(pos[1]!, neg[1]!);
+  torque.z = Math.min(pos[2]!, neg[2]!);
+  return torque;
+}
+
+function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void {
+  maxArm[0] = maxArm[1] = maxArm[2] = 0;
+  if (vessel.hold !== null || !vessel.rcsEnabled) return;
+  const t = thrusterTorque(vessel, st);
+  out.reserve[0] += t.x;
+  out.reserve[1] += t.y;
+  out.reserve[2] += t.z;
 }
 
 function fireThrusters(vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, authority: Authority, step: ModuleStep, out: Wrench): void {
@@ -202,7 +215,7 @@ export const rcs: KindOf<'rcs'> = {
       for (const { rt } of st.fitted.rcs) if (rt.firing || rt.pulseCooldown > 0) return false;
       return true;
     },
-    wakes: (vessel, _st, controls) => rcsTranslationActive(vessel, controls.translate),
+    wakes: (vessel, st, controls) => rcsTranslationActive(vessel, controls.translate) || (vessel.rcsEnabled && stickTips(vessel, st, controls, thrusterTorque)),
     drives: {
       words: 'is firing its thrusters',
       asked: 'free',

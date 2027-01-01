@@ -7,7 +7,7 @@
  *    time; for an SOI change the look-ahead never drops below 50x (the change itself is processed exactly
  *    when the rails advance is clamped to it).
  *  - nextWarpEvent: earliest of SOI change, atmosphere entry, terrain proximity (shell at max elevation
- *    + 1000 m), impact, node lead time (node.ut - burnTime/2 - lead) for nodes any number of revolutions
+ *    + 1000 m), impact, node lead time (its burn's begin - lead) for nodes any number of revolutions
  *    ahead, the crossing of the current level's altitude limit (above the surface of reference under the
  *    track: analytic on a sphere, searched on a spheroid), and caller alarms.
  */
@@ -89,8 +89,8 @@ export interface NextWarpEventInput {
   v: Vec3;
   /** The current (node-free) predicted patches; their SOI changes and impact are events. */
   patches: readonly Patch[];
-  /** Maneuver nodes with their burn-time estimates (null = no engine: lead from node.ut). */
-  nodes?: readonly { node: ManeuverNode; burnTime: number | null }[];
+  /** Maneuver nodes, each with how long before it its burn begins, s (0 = no engine: lead from node.ut). */
+  nodes?: readonly { node: ManeuverNode; burnLead: number }[];
   /** Warp level whose altitude-limit shell crossing is folded in (rails levels only). */
   warpIndex: number;
   nodeLeadTime?: number;
@@ -141,9 +141,9 @@ export function nextWarpEvent(input: NextWarpEventInput): WarpEvent | null {
     else consider(surfaceAltitudeEntryTime(system, o, lim, ut), 'altitudeLimit');
   }
   const lead = input.nodeLeadTime ?? NODE_WARP_LEAD;
-  for (const { node, burnTime } of input.nodes ?? []) {
+  for (const { node, burnLead } of input.nodes ?? []) {
     if (node.ut <= ut) continue;
-    consider(node.ut - (burnTime ?? 0) / 2 - lead, 'node', node.id);
+    consider(node.ut - burnLead - lead, 'node', node.id);
   }
   for (const a of input.alarms ?? []) if (a > ut) consider(a, 'alarm');
   return found.best;

@@ -11,6 +11,8 @@ import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { FarSet } from '@/sim/island';
 import { structureOf } from '@/sim/vessel';
 import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
+import type { NearTier } from '@/universe/near';
+import { timed } from '../support/speed';
 import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { place, stand } from './parked';
@@ -73,16 +75,31 @@ describe('a field of parked ships', () => {
     const within = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 9_000; });
     expect(within.length).toBeGreaterThan(3);
     expect(within.length).toBeLessThan(ids.length);
-    expect([...(tier.near?.vessels ?? []), ...(tier.far?.vessels ?? [])].map((v) => v.id).sort()).toEqual([...within, 'mark'].sort());
-    // A parked ship does not move between two samples: it is stated when the slow band is due, to the millimetre while it stands close.
+    /** Where each is said to stand, on its body, by the numbers told before it. */
+    const standing = (t: NearTier): Map<string, Vec3> => {
+      const anchors = new Map(t.frames?.entries.map((f) => [f.index, f.anchor!] as const));
+      return new Map(t.set?.entries.flatMap((e) => (e.is === 'rest' ? [[e.id, v3.add(anchors.get(e.frame)!, e.p)] as const] : [])));
+    };
+    const told = standing(tier);
+    expect([...told.keys()].sort()).toEqual([...within, 'mark'].sort());
+    for (const [id, p] of told) {
+      const at = rg.host.farObject(id)!;
+      expect(v3.dist(quat.rotate(rg.host.frames.orientAt(at.object.bodyId, tick / TPS), p), rg.host.farStateAt(at.far, at.object, tick).r)).toBeLessThan(0.002);
+    }
+    // They are said once and never sampled, on the slow turn alone.
     const feed = new HostMessages(rg.host);
-    const close = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 5_000; });
     const options = { reach: 9_000, nearBand: 5_000, ...NEAR_GRIDS };
-    expect(feed.near('ann', { ...options, far: false })).toEqual({ set: null, origins: [], near: null, far: null });
-    const due = feed.near('ann', { ...options, far: true });
-    expect(close.length).toBeGreaterThan(1);
-    expect(due.near!.vessels.map((v) => v.id).sort()).toEqual([...close].sort());
-    expect([...due.near!.vessels, ...due.far!.vessels].map((v) => v.id).sort()).toEqual([...within, 'mark'].sort());
+    const nothing = { frames: null, set: null, origins: [], near: null, far: null };
+    expect(feed.near('ann', { ...options, far: false })).toEqual(nothing);
+    expect(standing(feed.near('ann', { ...options, far: true })).size).toBe(within.length + 1);
+    await rg.fly(2);
+    expect(feed.near('ann', { ...options, far: true })).toEqual(nothing);
+    // What is not within reach any more has left.
+    const closer = feed.near('ann', { ...options, reach: 5_000 });
+    const left = closer.set!.entries.map((e) => (e.is === 'gone' ? e.id : ''));
+    expect(left.length).toBeGreaterThan(0);
+    expect(left).not.toContain('mark');
+    expect(left.every((id) => within.includes(id))).toBe(true);
   });
 
   it('is not looked at by those who fly elsewhere, nor by a universe with nobody in it', async () => {
@@ -118,7 +135,7 @@ describe('a field of parked ships', () => {
     expect(await lag(500_000)).toBe(2 * TPS);
   });
 
-  it('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
+  timed('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
     /** What a second of a powered hover over the middle of the field takes, ms: the least of several, whatever else the machine does. */
     const second = async (side: number): Promise<number> => {
       const rg = await hostRig();

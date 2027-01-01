@@ -1,0 +1,336 @@
+/** The menu before there is a game, on a page without `navigator.gpu`: its own chunk, the link's, the file of ships and places, and a server. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as linkEntry from '@/app/start/linkEntry';
+import { openMenu, type MenuEntry, type MenuOptions, type MenuProgram, type MenuStage } from '@/app/start/menuEntry';
+import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
+import { memoryStorage, pageCookie } from '@/client/identity';
+import type { ShipRecord } from '@/core/contracts/net';
+import type { MenuFacts } from '@/shell/facts';
+import { menuFacts } from '../../../tools/server/menuFacts';
+import { TICKET_LIFE_S } from '../../../server/gate/identity';
+import { AccountService } from '../client/accountService';
+import { cookieHost, Jar, PAGE } from '../client/cookieHost';
+import { rigPlatform, until } from '../../net/client/harness/page';
+import { ShardRig } from '../../net/client/harness/shard';
+import { library, World } from '../../net/client/harness/world';
+import { openPage, type Page } from './menuPage';
+
+const TROUBLE = 'This browser has no WebGPU, so it cannot show the game.';
+
+let world: World<ShardRig>;
+let service: AccountService;
+let page: Page;
+let facts: MenuFacts;
+const menus: MenuEntry[] = [];
+
+beforeEach(async () => {
+  service = new AccountService();
+  world = await World.on({ scenario: 'qa-leo', defs: await library() }, (context) => new ShardRig(context, service.accounts));
+  await world.server.start();
+  page = openPage();
+  // (As the page gets it: a JSON document.)
+  facts = JSON.parse(JSON.stringify(menuFacts(world.defs))) as MenuFacts;
+});
+afterEach(() => {
+  for (const m of menus.splice(0)) {
+    m.dispose();
+    m.link?.dispose();
+  }
+  vi.unstubAllGlobals();
+});
+
+async function open(over: Partial<MenuOptions> = {}): Promise<MenuEntry> {
+  const menu = await openMenu({
+    canvas: document.createElement('canvas'),
+    uiRoot: page.root,
+    facts,
+    link: linkEntry,
+    platform: (reload) => rigPlatform(world, service, null, memoryStorage(), reload),
+    invitedBy: null,
+    progress: () => ({ steps: [], pictureFinal: false }),
+    trouble: TROUBLE,
+    waiting: () => null,
+    loadAnew: () => expect.unreachable('the page is no older than the server'),
+    comeBack: { flight: null, taken: () => undefined } as unknown as MenuOptions['comeBack'],
+    silent: true,
+    mounting: () => undefined,
+    reportError: (m) => expect.unreachable(m),
+    reducedMotion: true,
+    uiScale: null,
+    ...over,
+  });
+  menus.push(menu);
+  return menu;
+}
+
+/** The page is looked at until it says all of `words`. */
+async function reads(...words: string[]): Promise<void> {
+  await until(world, () => words.every((w) => page.text().includes(w)), 6, { each: () => page.frame(33) }).catch(() => undefined);
+  for (const w of words) expect(page.text()).toContain(w);
+}
+
+/** The site the menu offers a first launch at. */
+const site = (): MenuFacts['library']['sites'][string] => Object.values(facts.library.sites).sort((a, b) => a.name.localeCompare(b.name))[0]!;
+
+/** The player's account, made; its id. */
+async function signIn(menu: MenuEntry, callsign: string): Promise<string> {
+  const online = (): boolean => menu.lobby.stores.link.get().state === 'online';
+  await until(world, online, 5);
+  const created = menu.link!.identity.create(callsign);
+  await until(world, () => menu.link!.identity.callsign() !== null && online(), 5);
+  await created;
+  return service.tables.account.at(-1)!.id;
+}
+
+/** A friend's page: signed in, in the menu. */
+async function friendOnline(callsign: string): Promise<UniverseLink> {
+  const link = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: rigPlatform(world, service), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+  await until(world, () => link.stores.link.get().state === 'online', 5);
+  const created = link.identity.create(callsign);
+  await until(world, () => link.identity.callsign() !== null && link.stores.link.get().state === 'online', 5);
+  await created;
+  return link;
+}
+
+describe('the menu on a device that cannot draw the world', { timeout: 60_000 }, () => {
+  it('says why, and all the same makes an account and shows the ships, the places and the friend who is online', async () => {
+    expect('gpu' in navigator).toBe(false);
+    const friend = await friendOnline('mira-1');
+    const menu = await open({ invitedBy: 'MIRA-1' });
+    await reads(TROUBLE);
+    page.key('Enter');
+    await reads('MIRA-1 invited you');
+    page.press('join-friend');
+    await reads('Before your first launch');
+    page.type('callsign', 'heron-1');
+    // (The menu waits 0.3 s for another letter before it asks for the name, by a real clock, which the world's outruns.)
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await reads('Fly as HERON-1');
+    page.press('callsign-confirm');
+    await reads('To fly with MIRA-1', 'Azimuth 1 / Pathfinder', 'Solstice / Kestrel');
+    expect(page.text()).not.toContain('is on its way');
+    const account = service.tables.account.find((a) => a.callsign === 'HERON-1')!;
+
+    page.key('Enter');
+    await reads('Briefing', site().name, 'MIRA-1 is in the menu and can join you when they fly.');
+    // The launch is not made: a ship on this device would stand on its pad with nobody to fly it.
+    page.key('Enter');
+    await reads('This launch was refused', TROUBLE, ...Object.values(facts.library.sites).map((s) => s.name));
+    expect(world.server.u.padStates(site().id).every((p) => p.accountId === null)).toBe(true);
+
+    await world.server.addScenarioCraft('qa-leo', account.id, { seated: false });
+    await until(world, () => menu.lobby.stores.ships.get().length > 0, 60);
+    for (let k = 0; k < 2; k++) page.key('Escape');
+    await reads('1 ship waiting');
+    page.press('tab-ships');
+    await reads('1 of 30 ships', 'In orbit · Earth');
+    friend.dispose();
+  });
+});
+
+describe('the first start of a page installed from the browser', { timeout: 60_000 }, () => {
+  const storage = memoryStorage();
+  const pageOf = (installed: boolean, jar: Jar, keys = memoryStorage()) => (reload: () => void) => ({ ...rigPlatform(world, service, null, keys, reload), apart: { installed, cookie: pageCookie(cookieHost(jar), PAGE) } });
+  /** (A card that came by itself hears nobody for 0.4 s, by the clock on the wall.) */
+  const cardListens = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    page.frame(33);
+  };
+  const cardGone = () => until(world, () => page.root.querySelector('.sh-dialog') === null, 5, { each: () => page.frame(33) });
+
+  it('asks a player whose pilot is still in the browser to look in there, and the card goes when the pilot comes', async () => {
+    const jar = new Jar();
+    const browser = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: pageOf(false, jar, storage)(() => undefined), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+    await until(world, () => browser.stores.link.get().state === 'online', 5);
+    const created = browser.identity.create('heron-1');
+    await until(world, () => jar.header !== '', 5);
+    await created;
+    const taken = jar.copy();
+    service.now += TICKET_LIFE_S * 1000;
+
+    const menu = await open({ platform: pageOf(true, taken) });
+    await reads('Your pilot is in the browser', 'Look again', 'New pilot');
+    await cardListens();
+    page.press('modal-primary');
+    await reads('Not here yet');
+    // The game is looked at in the browser, and the player comes back.
+    browser.dispose();
+    const again = createUniverseLink({ defs: { hash: facts.defsHash, rules: facts.library.rules }, platform: pageOf(false, jar, storage)(() => undefined), reportError: (m) => expect.unreachable(m), onFlightEnd: () => undefined });
+    await until(world, () => service.tables.device_ticket.some((t) => t.expires > service.now), 5);
+    again.dispose();
+    menu.link!.setHidden(false);
+    await cardGone();
+    expect(menu.link!.identity.callsign()).toBe('HERON-1');
+    page.key('Enter');
+    await reads('HERON-1');
+  });
+
+  it('asks a page that brought no ticket for a recovery code, and leaves whoever is new alone', async () => {
+    const menu = await open({ platform: pageOf(true, new Jar()) });
+    await reads('Have you flown before?', 'Recovery code', 'New pilot');
+    await cardListens();
+    page.press('modal-secondary');
+    await cardGone();
+    page.key('Enter');
+    await reads('Pick a craft and a pad');
+    await signIn(menu, 'heron-1');
+    await until(world, () => false, 3, { each: () => page.frame(33) }).catch(() => undefined);
+    expect(page.root.querySelector('.sh-dialog')).toBeNull();
+  });
+});
+
+describe('ships that are shared, in the menu', { timeout: 60_000 }, () => {
+  const focused = (id: string) => page.root.querySelector(`[data-focus="${id}"]`);
+  const rowOf = (vesselId: string): string => focused(`ship-${vesselId}`)?.textContent ?? '';
+
+  it('a friend asks the player into their crew: once in, the friend\'s ship is theirs to fly, and one of their own can belong to both', async () => {
+    const friend = await friendOnline('mira-1');
+    const friendId = service.tables.account.at(-1)!.id;
+    const menu = await open({ trouble: null });
+    page.key('Enter');
+    const account = await signIn(menu, 'heron-1');
+    const { vesselId: hers } = await world.server.addScenarioCraft('qa-leo', friendId, { seated: false });
+    const { vesselId: own } = await world.server.addScenarioCraft('qa-leo', account, { seated: false });
+    const did = async (answer: Promise<{ ok: boolean }>): Promise<void> => {
+      let ok: boolean | null = null;
+      void answer.then((a) => (ok = a.ok));
+      await until(world, () => ok !== null, 5, { each: () => page.frame(33) });
+      expect(ok).toBe(true);
+    };
+    await did(friend.universe.crew({ crew: null, name: 'The Diggers' }));
+    await until(world, () => (friend.stores.crews!.get()?.mine.length ?? 0) === 1, 5);
+    const crew = friend.stores.crews!.get()!.mine[0]!.id;
+    await did(friend.universe.crew({ crew, invite: 'heron-1' }));
+    await reads('MIRA-1 asks you into the crew The Diggers');
+
+    await until(world, () => menu.lobby.stores.ships.get().length > 0, 60, { each: () => page.frame(33) });
+    page.press('tab-ships');
+    await reads('1 of 30 ships');
+    // Asked is not in.
+    expect(focused(`ship-${hers}`)).toBeNull();
+    expect(page.root.querySelector('[data-testid="ship-owner"]')!.hasAttribute('hidden')).toBe(true);
+    page.press('crew-card-yes');
+    await reads('Ships you share');
+    expect(page.text()).not.toContain('asks you into');
+    expect(rowOf(hers)).toContain('MIRA-1\'s');
+
+    // It is flown like one's own, and is neither renamed nor given up by who only flies it.
+    page.press(`ship-${hers}`);
+    expect(focused('ship-resume')!.textContent).toContain('Fly this ship');
+    expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
+    expect(focused('ship-rename')!.closest('[hidden]')).not.toBeNull();
+
+    // A mate flies the player's own: it is said as it is, and it is not docked to anything.
+    let seat: boolean | null = null;
+    void friend.universe.attach(own).then((a) => (seat = a.ok));
+    await until(world, () => seat !== null && menu.lobby.stores.ships.get()[0]!.sessionState === 'flownByOther', 15, { each: () => page.frame(33) });
+    page.press(`ship-${own}`);
+    await reads('flies it now. You can come aboard.');
+    expect(page.text()).not.toContain('It is docked');
+    await did(friend.universe.detach());
+
+    // The player's own: it can belong to the crew, and only who leads that can give it back.
+    expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
+    page.press(`owner-${crew}`);
+    await reads('Give it to', 'Only the one who leads the crew can give it back');
+    page.press('modal-primary');
+    await until(world, () => rowOf(own).includes('The Diggers'), 15, { each: () => page.frame(33) });
+    expect(rowOf(own)).toContain('The Diggers');
+    // It still takes a slot, and the way back to it stays open.
+    expect(page.text()).toContain('1 of 30 ships');
+    expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
+    expect(focused(`owner-${account}`)!.closest('[hidden]')).not.toBeNull();
+    page.press('tab-play');
+    await reads('1 ship waiting');
+    expect(focused('resume')!.getAttribute('aria-disabled')).not.toBe('true');
+    // Whoever leads the crew reads of it too.
+    await until(world, () => (friend.stores.sharedShips!.get() ?? []).some((x) => x.ship.vesselId === own && x.ownerId === crew), 15);
+    friend.dispose();
+  });
+});
+
+/** The first launch the menu offers, with nothing but Enter from the title on, to the craft on its pad. */
+async function toThePad(): Promise<void> {
+  page.key('Enter');
+  await reads('Pick a craft and a pad');
+  for (const screen of ['Choose a craft', 'Choose a pad', 'Good to know', 'The craft is on its pad']) {
+    page.key('Enter');
+    await reads(screen);
+  }
+}
+
+describe('the menu while the game is still loading', { timeout: 60_000 }, () => {
+  /** A program that keeps what it is told, and a scene. */
+  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
+  const scene = () => ({ snapshot: () => null, heroShown: () => ({ subject: 'earth', vehicleId: null, siteId: null, padId: null, arriving: null }) as const, project: () => null, projectGeo: () => null, publishScrim: vi.fn(), intent: vi.fn() }) satisfies MenuStage;
+
+  it('holds the pad of a launch at once, and hands the scene the craft that stands on it', async () => {
+    const menu = await open({ trouble: null });
+    await signIn(menu, 'heron-1');
+    await toThePad();
+    expect(menu.waiting).toBe('launch');
+    const flown = (): ShipRecord | undefined => menu.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere');
+    await until(world, () => flown() !== undefined, 15, { each: () => page.frame(33) });
+    const mine = flown()!;
+
+    // The program arrives: it is told whose craft and which pad to load.
+    const game = program();
+    menu.join(game);
+    expect(game.focusMoved).toHaveBeenLastCalledWith(mine.vehicleId, site().id, expect.any(String));
+    expect(game.takeSeat).toHaveBeenLastCalledWith(mine.vesselId, mine.name);
+    const { launch } = menu.enter(scene());
+    expect(launch).toMatchObject({ vesselId: mine.vesselId, practice: false });
+    expect(menu.waiting).toBeNull();
+  });
+
+  it('gives the pad back when the player turns round before the scene is there', async () => {
+    const menu = await open({ trouble: null });
+    await signIn(menu, 'heron-1');
+    await toThePad();
+    await until(world, () => page.text().includes('Back to the menu'), 30, { each: () => page.frame(100) });
+    page.key('Escape');
+    await until(world, () => menu.waiting === null && menu.lobby.stores.ships.get().every((s) => s.sessionState !== 'flownHere'), 10, { each: () => page.frame(33) });
+    expect(menu.enter(scene()).launch).toBeNull();
+  });
+
+  it('gives the pad back and lives on when the device turns out to draw nothing', async () => {
+    const menu = await open({ trouble: null });
+    await signIn(menu, 'heron-1');
+    await toThePad();
+    await until(world, () => menu.lobby.stores.ships.get().some((s) => s.sessionState === 'flownHere'), 15, { each: () => page.frame(33) });
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads(TROUBLE);
+    await until(world, () => menu.lobby.stores.ships.get().every((s) => s.sessionState !== 'flownHere'), 10, { each: () => page.frame(33) });
+    expect(menu.waiting).toBeNull();
+    expect(await menu.lobby.universe.attach('any')).toMatchObject({ ok: false, reason: TROUBLE });
+  });
+
+  it('calls a practice launch off and says why when the device turns out to draw nothing', async () => {
+    const menu = await open({ trouble: null, platform: null });
+    page.key('Enter');
+    await reads('Your own pads, no network');
+    page.press('practice');
+    for (const screen of ['Choose a craft', 'Choose a pad', 'Good to know']) {
+      await reads(screen);
+      page.key('Enter');
+    }
+    await reads('waiting for the launch to be confirmed');
+    expect(menu.waiting).toBe('launch');
+    expect(menu.cannotDraw(TROUBLE)).toBe(true);
+    await reads('This ship cannot be resumed now', TROUBLE);
+    await until(world, () => !page.text().includes('Asking for the pad'), 6, { each: () => page.frame(33) });
+    expect(menu.waiting).toBeNull();
+  });
+
+  it('takes the seat of a ship at once, and hands the scene the ship', async () => {
+    const menu = await open({ trouble: null });
+    const account = await signIn(menu, 'heron-1');
+    const { vesselId } = await world.server.addScenarioCraft('qa-leo', account, { seated: false });
+    await until(world, () => menu.lobby.stores.ships.get().some((s) => s.vesselId === vesselId), 60);
+    expect(menu.shell.takeUp(vesselId, 'Curlew')).toBe(true);
+    await until(world, () => menu.lobby.stores.ships.get().some((s) => s.vesselId === vesselId && s.sessionState === 'flownHere'), 5, { each: () => page.frame(33) });
+    const { ship } = menu.enter(scene());
+    expect(ship).toMatchObject({ vesselId, seated: true });
+    expect(await ship!.seat).toMatchObject({ ok: true });
+  });
+});

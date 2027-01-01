@@ -16,7 +16,7 @@
  * shard's host as the harness's server places them (`addScenarioCraft`: a test's hand on the shard's private universe and
  * host, as the record of its islands is: ./record.ts), and the pump's order (the gateway's forwarded frames, then one pass).
  */
-import { DEFAULT_CHECKPOINT_CADENCE } from '@/core/contracts/universe';
+import { DEFAULT_CHECKPOINT_CADENCE, type StoredUniverse } from '@/core/contracts/universe';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { ServerMessage } from '@/core/contracts/wire';
@@ -105,7 +105,8 @@ export class ShardRig implements WorldServer {
   /** Link messages the shard sent by kind, and the batches written. */
   readonly said = new Map<string, number>();
   private record: IslandRecord | null = null;
-  private readonly store = emptyStored();
+  /** What is durable: all that a process started again knows. */
+  store: StoredUniverse = emptyStored();
   private readonly inputs = new Map<string, SessionInput>();
   private readonly open = new Set<LoopbackSocket>();
   private sockets = 0;
@@ -118,7 +119,11 @@ export class ShardRig implements WorldServer {
   private up = { ms: 0, at: 0 };
   timeRequests = 0;
 
-  constructor(private readonly context: WorldServerContext) {
+  /** `accounts`: who checks a key (the test's own takes every one). */
+  constructor(
+    private readonly context: WorldServerContext,
+    private readonly accounts: Accounts = ACCOUNTS,
+  ) {
     this.core = this.makeCore();
     this.tell({ t: 'start', stored: null, buildChanged: false, inputs: [] });
   }
@@ -144,7 +149,7 @@ export class ShardRig implements WorldServer {
     };
     const core: ShardCore = new ShardCore({
       defs: context.defs,
-      terrain: flatTerrain(context.defs),
+      terrain: flatTerrain(context.defs, context.heights),
       settings,
       now: () => context.scheduler.now(),
       wall: () => this.wall(),
@@ -242,7 +247,7 @@ export class ShardRig implements WorldServer {
             build: this.build,
             defsHash: m.defsHash,
             serverId: 'lobby',
-            accounts: ACCOUNTS,
+            accounts: this.accounts,
             toShard: (x) => this.tell(x),
             kick: () => undefined,
             standby: () => false,

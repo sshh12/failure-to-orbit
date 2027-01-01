@@ -1,6 +1,5 @@
 /**
- * THE ADMISSION QUEUE ("admission never beyond the configured cap", 20 at
- * stage 0; `LinkState` 'queued' with a position and an estimate). A new session of an account that is not in is
+ * THE ADMISSION QUEUE ("admission never beyond the configured cap"; `LinkState` 'queued' with a position and an estimate). A new session of an account that is not in is
  * refused `full` once the lobby holds as many sessions as the cap allows, and the refusal says WHERE THE ACCOUNT
  * STANDS: `queue: { position, etaSeconds }` and when to ask again (`retryAfterMs`). The queue is the gateway's and
  * holds no socket: a waiting client closes its socket and asks again, as the session layer's client half does on
@@ -29,9 +28,22 @@ export interface AdmissionSettings {
   maxWaiting: number;
   /** Pilots who may be in at once from one client address (a household, a LAN party): one machine cannot fill the lobby. */
   perAddress: number;
+  /** Those who only look on (absent: `WATCH_SETTINGS`). */
+  watch?: WatchSettings;
   /** What those who are in may be sent over their sockets (absent: no daily limit, a test's gateway). */
   sockets?: SocketBytes;
 }
+
+/** HOW MANY MAY LOOK ON AT ONCE: in all, of one account and from one address. They take no place of a player's and wait in no queue. */
+export interface WatchSettings {
+  total: number;
+  perAccount: number;
+  perAddress: number;
+  /** How long a refused one waits before it asks again, ms. */
+  retryMs: number;
+}
+
+export const WATCH_SETTINGS: WatchSettings = { total: 40, perAccount: 4, perAddress: 12, retryMs: 15_000 };
 
 /**
  * THE SOCKETS' BYTES OF A UTC DAY, of one account and of all together. PAST EITHER A PILOT IS SLOWED, NOT TURNED AWAY: at
@@ -43,6 +55,54 @@ export interface SocketBytes {
   slowBytesPerS: number;
 }
 
+/** What the server may be under for one more to be let in: the 95th percentile of its passes, ms, and the share of its memory limit it holds. */
+export interface LoadLimits {
+  passMs: number;
+  memoryShare: number;
+}
+
+export const LOAD_LIMITS: LoadLimits = { passMs: 16, memoryShare: 0.8 };
+
+/** Null: not known (nothing is stepped; the machine states no limit). */
+export interface Load {
+  passP95Ms: number | null;
+  memory: { held: number; limit: number } | null;
+}
+
+/** The door opens again when the load is this much below what shut it: it does not swing with every sample. */
+const OPENS_AT = 0.9;
+
+/**
+ * THE CAP FOLLOWS THE LOAD. While the passes are long or the memory is nearly full nobody new is let in, however few are there: they
+ * wait in the queue, and whoever is in stays in. An empty lobby always takes one.
+ */
+export class LoadGate {
+  /** Why nobody is let in now; null: the cap alone counts. */
+  why: string | null = null;
+
+  constructor(readonly limits: LoadLimits) {}
+
+  /** True when the door has shut or opened. */
+  look({ passP95Ms, memory }: Load): boolean {
+    const { passMs, memoryShare } = this.limits;
+    const by = this.why === null ? 1 : OPENS_AT;
+    const why =
+      passP95Ms !== null && passP95Ms >= passMs * by
+        ? `one pass in twenty takes ${passP95Ms.toFixed(1)} ms or more (limit ${passMs})`
+        : memory !== null && memory.held >= memory.limit * memoryShare * by
+          ? `${Math.round(memory.held / 1e6)} of ${Math.round(memory.limit / 1e6)} MB of memory are held (limit ${Math.round(memoryShare * 100)} %)`
+          : null;
+    const changed = (why === null) !== (this.why === null);
+    this.why = why;
+    return changed;
+  }
+
+  /** How many may be in now, `online` of them there. (A cap that was lifted is lifted for the load too: a rehearsal looks for it.) */
+  cap(most: number | null, online: number): number | null {
+    return this.why === null || most === null ? most : Math.min(most, Math.max(1, online));
+  }
+}
+
 export type AdmissionAnswer = { admit: true } | { admit: false; position: number; etaSeconds: number; retryAfterMs: number };
 
 interface Entry {
@@ -52,6 +112,8 @@ interface Entry {
 
 /** How many of the last freed places the estimate is made of. */
 const FREED_KEPT = 16;
+/** How long an allowance lasts, ms. */
+const ALLOWED_MS = 3_600_000;
 
 export class AdmissionQueue {
   private waiting: Entry[] = [];
@@ -59,7 +121,24 @@ export class AdmissionQueue {
   private readonly freedAt: number[] = [];
   readonly counts = { admitted: 0, admittedFromQueue: 0, refused: 0, lapsed: 0, heldForTheQueue: 0 };
 
+  /** Addresses that may have more pilots in than the others, for a while. */
+  private readonly allowed = new Map<string, { sessions: number; untilMs: number }>();
+
   constructor(readonly settings: AdmissionSettings) {}
+
+  /** For the next hour so many pilots may be in from one address: a test run, all of it on one machine. Until when, ms. */
+  allow(address: string, sessions: number, nowMs: number): number {
+    const untilMs = nowMs + ALLOWED_MS;
+    this.allowed.set(address, { sessions, untilMs });
+    return untilMs;
+  }
+
+  /** How many pilots may be in at once from an address. */
+  perAddress(address: string, nowMs: number): number {
+    const more = this.allowed.get(address);
+    if (more !== undefined && more.untilMs <= nowMs) this.allowed.delete(address);
+    return more !== undefined && more.untilMs > nowMs ? Math.max(this.settings.perAddress, more.sessions) : this.settings.perAddress;
+  }
 
   private get lapseMs(): number {
     return 3 * this.settings.retryMs;

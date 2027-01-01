@@ -42,7 +42,7 @@ describe('lunar-direct through Sim.advance, one 60 Hz frame at a time', () => {
   });
 
   it('paces itself: about 45 minutes of real time at 60 Hz, a control tick every fourth physics step', () => {
-    // 7.9 days of flight: the coasts are warped (each step down a level waits out the four seconds of
+    // Seven days of flight: the coasts are warped (each step down a level waits out the four seconds of
     // look-ahead), the burns, the entry and the waits are at physics warp, lift-off, the final descent and
     // the landing are in real time. The 82 minutes of flight that must be integrated are 21 minutes even
     // at 4x throughout, so this is the order of what the browser mission takes (measured: 44.9 min).

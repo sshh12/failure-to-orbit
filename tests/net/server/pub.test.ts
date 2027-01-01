@@ -98,11 +98,11 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
 
     // ------------------------------------------------------------------ the documents, as announced
     const status = (await get(`${pub()}/status.json`)).json as StatusDocument;
-    expect(status).toMatchObject({ pollAfterS: 4, state: 'open', build: health.buildId, defsHash, rulesId: 'default', softCap: 20 });
+    expect(status).toMatchObject({ pollAfterS: 4, state: 'open', build: health.buildId, defsHash, rulesId: 'default', softCap: 60 });
     const live0 = (await get(`${pub()}/live.json`)).json as LiveDocument;
     expect(Object.keys(live0).sort()).toEqual(['feed', 'lobbies', 'pads', 'pollAfterS', 'summary']);
     expect(live0.lobbies).toHaveLength(1);
-    expect(live0.lobbies[0]).toMatchObject({ id: 'lobby', status: 'open', softCap: 20, rulesId: 'default' });
+    expect(live0.lobbies[0]).toMatchObject({ id: 'lobby', status: 'open', softCap: 60, rulesId: 'default' });
     expect(live0.pads.length).toBe(Object.values(defs.sites).reduce((n, s) => n + s.pads.length, 0));
     const pre = await fetch(`${pub()}/live.json`, { method: 'OPTIONS', headers: { origin: 'http://127.0.0.1:47200', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' } });
     expect(pre.status).toBe(204);
@@ -413,7 +413,7 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
       try {
         // (The hour's totals are written at most every thirty seconds: the row that holds the bytes just spent is the next one.)
         await until('the usage row that holds the spent budget', async () => {
-          rows = (await c.query('select service, seconds, gb_seconds, vcpu_seconds, egress_bytes from lobby.usage_hour order by hour')).rows;
+          rows = (await c.query('select service, seconds, gb_seconds, vcpu_seconds, egress_bytes from lobby.usage_hour where service = $1 order by hour', ['game'])).rows;
           return rows.reduce((n2, r) => n2 + (r.egress_bytes.documents ?? 0), 0) >= documents.budgetBytes * 0.95;
         }, 60_000, 1000);
         u1 = await more();
@@ -422,7 +422,7 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
         await c.end();
       }
       expect(rows.length).toBeGreaterThanOrEqual(1);
-      expect(rows.every((r) => r.service === 'game' && r.seconds > 0 && r.gb_seconds > 0 && r.vcpu_seconds > 0)).toBe(true);
+      expect(rows.every((r) => r.seconds > 0 && r.gb_seconds > 0 && r.vcpu_seconds > 0)).toBe(true);
       expect(rows.reduce((n2, r) => n2 + (r.egress_bytes.documents ?? 0), 0)).toBeGreaterThan(documents.budgetBytes / 2);
       expect(rows.reduce((n2, r) => n2 + (r.egress_bytes.sockets ?? 0), 0)).toBeGreaterThan(0);
       expect(u1.cost.total).toBeGreaterThan(0);

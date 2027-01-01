@@ -592,15 +592,16 @@ export const SHADOWS_WGSL = /* wgsl */ `
 //   shadowU: ShadowUniforms (uniform)        ('shadow.uniforms')
 const SHADOW_MAX_CASCADES = ${SHADOW_MAX_CASCADES}u;
 struct ShadowCascade {
-  viewProj: mat4x4f,   // camera-relative ROOT axes -> shadow clip; xy in [-1, 1], z = 0 at the sun side .. 1; valid for THIS frame
+  viewProj: mat4x4f,   // camera-relative ROOT axes -> shadow clip; xy in [-1, 1], z = 0 at the light's side .. 1; valid for THIS frame
   params: vec4f,       // x = world size of one texel along u (m), y = world length of the clip z range (m), z = blend weight 0..1, w = world size of one texel along v (m; smaller than x in a cascade fitted to its receivers)
-  lightDir: vec4f,     // xyz = unit direction towards the sun of this cascade (ROOT axes), w = half extent along u (m)
+  lightDir: vec4f,     // xyz = unit direction towards the light of this cascade (ROOT axes), w = half extent along u (m)
   axisU: vec4f,        // xyz = world direction of +u in the shadow map (unit), w = layer of 'shadow.cascades' holding this cascade
   axisV: vec4f,        // xyz = world direction of +v (texture y, down), w = flags: 1 = holds a craft (re-rendered every frame, or in turn while the craft rests), 2 = fitted to a whole body
+  light: vec4f,        // x = whose shadow it holds (0 = the star, 1 + i = the light of frame body i), y = how much of that shadow is laid on the light 0..1, z = penumbra slope (2 tan(angular radius of the light)), w = the part of the light's disc that is up where lightDir was aimed from
 }
 struct ShadowUniforms {
-  count: vec4u,        // x = cascades in use
-  settings: vec4f,     // x = penumbra slope (2 tan(sun angular radius)), y = 1 / map size, z = map size, w = normal offset (texels)
+  count: vec4u,        // x = cascades in use, z = whose shadow some of them hold beside the star's (1 + i = the light of frame body i, 0 = nobody's)
+  settings: vec4f,     // x = 1 / map size, y = normal offset (texels)
   cascades: array<ShadowCascade, ${SHADOW_MAX_CASCADES}>,
 }
 
@@ -623,7 +624,7 @@ fn shadowVogel(i: u32, n: u32, phi: f32) -> vec2f {
 }
 
 /// PCSS-lite lookup in one cascade: 8-tap blocker search, 12-tap rotated Vogel PCF with a penumbra from the
-/// true solar angular size, normal-offset and receiver-plane slope bias.
+/// light's true angular size, normal-offset and receiver-plane slope bias.
 ///
 /// The kernel is laid out in metres on the map plane, along two axes given by the receiver: 'along' (the
 /// direction in which the receiver plane recedes from the light: one metre of map covers 1 / NoL metres of
@@ -655,12 +656,12 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let NoL = dot(n, l);
   if (NoL <= 0.0) { return 1.0; }   // back faces are dark through the BRDF; avoids acne at the terminator
   let sinT = sqrt(saturate(1.0 - NoL * NoL));
-  let po = p + n * (texelMax * shadowU.settings.w * sinT) + l * (texelMax * 0.5);
+  let po = p + n * (texelMax * shadowU.settings.y * sinT) + l * (texelMax * 0.5);
   let c = cas.viewProj * vec4f(po, 1.0);
   let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
   let zr = c.z;
   // Map metres -> uv.
-  let toUv = shadowU.settings.y / texel;
+  let toUv = shadowU.settings.x / texel;
   // Receiver-plane depth gradient per metre along u and v (world dz = dot(step, n) / NoL), clamped, in clip z.
   let nUV = vec2f(dot(cas.axisU.xyz, n), dot(cas.axisV.xyz, n));
   let g = clamp(nUV / max(NoL, 0.02), vec2f(-40.0), vec2f(40.0)) / zRange;
@@ -677,18 +678,21 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let phi = noise.x * TWO_PI * (1.0 - smoothstep(SHADOW_SPIN_FULL, SHADOW_SPIN_NONE, perTexel));
   let softAcross = softRadius;
   let softAlong = softRadius * NoL;
-  let search = max(max(SHADOW_SEARCH * texelMax, minAcross), min(softAcross, SHADOW_MAX_KERNEL * texelMax));
+  // (A planet's disc can be many times as wide as the star's: its penumbra is looked for as much farther, up to where the
+  // filter reaches, by taps as dense about the middle as the star's: else a wide search misses a thin caster.)
+  let reach = select(SHADOW_SEARCH, clamp(SHADOW_SEARCH * cas.light.z / (2.0 * frame.sunDir.w), SHADOW_SEARCH, SHADOW_MAX_KERNEL), cas.light.x > 0.0);
+  let search = max(max(reach * texelMax, minAcross), min(softAcross, SHADOW_MAX_KERNEL * texelMax));
   var blockerSum = 0.0;
   var blockers = 0.0;
   for (var k = 0u; k < 8u; k++) {
-    let w = shadowVogel(k, 8u, phi) * search;
+    let w = shadowVogel(k, 8u, phi) * (search * select(1.0, sqrt((f32(k) + 0.5) / 8.0), cas.light.x > 0.0));
     let d = textureSampleLevel(shadowCascades, nearestClamp, uv + w * toUv, layer, 0);
     let zref = zr + dot(g, w) - texelMax / zRange;
     if (d < zref) { blockerSum += d; blockers += 1.0; }
   }
   if (blockers == 0.0) { return 1.0; }
   let blockerDist = max(zr - blockerSum / blockers, 0.0) * zRange;
-  let penumbra = blockerDist * shadowU.settings.x * 0.5;
+  let penumbra = blockerDist * cas.light.z * 0.5;
   let largest = SHADOW_MAX_KERNEL * texelMax;
   let rAlong = min(max(max(penumbra, minAlong), softAlong), largest);
   let rAcross = min(max(max(penumbra, minAcross), softAcross), largest);
@@ -705,27 +709,87 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   return lit / 12.0;
 }
 
-/// Sun visibility (0 shadowed .. 1 lit) of a camera-relative point with unit normal n (ROOT axes) from the
-/// sun shadow cascades. 'pixel' seeds the blue-noise rotation and the cross-cascade dither.
-/// Returns 1 where no cascade covers the point and with the default (empty) resources.
+/// How much of the answer at a point the cascade gives, 0..1, by where the point lies in it (shadow clip): none at its
+/// borders, and none close behind its near plane. Casters beyond that plane lie flat on it, and the slack in depth that a
+/// grazed slope is given would take them for the slope itself: a lit band across a mountain's shadow. (The map of a whole body
+/// holds all of it behind its near plane and answers from there on.)
+fn shadowCascadeShare(cas: ShadowCascade, c: vec3f) -> f32 {
+  let edge = 1.0 - max(abs(c.x), abs(c.y));
+  let behind = select(saturate(c.z * 20.0 - 1.0), step(1e-6, c.z), (u32(cas.axisV.w) & 2u) != 0u);
+  return saturate(edge * 10.0) * saturate((1.0 - c.z) * 20.0) * behind * cas.params.z;
+}
+
+/// Visibility (0 shadowed .. 1 lit) of a light (ShadowCascade.light.x) from a camera-relative point with unit normal n
+/// (ROOT axes): the finest cascade that covers the point and holds that light's shadow. 'pixel' seeds the blue-noise
+/// rotation and the cross-cascade dither, 'softRadius' is a smallest filter radius on the receiver, m.
+/// Returns 1 where no such cascade covers the point and with the default (empty) resources.
+fn shadowOfLight(light: f32, posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadius: f32) -> f32 {
+  let noise = blueNoise(pixel);
+  let count = min(shadowU.count.x, SHADOW_MAX_CASCADES);
+  for (var i = 0u; i < count; i++) {
+    let cas = shadowU.cascades[i];
+    if (cas.light.x != light) { continue; }
+    let c = cas.viewProj * vec4f(posRelCam, 1.0);
+    let fade = shadowCascadeShare(cas, c.xyz);
+    if (fade <= 0.0 || (fade < 1.0 && noise.b >= fade)) { continue; }   // dithered cross-fade into the next cascade
+    return shadowSampleCascade(i, posRelCam, n, noise, softRadius);
+  }
+  return 1.0;
+}
+/// Half extent (m) from which a map is asked for ground far off. Its near plane, where all casters beyond it lie, stands twice
+/// as far from its centre; what stands nearer than that (a craft, a tower, a cabin) is not taken for ground.
+const SHADOW_GROUND_MAP = 1500.0;
+/// Whether ground far off keeps the star from a camera-relative point: a caster at any distance towards the light is in the
+/// map, at its near plane at the farthest. False where no map wide enough holds the point.
+fn starBehindGround(posRelCam: vec3f) -> bool {
+  for (var i = 0u; i < min(shadowU.count.x, SHADOW_MAX_CASCADES); i++) {
+    let cas = shadowU.cascades[i];
+    if (cas.light.x != 0.0 || cas.lightDir.w < SHADOW_GROUND_MAP) { continue; }
+    let c = cas.viewProj * vec4f(posRelCam, 1.0);
+    if (max(abs(c.x), abs(c.y)) >= 1.0 || c.z <= 0.0 || c.z >= 1.0) { continue; }
+    let texel = vec2i(vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) / shadowU.settings.x);
+    let blocker = textureLoad(shadowCascades, texel, i32(cas.axisU.w), 0);
+    return (c.z - blocker) * cas.params.y >= min(4000.0, 1.8 * cas.lightDir.w);
+  }
+  return false;
+}
+/// Sun visibility from the cascades that hold the sun's shadow.
 fn sampleSunShadow(posRelCam: vec3f, n: vec3f, pixel: vec2u) -> f32 {
   return sampleSunShadowSoft(posRelCam, n, pixel, 0.0);
 }
 /// sampleSunShadow with a smallest filter radius on the receiver, m (0 = sampleSunShadow exactly): what the
 /// deferred pass uses for MATERIAL_TERRAIN / MATERIAL_REGOLITH with decodeShadowSoftness(RT4.a).
 fn sampleSunShadowSoft(posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadius: f32) -> f32 {
-  let noise = blueNoise(pixel);
+  return shadowOfLight(0.0, posRelCam, n, pixel, softRadius);
+}
+/// Visibility of a planetshine light (ShineLight.dir.w = its body) from the cascades: 1 while they hold the sun's shadow.
+/// 'mu' = the sine of its height over the ground or over the slope, the lower; 1 for what is no ground. RT4.a was worked out
+/// for the star, which by night grazes other slopes than this light does: of it the lookup takes what the terrain's own
+/// quads need (some pixels), and the filter of a grazed slope where this light grazes it.
+/// 'seen' = the part of its disc that the point has.
+fn sampleShineShadow(body: f32, posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadius: f32, mu: f32, seen: f32) -> f32 {
+  let light = body + 1.0;
+  if (light < 1.0 || light != f32(shadowU.count.z)) { return 1.0; }
+  // How much of the shadow is laid on the light is one measure for all the cascades that hold it, by the distance from the
+  // camera, down to nothing where the last of them ends: the border of a map, which travels with the camera or moves when
+  // the map is drawn anew, is never seen.
+  let dist = length(posRelCam);
+  var laid = 0.0;
+  var below = 1.0;
   let count = min(shadowU.count.x, SHADOW_MAX_CASCADES);
   for (var i = 0u; i < count; i++) {
     let cas = shadowU.cascades[i];
-    let c = cas.viewProj * vec4f(posRelCam, 1.0);
-    let edge = 1.0 - max(abs(c.x), abs(c.y));
-    if (edge <= 0.0 || c.z <= 0.0 || c.z >= 1.0) { continue; }
-    let fade = saturate(edge * 10.0) * saturate((1.0 - c.z) * 20.0) * cas.params.z;
-    if (fade < 1.0 && noise.b >= fade) { continue; }   // dithered cross-fade into the next cascade
-    return shadowSampleCascade(i, posRelCam, n, noise, softRadius);
+    if (cas.light.x != light) { continue; }
+    laid = max(laid, cas.light.y * (1.0 - smoothstep(0.5, 0.95, dist / cas.lightDir.w)));
+    below = cas.light.w;
   }
-  return 1.0;
+  // The maps look to a point of the disc that is up round the camera. Where less of the disc is up, far round the body, that
+  // point may have set, and the ground itself would shade every wall that the rest still shines on.
+  laid *= smoothstep(0.5, 1.0, seen / max(below, 1e-4));
+  if (laid <= 0.0) { return 1.0; }
+  let quads = 16.0 * frame.cameraUp.w * frame.renderSize.w * dist * smoothstep(40.0, 160.0, dist);
+  let grazed = (1.0 - smoothstep(0.03, 0.14, mu)) * clamp(0.02 * dist, 0.25, 40.0);
+  return mix(1.0, shadowOfLight(light, posRelCam, n, pixel, max(min(softRadius, quads), grazed)), laid);
 }
 /// Sun visibility (0 shadowed .. 1 lit) from the sun shadow cascades with ONE hardware comparison tap (2 x 2
 /// bilinear) in the cascade that covers the point: no blocker search, no kernel, no noise. For surfaces
@@ -739,17 +803,17 @@ fn sampleSunShadowHard(posRelCam: vec3f, n: vec3f) -> f32 {
   var left = 1.0;   // the share no cascade has taken yet
   for (var i = 0u; i < count; i++) {
     let cas = shadowU.cascades[i];
+    if (cas.light.x != 0.0) { continue; }
     let c0 = cas.viewProj * vec4f(posRelCam, 1.0);
-    let edge = 1.0 - max(abs(c0.x), abs(c0.y));
-    if (edge <= 0.0 || c0.z <= 0.0 || c0.z >= 1.0) { continue; }
-    let fade = saturate(edge * 10.0) * saturate((1.0 - c0.z) * 20.0) * cas.params.z;
+    let fade = shadowCascadeShare(cas, c0.xyz);
+    if (fade <= 0.0) { continue; }
     let l = cas.lightDir.xyz;
     let NoL = dot(n, l);
     var tap = 1.0;   // back faces are dark through the BRDF, as in shadowSampleCascade
     if (NoL > 0.0) {
       let texelMax = max(cas.params.x, cas.params.w);
       let sinT = sqrt(saturate(1.0 - NoL * NoL));
-      let po = posRelCam + n * (texelMax * shadowU.settings.w * sinT) + l * (texelMax * 0.5);
+      let po = posRelCam + n * (texelMax * shadowU.settings.y * sinT) + l * (texelMax * 0.5);
       let c = cas.viewProj * vec4f(po, 1.0);
       let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
       tap = textureSampleCompareLevel(shadowCascades, shadowCompare, uv, i32(cas.axisU.w), c.z - 0.75 * texelMax / cas.params.y);
@@ -759,15 +823,6 @@ fn sampleSunShadowHard(posRelCam: vec3f, n: vec3f) -> f32 {
     if (left <= 0.0) { break; }
   }
   return lit + left;
-}
-/// Index of the cascade sampleSunShadow would use without dithering (-1 = none); for debug views.
-fn shadowCascadeIndex(posRelCam: vec3f) -> i32 {
-  let count = min(shadowU.count.x, SHADOW_MAX_CASCADES);
-  for (var i = 0u; i < count; i++) {
-    let c = shadowU.cascades[i].viewProj * vec4f(posRelCam, 1.0);
-    if (max(abs(c.x), abs(c.y)) < 1.0 && c.z > 0.0 && c.z < 1.0) { return i32(i); }
-  }
-  return -1;
 }
 `;
 
@@ -809,6 +864,20 @@ fn cloudFarLight(cover: f32, depth: f32, muS: f32) -> vec2f {
   return mix(vec2f(beam, total), vec2f(1.0), gap);
 }
 
+/// cloudFarLight at a camera-relative point 'pos' of body 'bodyIndex', for a light in any direction ('mu' = its zenith cosine, at least 0.05;
+/// 'r' = the point's distance from the body's centre): by the coverage map, where the light crosses the layer's middle height.
+fn cloudFarAt(pos: vec3f, bodyIndex: i32, r: f32, mu: f32, lightDir: vec3f) -> vec2f {
+  if (i32(frame.cloudFar.x) != bodyIndex || r >= frame.cloudFar.y) { return vec2f(1.0); }
+  let rel = pos - frame.bodies[bodyIndex].center.xyz;
+  let bq = dot(rel, lightDir);
+  let t = -bq + sqrt(max(bq * bq - (r * r - frame.cloudFar.y * frame.cloudFar.y), 0.0));
+  let d = normalize(rootToFixed(u32(bodyIndex), rel + lightDir * t));
+  let uv = vec2f(fract((atan2(d.y, d.x) + frame.cloudFar.w) / TWO_PI + 0.5), acos(clamp(d.z, -1.0, 1.0)) / PI);
+  let light = cloudFarLight(textureSampleLevel(cloudCoverageMapTex, linearClamp, uv, 0.0).r, frame.cloudFar.z, mu);
+  // (Ground as high as the clouds stands out of their shadow, over the same altitudes as the air does.)
+  return mix(vec2f(1.0), light, saturate((frame.cloudFar.y - r) / 600.0));
+}
+
 /// What the clouds leave of the sun's illuminance at a camera-relative point 'pos' of body 'bodyIndex' ('up'
 /// = local vertical there, 'r' = its distance from the body centre): x = the share that arrives in the
 /// direct beam, y = the share that arrives at all (the beam plus what the cloud passes on diffusely). y - x
@@ -821,19 +890,7 @@ fn cloudFarLight(cover: f32, depth: f32, muS: f32) -> vec2f {
 /// map that does not tell beam from diffuse casts its whole shadow in the beam).
 fn cloudLight(pos: vec3f, bodyIndex: i32, up: vec3f, r: f32, sunDir: vec3f) -> vec2f {
   let muS = max(dot(up, sunDir), 0.05);
-  var far = vec2f(1.0);
-  if (i32(frame.cloudFar.x) == bodyIndex && r < frame.cloudFar.y) {
-    // Point where the sun ray crosses the layer mid-height.
-    let b = frame.bodies[bodyIndex];
-    let rel = pos - b.center.xyz;
-    let bq = dot(rel, sunDir);
-    let t = -bq + sqrt(max(bq * bq - (r * r - frame.cloudFar.y * frame.cloudFar.y), 0.0));
-    let d = normalize(rootToFixed(u32(bodyIndex), rel + sunDir * t));
-    let lon = atan2(d.y, d.x) + frame.cloudFar.w;
-    let uv = vec2f(fract(lon / TWO_PI + 0.5), acos(clamp(d.z, -1.0, 1.0)) / PI);
-    // (Ground as high as the clouds stands out of their shadow, over the same altitudes as the air does.)
-    far = mix(vec2f(1.0), cloudFarLight(textureSampleLevel(cloudCoverageMapTex, linearClamp, uv, 0.0).r, frame.cloudFar.z, muS), saturate((frame.cloudFar.y - r) / 600.0));
-  }
+  let far = cloudFarAt(pos, bodyIndex, r, muS, sunDir);
   let he = frame.cloudNear0.w;
   if (he > 0.0 && i32(frame.cloudNear1.w) == bodyIndex) {
     let rel = pos - frame.cloudNear0.xyz;
@@ -850,6 +907,11 @@ fn cloudLight(pos: vec3f, bodyIndex: i32, up: vec3f, r: f32, sunDir: vec3f) -> v
     }
   }
   return far;
+}
+/// The beam's share, 0..1, of what the clouds pass of a light in any direction (arguments as for cloudFarAt).
+fn cloudBeamShare(pos: vec3f, bodyIndex: i32, r: f32, mu: f32, lightDir: vec3f) -> f32 {
+  let light = cloudFarAt(pos, bodyIndex, r, mu, lightDir);
+  return light.x / max(light.y, 1e-4);
 }
 
 /// Share of the sun's illuminance that reaches the point at all, beam and diffuse together (cloudLight().y):

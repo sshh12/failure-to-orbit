@@ -7,8 +7,10 @@ import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { ceilTick, utOfTick } from '../clock';
 import { rideBody } from '../vessel';
+import { pumpEnds } from '../vessel/pump';
 import type { AdvanceReport, IslandEvent } from './api';
 import { advanceOnRails, handOverAtTick, resolveWaiting, toRails } from './conics';
+import { nextStir } from './fixtures';
 import { comStateOf, setFromCom } from './frames';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued, inputOrder, jumpAccepted, nextInputTick } from './inputs';
@@ -16,11 +18,13 @@ import { mustIntegrate } from './integration';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { refreshMargins } from './pairs';
+import { settleAllPumps } from './pumps';
 import { anchor, envAt, frameUp, refreshSun } from './reference';
 import { begin, end } from './report';
 import { nextGridTick } from './schedule';
 import { sasHoldDirection, seatFor } from './seats';
-import { countWork, markWork, stampAges, upkeep } from './step';
+import { countWork, markWork, stampAges, tellAtTick, upkeep } from './step';
+import { following } from './twins';
 
 /** Inertial body rate above which a vessel keeps turning through a rails advance instead of being frozen, rad/s. */
 export const ROTATION_WARP_LIMIT = 0.5 * DEG;
@@ -45,6 +49,16 @@ export function nextEvent(island: IslandImpl): IslandEvent | null {
     if (ev.kind !== 'atmosphere' && ev.kind !== 'impact') continue;
     if (!best || ev.ut < best.ut) best = { ut: ev.ut, tick: ceilTick(ev.ut), kind: ev.kind, vesselId: rec.vessel.id };
   }
+  // A pump that ends by itself: its pilots are told when it does.
+  for (const rec of island.recs) {
+    const at = pumpEnds(rec.vessel);
+    if (at === null) continue;
+    const tick = Math.max(at, island.tick + 1);
+    if (!best || tick < best.tick) best = { ut: utOfTick(tick), tick, kind: 'wake', vesselId: rec.vessel.id };
+  }
+  // A door, a lift or an arm on its way to a craft that sleeps: the island looks who is woken as often as when it steps.
+  const stir = nextStir(island);
+  if (stir !== null && (best === null || stir.tick < best.tick)) best = { ut: utOfTick(stir.tick), tick: stir.tick, kind: 'wake', vesselId: stir.vesselId };
   // An Armed member that leaves the tier for the air, the ground or the terrain gate.
   const armed = island.armedTier.nextHard();
   if (armed && (!best || armed.tick < best.tick)) best = armed;
@@ -64,6 +78,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   island.policy.throwIfBroken();
   begin(island);
   frameUp(island);
+  settleAllPumps(island);
   // The inputs of this tick first: one of them may forbid the coast.
   applyQueued(island);
   // The island does not move without the ground it needs (`groundReady`).
@@ -89,6 +104,8 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
     if (landing >= grid) landing = grid;
     else if (island.mode === 'authoritative' && landing === tick && (next === null || next.tick > tick) && (merge === null || merge > tick)) return end(island);
   }
+  // Whoever walks is stepped at the ticks of the grid, whoever asks for the advance.
+  if (!island.canonicalCut && island.persons.some((s) => s.person.mode !== 'station')) landing = Math.min(landing, nextCutTick(island));
   if (!(landing > island.tick) || mustIntegrate(island)) return end(island);
   terrainWork(island);
   if (!island.railsWarp) enterRailsWarp(island);
@@ -167,11 +184,17 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   island.tick = landing;
   passedJump(island);
   stampAges(island);
+  settleAllPumps(island);
   island.counters.railsAdvances++;
   // (The upkeep's pair rules - a nascent pair's clearance, the welds - are pair work too: `PairWorkCounters`.)
   markWork(island);
   upkeep(island);
   countWork(island);
+  // (Whom the upkeep woke: a replica that lands here has it here.)
+  if (island.toldAtTick.size > 0) {
+    tellAtTick(island, null, following(island));
+    island.toldAtTick.clear();
+  }
   return end(island);
 }
 

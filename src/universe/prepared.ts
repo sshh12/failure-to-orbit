@@ -3,15 +3,18 @@
  * interval in the phase 'prepared': no island, no build, no compute. A player orders one, a site keeps one (site data,
  * `standing`), and a pilot who steps out of a vehicle that still stands on its pad leaves one behind.
  *
- * Whoever its access rule names may take the seat; the craft is theirs from then on (a seat is always a seat in one's
- * own craft, unless it is the world's), and goes back to whose it was if they step out again without having flown it.
+ * One that was ordered, or that a site keeps, is lent: whoever its order names may take the seat, the craft is theirs from
+ * then on, and it goes back to whose it was if they step out again without having flown it. One that a pilot stepped out of
+ * changes hands no more than any other craft: its own access says who may fly it.
  *
  * It holds a pad that launches wait for, so it is bounded: a few per account, a share of a site's pads of a class with
  * one always left to the queue, a stay that is renewed only while nobody waits, and a shorter one as soon as somebody does.
  */
+import type { Use } from '@/core/contracts/assembly';
 import type { AccountId } from '@/core/contracts/ids';
 import type { BoardAccess, PadClass } from '@/core/contracts/net';
-import { craftToFly, linked, thingOf } from './access';
+import { mayUse } from '@/core/rights';
+import { countsFor, craftToFly, findCraft, linked, may, ownersBehind, thingOf } from './access';
 import { upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
 import { giveTo, takeOver } from './keep';
@@ -19,7 +22,7 @@ import { isCraft } from './kinds';
 import { PAD_STAY, admitLaunch, cycleTicks, fits, intervalOf, padRefusal, padsOf, rollBack, setStay, standOnPad, standsOnPad, stayUntil, timerKey, usablePads, writeInterval, armInterval } from './pads';
 import { sessionOf } from './principal';
 import { mountBlocked, recoverResting } from './range';
-import { TPS, ticksOf, type ClockRec, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
+import { TPS, ticksOf, type ClockRec, type Craft, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
 import { timerKind } from './timers';
 import { intervalName, type PadInterval } from './timetable';
 
@@ -54,7 +57,18 @@ function roomFor(u: UniverseCore, siteId: string, cls: PadClass): number {
   return most - pads.filter((p) => readyOn(u, p) !== null).length;
 }
 
-const orderedBy = (u: UniverseCore, accountId: string): PadInterval[] => [...padsOf(u).values()].map((p) => readyOn(u, p)).filter((i): i is PadInterval => i !== null && i.ready!.ownerId === accountId);
+/** How many vehicles stand ready on an account's count: what is its crew's counts for whoever launched it. */
+const standingFor = (u: UniverseCore, accountId: AccountId): number => [...padsOf(u).values()].filter((p) => readyOn(u, p)?.accountId === accountId).length;
+
+/** Everybody who is told of what becomes of a vehicle that stands ready. */
+const toldOf = (u: UniverseCore, ready: NonNullable<PadInterval['ready']>): AccountId[] => (ready.ownerId === null ? [] : [...ownersBehind(u, ready.ownerId)]);
+
+/** Who may board a vehicle that stands ready, as everybody is told it. (Where an owner has no crew "crew" is nobody else.) */
+export function boardAccess(u: UniverseCore, rec: VesselRec, ready: NonNullable<PadInterval['ready']>): BoardAccess {
+  if (ready.access !== null) return ready.access;
+  const { owner, access } = thingOf(u, rec, rec.crafts[0]!);
+  return access.take === 'crew' && owner !== null && !u.crews.has(owner) && u.crews.mates(owner).length === 0 ? 'owner' : access.take;
+}
 
 /** The launches that wait on the live clock for a pad of the site and whose sessions are there. */
 const waitingFor = (u: UniverseCore, siteId: string): QueueEntry[] => u.queue.filter((q) => q.request.site === siteId && q.clockId === u.live.id && q.pad === undefined && u.pilots.get(q.principal)?.connected !== false);
@@ -67,10 +81,10 @@ const staysOnCount = (u: UniverseCore, pad: PadRec, by: NonNullable<PadInterval[
 /** The up-time the longest stay with a pilot aboard ends, for a vehicle first boarded at `flownUpMs`. */
 const stayEndUpMs = (u: UniverseCore, flownUpMs: number): number => flownUpMs + u.rules.pads.maxStay * 1000;
 
-/** Make an interval a prepared one from now: its stay begins, nobody is aboard. */
-function becomeReady(u: UniverseCore, pad: PadRec, interval: PadInterval, ready: NonNullable<PadInterval['ready']>): void {
+/** Make an interval a prepared one from now: its stay begins, nobody is aboard. `accountId`: on whose count it stands. */
+function becomeReady(u: UniverseCore, pad: PadRec, interval: PadInterval, ready: NonNullable<PadInterval['ready']>, accountId: AccountId | null): void {
   interval.phase = 'prepared';
-  interval.accountId = ready.ownerId;
+  interval.accountId = accountId;
   delete interval.principal;
   interval.ready = ready;
   // (Else a pilot who steps out and in again would begin a new stay each time, and hold the pad against the queue for ever.)
@@ -84,11 +98,11 @@ function becomeReady(u: UniverseCore, pad: PadRec, interval: PadInterval, ready:
 }
 
 /** Stand a new vehicle on `pad` with nobody aboard. */
-function standReady(u: UniverseCore, pad: PadRec, ownerId: string | null, name: string, facts: VehicleFacts, access: BoardAccess, by: 'order' | 'site'): VesselRec {
+function standReady(u: UniverseCore, pad: PadRec, ownerId: AccountId | null, name: string, facts: VehicleFacts, access: BoardAccess, by: 'order' | 'site'): VesselRec {
   const tick = u.liveTick();
   const rec = standOnPad(u, pad, tick, ownerId, name, facts);
   const interval = pad.timetable.book(tick, cycleTicks(u), { vesselId: rec.id, accountId: ownerId, clockId: u.live.id, upMs: u.up });
-  becomeReady(u, pad, interval, { access, by, ownerId, sinceUpMs: u.up, yieldUpMs: null });
+  becomeReady(u, pad, interval, { access, by, ownerId, sinceUpMs: u.up, yieldUpMs: null }, ownerId);
   return rec;
 }
 
@@ -104,7 +118,7 @@ export function prepare(u: UniverseCore, accountId: AccountId, request: PrepareR
   const no = padRefusal(u, accountId, facts);
   if (no !== null) return refuse(no);
   const most = u.rules.pads.preparedPerAccount;
-  if (orderedBy(u, accountId).length >= most) return refuse(most === 1 ? 'You already have a vehicle standing ready: fly it, or send it back to the hangar' : `You already have ${most} vehicles standing ready`);
+  if (standingFor(u, accountId) >= most) return refuse(most === 1 ? 'You already have a vehicle standing ready: fly it, or send it back to the hangar' : `You already have ${most} vehicles standing ready`);
   const pads = usablePads(u, request.site, facts);
   const asked = request.pad === null ? pads : pads.filter((p) => p.padId === request.pad);
   if (asked.length === 0) return refuse(request.pad === null ? 'No pad of this site takes the vehicle' : 'That pad does not take the vehicle');
@@ -122,33 +136,36 @@ export function prepare(u: UniverseCore, accountId: AccountId, request: PrepareR
 
 /** The owner sends a prepared vehicle back to the hangar (the wire's `abandon`). False when the craft is none of those. */
 export function sendBack(u: UniverseCore, accountId: AccountId, craftId: string): boolean {
-  const rec = u.vessels.get(craftId);
+  const at = findCraft(u, craftId);
+  const rec = at && at.rec.crafts[0] === at.craft ? at.rec : null;
   const found = rec ? intervalOf(u, rec) : null;
-  if (!found || found.interval.phase !== 'prepared' || found.interval.ready?.ownerId !== accountId) return false;
+  if (!rec || !found || found.interval.phase !== 'prepared' || !may(u, accountId, 'scrap', rec, rec.crafts[0]!)) return false;
   rollBack(u, found.pad, found.interval, 'Back in the hangar: the pad is free');
   return true;
 }
 
 /**
- * The last pilot leaves a vehicle that stands on its pad. True when it stays there, prepared, its craft its first
- * owner's again; false when it goes to the hangar: nobody had flown to it yet, its engines burn, it stands at another
+ * The last pilot, `who`, leaves a vehicle that stands on its pad. True when it stays there, prepared, one that was lent its
+ * first owner's again; false when it goes to the hangar: nobody had flown to it yet, its engines burn, it stands at another
  * time than everybody's, its time to make way for a launch is over, or its owner has another one standing ready.
  */
-export function staysPrepared(u: UniverseCore, rec: VesselRec, pad: PadRec, interval: PadInterval): boolean {
+export function staysPrepared(u: UniverseCore, who: AccountId, rec: VesselRec, pad: PadRec, interval: PadInterval): boolean {
   const craft = rec.crafts[0];
   if (interval.phase !== 'occupied' || !craft || !craft.command || !standsOnPad(rec) || interval.hotTick !== null || interval.clockId !== u.live.id) return false;
   const was = interval.ready;
-  const ownerId = was ? was.ownerId : craft.ownerId;
-  if (ownerId !== null && orderedBy(u, ownerId).length >= u.rules.pads.preparedPerAccount) return false;
+  const access = was?.access ?? null;
+  const ownerId = access === null ? craft.ownerId : was!.ownerId;
+  const counts = ownerId === null || ownerId !== craft.ownerId ? ownerId : countsFor(u, craft, who);
+  if (counts !== null && standingFor(u, counts) >= u.rules.pads.preparedPerAccount) return false;
   const by = was?.by ?? 'pilot';
   // (The time it was given to make way in runs on while somebody sits in it.)
   const yieldUpMs = staysOnCount(u, pad, by) ? (was?.yieldUpMs ?? null) : null;
   if (yieldUpMs !== null && yieldUpMs <= u.up) return false;
-  const pilot = craft.ownerId;
   if (craft.ownerId !== ownerId) giveTo(u, rec, craft, ownerId);
-  becomeReady(u, pad, interval, { access: was?.access ?? 'owner', by, ownerId, sinceUpMs: u.up, yieldUpMs });
+  const ready = { access, by, ownerId, sinceUpMs: u.up, yieldUpMs };
+  becomeReady(u, pad, interval, ready, counts);
   u.writeRow(rec);
-  if (pilot !== null) u.effect({ kind: 'notice', accountIds: [pilot], notice: 'info', text: ownerId === pilot ? `${craft.name} stands ready on pad ${pad.padId}: come back to it within ${minutes(u.rules.pads.preparedStay)}` : `${craft.name} stands ready on pad ${pad.padId} for whoever comes next`, vesselIds: [rec.id], untilUpMs: null });
+  u.effect({ kind: 'notice', accountIds: [who], notice: 'info', text: toldOf(u, ready).includes(who) ? `${craft.name} stands ready on pad ${pad.padId}: come back to it within ${minutes(u.rules.pads.preparedStay)}` : `${craft.name} stands ready on pad ${pad.padId} for whoever comes next`, vesselIds: [rec.id], untilUpMs: null });
   pressPrepared(u, pad.siteId, u.live);
   return true;
 }
@@ -164,21 +181,28 @@ export function isBoardable(u: UniverseCore, lost: { vesselId: string; craftId: 
 }
 
 /**
- * May this pilot take the seat of a craft that is not theirs? A prepared vehicle by its access rule; a craft nobody
- * owns by whoever comes. Null: nothing changes hands (`access.craftToFly` says whether they may sit in it all the same).
- * The answer makes the craft theirs, and can be taken back when the seat is refused after all.
+ * May an account have a vehicle that is not its own by sitting down in it? One that is lent, if it is lent to them; one nobody
+ * owns, whoever comes. Null: it does not change hands, and they sit in it by their right to it or not at all (`access.may`).
  */
-export function claim(u: UniverseCore, pilot: PilotRec, rec: VesselRec): ReturnType<typeof takeOver> | null {
-  if (craftToFly(u, rec, pilot.accountId)?.ownerId === pilot.accountId) return null;
+export function mayHave(u: UniverseCore, accountId: AccountId, rec: VesselRec): { ok: true } | { ok: false; reason: string } | null {
+  if (craftToFly(u, rec, accountId)?.ownerId === accountId) return null;
   const found = intervalOf(u, rec);
-  if (found) {
-    const { ready } = found.interval;
-    if (u.pilotsAboard(rec.id, true).length > 0 || !rec.crafts.some((c) => c.command)) return null;
-    if (found.interval.phase !== 'prepared' || !ready) return null;
-    if (ready.access === 'owner') return { ok: false, reason: 'Only its owner may board it' };
-    if (ready.access === 'crew' && !(ready.ownerId !== null && linked(u, ready.ownerId, pilot.accountId))) return { ok: false, reason: 'Only its owner and the pilots linked with them may board it' };
-  } else if (!isUnclaimed(u, rec)) return null;
-  return takeOver(u, rec, pilot.accountId);
+  if (!found) return isUnclaimed(u, rec) ? { ok: true } : null;
+  const { phase, ready } = found.interval;
+  if (phase !== 'prepared' || !ready || ready.access === null || u.pilotsAboard(rec.id, true).length > 0 || !rec.crafts.some((c) => c.command)) return null;
+  if (ready.access === 'owner') return { ok: false, reason: 'Only its owner may board it' };
+  if (ready.access === 'crew' && !toldOf(u, ready).some((a) => linked(u, a, accountId))) return { ok: false, reason: 'Only its owner and the pilots linked with them may board it' };
+  return { ok: true };
+}
+
+/** May an account do so with a craft: because the vehicle is lent to them, or by their right to it. A door, a lever, a seat taken by hand and one taken from the menu all ask here. */
+export const mayHandle = (u: UniverseCore, accountId: AccountId, act: Use, rec: VesselRec, craft: Craft): boolean =>
+  (act === 'edit' ? null : mayHave(u, accountId, rec)?.ok) ?? mayUse(accountId, thingOf(u, rec, craft), act, u.crews);
+
+/** Whoever sits down in what they may have has it from here (`mayHave`); it can be taken back when the seat is refused after all. Null: nothing changes hands. */
+export function claim(u: UniverseCore, pilot: PilotRec, rec: VesselRec): ReturnType<typeof takeOver> | null {
+  const has = mayHave(u, pilot.accountId, rec);
+  return has?.ok ? takeOver(u, rec, pilot.accountId) : has;
 }
 
 /** A pilot has taken the seat of a prepared vehicle: the pad is occupied, and the longest stay with a pilot aboard begins. */
@@ -190,7 +214,7 @@ export function boarded(u: UniverseCore, pilot: PilotRec, rec: VesselRec): void 
   if (!clock) return;
   const tick = u.tickOf(clock);
   const { ready } = interval;
-  const owner = ready?.ownerId ?? null;
+  const others = ready ? toldOf(u, ready).filter((a) => a !== pilot.accountId) : [];
   const counts = ready !== null && staysOnCount(u, pad, ready.by);
   interval.phase = 'occupied';
   interval.accountId = pilot.accountId;
@@ -206,7 +230,7 @@ export function boarded(u: UniverseCore, pilot: PilotRec, rec: VesselRec): void 
   setStay(u, pad, interval, tick + ticksOf(Math.max(0, stayEndUpMs(u, interval.flownUpMs) - u.up) / 1000), false);
   writeInterval(u, pad, interval);
   armInterval(u, pad, interval);
-  if (owner !== null && owner !== pilot.accountId) u.effect({ kind: 'notice', accountIds: [owner], notice: 'info', text: `${u.callsignOf(pilot.accountId)} has boarded your ${rec.crafts[0]!.name} on pad ${pad.padId}`, vesselIds: [rec.id], untilUpMs: null });
+  if (others.length > 0) u.effect({ kind: 'notice', accountIds: others, notice: 'info', text: `${u.callsignOf(pilot.accountId)} has boarded your ${rec.crafts[0]!.name} on pad ${pad.padId}`, vesselIds: [rec.id], untilUpMs: null });
 }
 
 /** The tick a prepared vehicle leaves its pad at the latest, for a clock that stands at `now`. */
@@ -235,7 +259,7 @@ export function preparedDue(u: UniverseCore, pad: PadRec, interval: PadInterval)
   const cut = stayUntil(u, interval) !== interval.stayDeadlineTick;
   const over = (stayUntil(u, interval) ?? 0) <= u.liveTick();
   if (waits && (over || (ready.yieldUpMs !== null && ready.yieldUpMs <= u.up))) return rollBack(u, pad, interval, `A launch was waiting for pad ${pad.padId}: the vehicle that stood ready there is back in the hangar`);
-  if (over && (cut || (ready.ownerId !== null && !sessionOf(u, ready.ownerId)))) return rollBack(u, pad, interval, `The vehicle that stood ready on pad ${pad.padId} is back in the hangar`);
+  if (over && (cut || (ready.ownerId !== null && !toldOf(u, ready).some((a) => sessionOf(u, a))))) return rollBack(u, pad, interval, `The vehicle that stood ready on pad ${pad.padId} is back in the hangar`);
   ready.yieldUpMs = null;
   interval.flownUpMs = null;
   if (over) setStay(u, pad, interval, u.liveTick() + stayOf(u, ready), false);
@@ -270,7 +294,7 @@ export function pressPrepared(u: UniverseCore, siteId: string, clock: ClockRec):
     writeInterval(u, pad, interval);
     armInterval(u, pad, interval);
     // (One that goes now is told so when it goes: `preparedDue`.)
-    if (ready.ownerId !== null && ready.yieldUpMs > u.up) u.effect({ kind: 'notice', accountIds: [ready.ownerId], notice: 'info', text: `A launch waits for pad ${pad.padId}: board the vehicle you have standing there within ${minutes(Math.max(0, (ready.yieldUpMs - u.up) / 1000))}, or it goes back to the hangar`, vesselIds: interval.vesselId !== null ? [interval.vesselId] : [], untilUpMs: ready.yieldUpMs });
+    if (ready.ownerId !== null && ready.yieldUpMs > u.up) u.effect({ kind: 'notice', accountIds: toldOf(u, ready), notice: 'info', text: `A launch waits for pad ${pad.padId}: board the vehicle you have standing there within ${minutes(Math.max(0, (ready.yieldUpMs - u.up) / 1000))}, or it goes back to the hangar`, vesselIds: interval.vesselId !== null ? [interval.vesselId] : [], untilUpMs: ready.yieldUpMs });
   }
 }
 

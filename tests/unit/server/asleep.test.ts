@@ -137,9 +137,9 @@ class Server {
     return (this.clock - t0) / 1000;
   }
 
-  open(session: number, who: string, resume = false): void {
+  open(session: number, who: string, resume = false, watches = false): void {
     this.sockets++;
-    this.tell({ t: 'open', session, accountId: `acc-${who}`, callsign: who.toUpperCase(), token: `tok-${who}`, resume });
+    this.tell({ t: 'open', session, accountId: `acc-${who}`, callsign: who.toUpperCase(), token: `tok-${who}`, resume, ...(watches ? { watches } : {}) });
   }
 
   leave(session: number): void {
@@ -277,6 +277,20 @@ describe('a server with nobody on it', () => {
     planted.on = false;
     await boards(s, 2, vesselId);
     expect((await s.rig!.state()).rows.find((r) => r.id === vesselId)).toMatchObject({ status: 'attended' });
+  }, 120_000);
+
+  it('stays up for somebody who only watches, tells the operator of nobody missing, and sleeps ten minutes after they left', async () => {
+    const s = await new Server().start();
+    s.open(1, 'eve', false, true);
+    await s.run(3700);
+    expect(s.idle.level).toBe('awake');
+    expect(s.idle.view()).toMatchObject({ aloneS: null, holds: null });
+    expect(s.events('awake-without-people')).toEqual([]);
+    s.leave(1);
+    const leftAt = s.atS;
+    await s.run(1200, s.asleep);
+    expect(s.atS - leftAt).toBeGreaterThanOrEqual(600);
+    expect(s.atS - leftAt).toBeLessThan(640);
   }, 120_000);
 
   it('does not wait for ever for an orbit in the last of the air, and its owner finds the ship in orbit', async () => {

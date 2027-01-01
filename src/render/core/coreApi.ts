@@ -73,8 +73,9 @@ export interface CoreApi {
    * visible part in cd/m^2 (not pre-exposed), `coverage` the fraction of the frame it covers.
    * Rule: docs/RENDER_API.md section 13 (under the sun a hint cannot raise the exposure target further
    * than half a stop above sunny 16).
-   * `inside`: the hint is for an INTERIOR view, from whoever knows the cabin's windows:
-   * `luminance` is what the panes show of the emitter, `coverage` the share of the frame those panes cover.
+   * `inside`: an emitter may stand in the windows of an INTERIOR view, from whoever draws the cabin. The meter
+   * measures what the frame draws of it beyond the cabin, its level behind the glass and its share of the frame:
+   * `luminance` and `coverage` are not read (pass 0).
    * It then counts as part of the outside seen through the windows (the cabin is keyed low beside it and the
    * panes are shown at their own exposure, as a sunlit world in them is); exterior and map views ignore it,
    * as an interior view ignores a hint without the flag.
@@ -113,6 +114,14 @@ export interface CoreApi {
    * multiples of 16, so `sequenceIndex() & 15` equals `frame.frameIndex & 15`. Call it inside a frame hook.
    */
   sequenceIndex(): number;
+  /** Nothing of the picture is on its way: no pipeline, no texture, no work a feature reports (`RenderFeature.isIdle`). */
+  isIdle(): boolean;
+  /**
+   * For a feature that brings something in BEHIND the first picture of a flight, and does not tell of it in its `isIdle`, or the
+   * loading screen would wait: how to ask whether all of that is in. Whoever takes a picture of the whole scene waits for it
+   * (`CoreRenderer.isIdle`, `renderExact`). Said once, in `init`.
+   */
+  completeWhen(all: () => boolean): void;
   /**
    * The quality levels in force (src/render/core/quality.ts): `params(settingId)` of a
    * setting the feature declared in `RenderFeature.quality` (read it where it is used: a live setting

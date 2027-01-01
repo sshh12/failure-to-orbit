@@ -12,6 +12,7 @@ import { MATERIAL_ID, OCEAN_WETNESS_SLOTS, RENDER_FORMATS, type FrameContext, ty
 import { quat, v3, type Mat4, type Quat, type Vec3, type Vec3Tuple } from '@/core/math';
 import { frustumTangents, lensShiftOf } from '../frame/math';
 import type { CoreShaderLibrary, Tracked } from '../shaders/library';
+import { heldInTurn } from '../shadows/cascadeMath';
 import { createBufferChecked, f32ToF16 } from '../util/gpu';
 import { instanceRows } from './instanceRows';
 import type { TextureUploadFrame, TextureUploadStats } from './textureLoads';
@@ -334,9 +335,11 @@ export interface MeshInstance {
   /**
    * Caster class: true = fixed to the body the shadow cascades are anchored to (terrain props, site
    * structures): drawn into every cascade. false = moving (vessels, debris): only into cascades that are
-   * re-rendered every frame.
+   * re-rendered every frame, and into those in which it hardly moves until their next capture (`moved`).
    */
   bodyFixed: boolean;
+  /** How far a moving one comes over the body in a frame, m (absent: not known). */
+  moved?: number;
   castShadow?: boolean;
   /** Kelvin; above 500 K the surface glows as a black body. */
   temperature?: number;
@@ -384,9 +387,10 @@ export interface ModelHandle {
    * Ask for the textures of the model's materials now. A model's textures are NOT asked for when it is created:
    * they are asked for when the model is first added to a batch (it is in the scene), or here, by a feature
    * that knows the model is about to be shown (a part's models that only some poses draw). Asked once. Resolves when
-   * each is on screen, as its reduced copy where it has one, or cannot be had.
+   * each is on screen, as its reduced copy where it has one, or cannot be had. `behind`: nobody waits for them (`CoreApi.completeWhen`),
+   * until the same is asked without it, of this model or of another that has them too.
    */
-  requestTextures(): Promise<void>;
+  requestTextures(behind?: boolean): Promise<void>;
   destroy(): void;
 }
 
@@ -403,7 +407,7 @@ export interface MeshBatch {
   finish(): void;
   /** Call from `drawGBuffer`. */
   drawGBuffer(pass: GPURenderPassEncoder): void;
-  /** Call from `drawShadow`: draws body-fixed casters always and moving casters only when `cascade.everyFrame`. */
+  /** Call from `drawShadow`: draws body-fixed casters always, and moving ones when `cascade.everyFrame` or when they hardly move in it (`MeshInstance.moved`). */
   drawShadow(pass: GPURenderPassEncoder, cascade: ShadowCascadeView): void;
   /**
    * Every caster inside a perspective frustum (a spot light's shadow map; the core calls it for every batch).
@@ -436,8 +440,9 @@ export interface MeshSystem {
   /**
    * Texture loads started so far and still outstanding, for a progress display;
    * `unseen`: of the outstanding ones, those whose first stage (the reduced copy where there is one) is on its way.
+   * `behind`: those on their way that nobody waits for, which are in no other number and not in `isIdle`.
    */
-  loads(): { pending: number; total: number; unseen: number };
+  loads(): { pending: number; total: number; unseen: number; behind: number };
   /**
    * Textures are written to the GPU in the renderer's frames, in pieces (bands of rows of level 0, then the mip
    * chain a level a frame) under a BUDGET OF BYTES A FRAME (default TEXTURE_UPLOAD_BYTES_PER_FRAME):
@@ -493,8 +498,10 @@ interface GpuMaterial {
 }
 
 interface GpuLod {
-  buffers: GPUBuffer[];
-  index: GPUBuffer;
+  /** All of the mesh in one buffer: its attributes one after the other (`at`, by vertex slot), then its indices. */
+  buffer: GPUBuffer;
+  at: readonly number[];
+  indexAt: number;
   indexCount: number;
   groups: MeshData['groups'];
 }
@@ -524,6 +531,8 @@ class Group {
   spheres = new Float32Array(4 * 8);
   /** bit 0 = inside the view frustum, bit 1 = casts a shadow. */
   flags = new Uint8Array(8);
+  /** How far each comes over the body in a frame, m: 0 for what is fixed to it. */
+  moved = new Float32Array(8);
   count = 0;
   first = 0;
   constructor(
@@ -542,6 +551,9 @@ class Group {
     const f = new Uint8Array(cap);
     f.set(this.flags);
     this.flags = f;
+    const m = new Float32Array(cap);
+    m.set(this.moved);
+    this.moved = m;
   }
 }
 
@@ -631,15 +643,21 @@ export function createMeshSystem(args: {
     });
   });
 
-  const vertexBuffer = (label: string, data: ArrayBufferView<ArrayBuffer>, usage: GPUBufferUsageFlags): GPUBuffer => {
-    const b = createBufferChecked(device, { label, size: Math.max(16, Math.ceil(data.byteLength / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST }, reportError);
-    device.queue.writeBuffer(b, 0, data);
-    return b;
+  const meshBuffer = (label: string, arrays: readonly ArrayBufferView<ArrayBuffer>[]): { buffer: GPUBuffer; at: number[] } => {
+    let size = 0;
+    const at = arrays.map((a) => {
+      const start = size;
+      size += Math.ceil(a.byteLength / 4) * 4;
+      return start;
+    });
+    const buffer = createBufferChecked(device, { label, size: Math.max(16, size), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST }, reportError);
+    arrays.forEach((a, i) => device.queue.writeBuffer(buffer, at[i]!, a));
+    return { buffer, at };
   };
 
-  const textureRefs = (m: GpuMaterial): TextureRef[] => {
+  const textureRefs = (m: GpuMaterial, behind = false): TextureRef[] => {
     const t = m.def.textures ?? {};
-    return (m.refs ??= [textures.resolve(t.baseColor, 'baseColor'), textures.resolve(t.normal, 'normal'), textures.resolve(t.orm, 'orm'), textures.resolve(t.emissive, 'emissive')]);
+    return (m.refs ??= [textures.resolve(t.baseColor, 'baseColor', behind), textures.resolve(t.normal, 'normal', behind), textures.resolve(t.orm, 'orm', behind), textures.resolve(t.emissive, 'emissive', behind)]);
   };
 
   const materialBindGroup = (m: GpuMaterial): GPUBindGroup => {
@@ -667,7 +685,7 @@ export function createMeshSystem(args: {
     registerProceduralTexture: (id, texture) => textures.registerProcedural(id, texture),
     registerCoarseTexture: (idOrUrl, coarse) => textures.registerCoarse(idOrUrl, coarse),
     isIdle: () => textures.pendingLoads() === 0,
-    loads: () => ({ pending: textures.pendingLoads(), total: textures.startedLoads(), unseen: textures.unseenLoads() }),
+    loads: () => ({ pending: textures.pendingLoads(), total: textures.startedLoads(), unseen: textures.unseenLoads(), behind: textures.behindLoads() }),
     setTextureUploadBytes: (bytes) => textures.setUploadBytes(bytes),
     setTextureUploadBudget: (ms) => textures.setUploadBudget(ms),
     takeUploadBytes: (bytes, label) => textures.takeUploadBytes(bytes, label),
@@ -682,19 +700,8 @@ export function createMeshSystem(args: {
       const lods: GpuLod[] = data.lods.map((mesh, li) => {
         const vcount = mesh.positions.length / 3;
         const masks = mesh.masks ?? new Uint8Array(vcount * 4).fill(255).map((x, i) => (i % 4 === 0 ? 0 : x));
-        const label = `mesh.${data.name}.lod${li}`;
-        return {
-          buffers: [
-            vertexBuffer(`${label}.pos`, mesh.positions as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.nrm`, mesh.normals as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.tan`, mesh.tangents as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.uv`, mesh.uvs as Float32Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-            vertexBuffer(`${label}.mask`, masks as Uint8Array<ArrayBuffer>, GPUBufferUsage.VERTEX),
-          ],
-          index: vertexBuffer(`${label}.idx`, mesh.indices as Uint32Array<ArrayBuffer>, GPUBufferUsage.INDEX),
-          indexCount: mesh.indices.length,
-          groups: mesh.groups,
-        };
+        const { buffer, at } = meshBuffer(`mesh.${data.name}.lod${li}`, [mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, masks, mesh.indices] as ArrayBufferView<ArrayBuffer>[]);
+        return { buffer, at, indexAt: at[5]!, indexCount: mesh.indices.length, groups: mesh.groups };
       });
       const materials: GpuMaterial[] = data.materials.map((def) => {
         const u = new Float32Array(20);
@@ -724,14 +731,13 @@ export function createMeshSystem(args: {
         cutout: materials.some((m) => (m.def.alphaCutoff ?? 0) > 0),
         lodPixels: options.lodPixels ?? DEFAULT_LOD_PIXELS,
         texturesSeen: null,
-        requestTextures() {
-          return (model.texturesSeen ??= Promise.all(materials.flatMap((m) => textureRefs(m).map((r) => r.seen))).then(() => undefined));
+        requestTextures(behind = false) {
+          const refs = materials.flatMap((m) => textureRefs(m, behind));
+          if (!behind) for (const r of refs) r.wanted?.();
+          return (model.texturesSeen ??= Promise.all(refs.map((r) => r.seen)).then(() => undefined));
         },
         destroy() {
-          for (const l of lods) {
-            for (const buf of l.buffers) buf.destroy();
-            l.index.destroy();
-          }
+          for (const l of lods) l.buffer.destroy();
           for (const m of materials) m.buffer.destroy();
         },
       };
@@ -802,6 +808,7 @@ export function createMeshSystem(args: {
         g.spheres[s + 2] = cz;
         g.spheres[s + 3] = radius;
         g.flags[g.count] = (inView ? 1 : 0) | (inst.castShadow !== false && fade >= 0.5 ? 2 : 0);
+        g.moved[g.count] = inst.bodyFixed ? 0 : (inst.moved ?? Infinity);
         g.count++;
       };
 
@@ -922,8 +929,8 @@ export function createMeshSystem(args: {
               let j = i + 1;
               while (j < g.count && g.flags[j]! & 1) j++;
               if (!bound) {
-                for (let b = 0; b < lod.buffers.length; b++) pass.setVertexBuffer(b, lod.buffers[b]!);
-                pass.setIndexBuffer(lod.index, 'uint32');
+                for (let b = 0; b < VERTEX_LAYOUT.length; b++) pass.setVertexBuffer(b, lod.buffer, lod.at[b]!);
+                pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                 bound = true;
               }
               for (const mg of lod.groups) {
@@ -945,7 +952,8 @@ export function createMeshSystem(args: {
           // Clip units per metre along u and along v (they differ in a cascade fitted to its receivers).
           const scaleU = Math.hypot(m[0]!, m[4]!, m[8]!);
           const scaleV = Math.hypot(m[1]!, m[5]!, m[9]!);
-          drawCasters(pass, (g) => g.bodyFixed || cascade.everyFrame, (g, k) => {
+          drawCasters(pass, (g, k) => {
+            if (!cascade.everyFrame && !heldInTurn(g.moved[k]!, cascade.texelSize)) return false;
             const o = k * 4;
             const r = g.spheres[o + 3]!;
             if (r < 0.5 * cascade.texelSize) return false;
@@ -971,7 +979,7 @@ export function createMeshSystem(args: {
             const l = Math.hypot(p[0]!, p[1]!, p[2]!) || 1;
             planes.push(p.map((v) => v / l));
           }
-          drawCasters(pass, () => true, (g, k) => {
+          drawCasters(pass, (g, k) => {
             const o = k * 4;
             const x = g.spheres[o]!;
             const y = g.spheres[o + 1]!;
@@ -991,12 +999,12 @@ export function createMeshSystem(args: {
         },
       };
 
-      /** Draw the shadow casters of the groups `useGroup` accepts that `visibleIn` keeps (castShadow flag first). */
-      const drawCasters = (pass: GPURenderPassEncoder, useGroup: (g: Group) => boolean, visibleIn: (g: Group, k: number) => boolean): void => {
+      /** Draw the shadow casters that `visibleIn` keeps (castShadow flag first). */
+      const drawCasters = (pass: GPURenderPassEncoder, visibleIn: (g: Group, k: number) => boolean): void => {
           if (!bindGroup || stats.instances === 0) return;
           let pipelineSet = false;
           for (const g of groups.values()) {
-            if (g.count === 0 || !useGroup(g)) continue;
+            if (g.count === 0) continue;
             const lod = g.model.lods[g.lod]!;
             // An EMPTY level of detail is a model's way of saying "nothing from this far" (a window's glass, a
             // small panel: its far LOD has no triangles). It casts nothing, and a draw of 0 indices is never
@@ -1022,9 +1030,9 @@ export function createMeshSystem(args: {
                   pass.setPipeline(cut ? shadowCutoutPipeline.get() : shadowPipeline.get());
                   pass.setBindGroup(2, bindGroup);
                   if (cut) pass.setBindGroup(3, materialBindGroup(mat));
-                  pass.setVertexBuffer(0, lod.buffers[0]!);
-                  if (cut) pass.setVertexBuffer(1, lod.buffers[3]!);
-                  pass.setIndexBuffer(lod.index, 'uint32');
+                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+                  if (cut) pass.setVertexBuffer(1, lod.buffer, lod.at[3]!);
+                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                   pass.drawIndexed(mg.count, j - i, mg.start, 0, g.first + i);
                 }
                 // The next opaque model rebinds the plain pipeline.
@@ -1037,8 +1045,8 @@ export function createMeshSystem(args: {
                   pipelineSet = true;
                 }
                 if (!bound) {
-                  pass.setVertexBuffer(0, lod.buffers[0]!);
-                  pass.setIndexBuffer(lod.index, 'uint32');
+                  pass.setVertexBuffer(0, lod.buffer, lod.at[0]!);
+                  pass.setIndexBuffer(lod.buffer, 'uint32', lod.indexAt);
                   bound = true;
                 }
                 pass.drawIndexed(lod.indexCount, j - i, 0, 0, g.first + i);

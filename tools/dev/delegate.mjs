@@ -82,7 +82,9 @@ function alive(pid) {
 }
 
 /** The session goes on when only this wrapper is killed. */
-const working = (state) => state.endedAt === undefined && (alive(state.pid) || alive(state.child));
+// (A number from before the machine last started belongs to another program by now.)
+const thisStart = (at) => at > Date.now() - os.uptime() * 1000;
+const working = (state) => state.endedAt === undefined && thisStart(state.workingSince ?? state.startedAt) && (alive(state.pid) || alive(state.child));
 
 function git(args, cwd) {
   const res = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -110,12 +112,14 @@ function events(n) {
 /** What the session changed since its branch began, committed or not, and which of it is not its own. */
 function changes(n, state) {
   const tree = treeOf(n);
-  const committed = git(['diff', '--name-only', `${state.from}...HEAD`], tree).split('\n');
+  // (What came in by a merge of the branch it started from is not the session's own.)
+  const own = ['log', '--no-merges', 'HEAD', '--not', state.from, ...(state.base ? [state.base] : [])];
+  const committed = git([...own, '--name-only', '--format='], tree).split('\n');
   const loose = git(['status', '--short', '--untracked-files=all'], tree).split('\n').map((l) => l.trim().replace(/^\S+\s+/, ''));
   const files = [...new Set([...committed, ...loose])].filter(Boolean);
   const mine = (f) => state.owns.some((glob) => path.posix.matchesGlob(f, glob));
   return {
-    commits: git(['log', '--oneline', `${state.from}..HEAD`], tree).split('\n').filter(Boolean),
+    commits: git([...own, '--oneline'], tree).split('\n').filter(Boolean),
     files,
     outside: state.owns.length ? files.filter((f) => !mine(f)) : [],
   };
@@ -159,7 +163,7 @@ function work(n, state, prompt, sessionArgs) {
   const child = spawn('claude', args, { cwd: treeOf(n), env, windowsHide: true, stdio: ['pipe', log, errors] });
   child.on('error', (e) => fail(`claude did not start: ${e.message}`));
   child.stdin.end(prompt);
-  writeState(n, { ...state, pid: process.pid, child: child.pid, endedAt: undefined, failed: undefined });
+  writeState(n, { ...state, pid: process.pid, child: child.pid, workingSince: Date.now(), endedAt: undefined, failed: undefined });
   child.on('exit', (code) => {
     const result = events(n).filter((e) => e.type === 'result').at(-1);
     const failed = code !== 0 || !result || result.is_error === true;
@@ -170,11 +174,12 @@ function work(n, state, prompt, sessionArgs) {
   });
 }
 
-/** The records of every session held in the main checkout, under any login of this machine, and what their agents reported. */
+/** The records of every session held in the main checkout or a worktree, under any login of this machine, and what their agents reported. */
 function records() {
   const slug = main.replace(/[^A-Za-z0-9]/g, '-');
-  const projects = fs.readdirSync(os.homedir()).filter((d) => d.startsWith('.claude')).map((d) => path.join(os.homedir(), d, 'projects', slug));
-  return projects.filter((d) => fs.existsSync(d)).flatMap((d) =>
+  const logins = fs.readdirSync(os.homedir()).filter((d) => d.startsWith('.claude')).map((d) => path.join(os.homedir(), d, 'projects')).filter((d) => fs.existsSync(d));
+  const projects = logins.flatMap((d) => fs.readdirSync(d).filter((p) => p === slug || p.startsWith(`${slug}-out-wt-`)).map((p) => path.join(d, p)));
+  return projects.flatMap((d) =>
     fs.readdirSync(d, { recursive: true }).filter((f) => !f.includes(path.sep) ? f.endsWith('.jsonl') : path.basename(f) === 'journal.jsonl').map((f) => path.join(d, f)));
 }
 
@@ -234,7 +239,8 @@ if (action === 'run') {
   if (!briefFile || !fs.existsSync(briefFile)) fail('--brief=<file> is needed');
   const brief = fs.readFileSync(briefFile, 'utf8');
   const owns = [...brief.matchAll(/^Owns:\s*(.+)$/gm)].flatMap((m) => m[1].split(',').map((g) => g.trim().replace(/`/g, '')).filter(Boolean));
-  const from = git(['rev-parse', flags.get('from') || 'HEAD'], process.cwd()) || fail('no such commit to start from');
+  const base = flags.get('from') || git(['branch', '--show-current'], process.cwd());
+  const from = git(['rev-parse', base || 'HEAD'], process.cwd()) || fail('no such commit to start from');
   const made = spawnSync(process.execPath, [path.join(here, 'worktree.mjs'), 'add', name, `--from=${from}`], { stdio: 'inherit', windowsHide: true });
   if (made.status !== 0) fail('the worktree was not made');
   fs.mkdirSync(path.join(treeOf(name), 'out'), { recursive: true });
@@ -242,7 +248,7 @@ if (action === 'run') {
   const prompt = `${fs.readFileSync(path.join(here, 'delegate', 'common.md'), 'utf8').replaceAll('{name}', name)}\n${brief}`;
   fs.writeFileSync(path.join(dirOf(name), 'prompt.md'), prompt);
   const session = randomUUID();
-  work(name, { ...choices(), session, from, owns, startedAt: Date.now() }, prompt, ['--session-id', session]);
+  work(name, { ...choices(), session, base, from, owns, startedAt: Date.now() }, prompt, ['--session-id', session]);
 } else if (action === 'resume') {
   const state = known(name);
   if (working(state)) fail(`"${name}" is still at work: use say`);

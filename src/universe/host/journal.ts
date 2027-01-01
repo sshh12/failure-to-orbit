@@ -10,6 +10,7 @@ import type { HostImpl } from '../host';
 import { DIRECTORY_ACCOUNT, TPS } from '../records';
 import { absorb } from './absorb';
 import type { HostedIsland } from './api';
+import { walked } from './people';
 import { bytesOf, touch, writeCheckpoint } from './store';
 
 /** A conic as the five values that make it (`makeOrbit`): what a journal row and a `far` document hold of one. */
@@ -94,10 +95,12 @@ export function writeRow(host: HostImpl, h: HostedIsland, kind: JournalRow['kind
  * AN INPUT THE HOST GIVES AN ISLAND: its journal row (holding `kept`, the caller's own copy where the caller may
  * change the input afterwards), the island's call, and THE ISLAND'S ANSWER TOLD to the taps before anything the call
  * made is (`HostListener.inputTaken`: what a stream carries is what the island took).
- * Every input the host journals is given here; the caller absorbs the receipt's report.
+ * Every input the host journals is given here, and how people walk, which it does not (`walked`); the caller absorbs the receipt's report.
  */
 export function giveInput(host: HostImpl, h: HostedIsland, input: IslandInput, kept: IslandInput = input): InputReceipt {
-  writeRow(host, h, 'input', h.island.tick, kept);
+  // (No document keeps bytes: those of who comes in are the row's own.)
+  if (kept.kind === 'enter') writeRow(host, h, 'input', h.island.tick, { ...kept, person: null }, true, kept.person);
+  else if (!walked(h, input)) writeRow(host, h, 'input', h.island.tick, kept);
   const receipt = h.island.applyInput(input);
   if (host.takenAfterOps) host.takenAfterOps.push([h.id, input, receipt]);
   else host.tell('inputTaken', h.id, input, receipt);
@@ -125,8 +128,10 @@ export function journalAdd(host: HostImpl, h: HostedIsland, vessel: Vessel, opti
 export function addMember(host: HostImpl, h: HostedIsland, vessel: Vessel, options: AddOptions): IslandMember {
   journalAdd(host, h, vessel, options);
   // (A copy made for an island of another clock leaves the vessel itself where it is.)
-  if (!host.clones.has(vessel)) host.home.delete(vessel.id);
-  else markCopy(host, h.id, vessel.id, true);
+  if (!host.clones.has(vessel)) {
+    // (What was done to it out there since the last batch goes into its document all the same.)
+    if (host.home.delete(vessel.id) && host.farWritten.get(vessel.id)?.object.vessel !== vessel) host.deeds.add(vessel.id);
+  } else markCopy(host, h.id, vessel.id, true);
   return h.island.add(vessel, options);
 }
 

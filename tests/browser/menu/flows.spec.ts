@@ -466,6 +466,7 @@ test('finding 4: another pad while a request waits asks first, names the waiting
   await page.waitForFunction(() => window.__shell!.hooks().spawn === 'queued' && window.__shell!.hooks().state === 'deploy/briefing');
   const waiting = await page.evaluate(() => window.__shell!.fixture.requests[0]!.pad);
   await press(page, 'Escape', 'deploy/pad');
+  const waitingName = (await page.locator(`[data-focus^="pad-"][data-focus$="-${waiting}"] .sh-row-main .sh-clip`).textContent())!;
   // Another pad of the site: its briefing shows Launch (this pad is not the one that waits) and the chip beside it.
   const other = await page.locator('[data-focus^="pad-"]').evaluateAll((rows, taken) => rows.map((r) => (r as HTMLElement).dataset['focus']!).find((id) => !id.endsWith(`-${taken}`)) ?? null, waiting);
   expect(other).not.toBeNull();
@@ -475,7 +476,7 @@ test('finding 4: another pad while a request waits asks first, names the waiting
   await expect(page.locator('[data-testid="request-chip"]')).toBeVisible();
   await page.locator('[data-focus="launch-commit"]').click();
   await waitModal(page, 'replaceRequest');
-  await expect(page.locator('[data-testid="modal-replaceRequest"]')).toContainText('Launch Complex 1');
+  await expect(page.locator('[data-testid="modal-replaceRequest"]')).toContainText(`${waitingName} is waiting`);
   await expect(page.locator('[data-testid="modal-replaceRequest"]')).toContainText('in line');
   await shot(page, 'modal-replace-request-1280');
   // Keep my place: nothing is sent, the old request still waits.

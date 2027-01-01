@@ -23,7 +23,9 @@ import { BatchMipGenerator, LayerPool } from './gpuPools';
 import { GRID_VERTS } from './lod';
 import { BodyQuadtree, NIGHT_DARK, quadrantRanges, TILE_EMPTY, TILE_LOADING, TILE_QUEUED, TILE_READY, TILE_UPLOADING, type TileNode } from './quadtree';
 import { NIGHT_SIZE } from './nightImage';
-import { KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES } from './poolPolicy';
+import { fitPools, KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES, tilesTo } from './poolPolicy';
+import { levelShare, type Lease, type MemoryOwner } from '@/core/memory';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { ownsData } from './owners';
 import { sharedPackReader } from './sharedReader';
 import { absoluteTileSourceSpec, fetchTileSourceSpec } from './tileSourceSpec';
@@ -83,7 +85,7 @@ export const STALL_RETRY_FRAMES = 900;
 const AGAIN_KEPT = 4096;
 
 interface WorkerSlot {
-  worker: Worker;
+  worker: PageWorker;
   ready: boolean;
   /** The jobs it has not answered yet, JOBS_PER_WORKER at most. */
   jobs: Map<number, { node: TileNode; body: StreamBody }>;
@@ -198,6 +200,7 @@ export class TileStreamer {
   private readyCount = 0;
   private failed = false;
   private disposed = false;
+  private readonly leases: Lease[] = [];
   private readonly s: StreamStats = {
     queued: 0,
     loading: 0,
@@ -276,8 +279,13 @@ export class TileStreamer {
     options: Partial<StreamerOptions> = {},
     /** Where the workers read tiles from (default: the plain files of `ctx.tilesUrl`). */
     private readonly source: TileSourceSpec = fetchTileSourceSpec(ctx.tilesUrl),
+    /** What the page may hold; on a page that starts lower the pools and the workers' memory are smaller. */
+    memory?: MemoryOwner,
+    /** The levels of every body that are always resident (`setResidentLevels`). */
+    pinLevel = 0,
   ) {
-    this.options = { ...DEFAULT_STREAMER_OPTIONS, ...options };
+    const drawn = Object.values(defs.bodies).filter((b) => b.terrain && b.render.surface).length;
+    this.options = fitPools({ ...DEFAULT_STREAMER_OPTIONS, ...options }, levelShare(memory?.level ?? 0), drawn * tilesTo(pinLevel));
     const o = this.options;
     this.heights = new LayerPool(ctx, 'terrain.heights', 'r32float', GRID_VERTS, o.tileLayers, false, 4);
     this.normals = new LayerPool(ctx, 'terrain.normals', 'rgba8unorm', IMAGE_SIZE, o.tileLayers, true, 4);
@@ -287,16 +295,20 @@ export class TileStreamer {
     // every always-resident tile can hold its lights within the VRAM budget.
     this.night = new LayerPool(ctx, 'terrain.night', 'r8unorm', NIGHT_SIZE, o.nightLayers, true, 1);
     this.s.poolBytes = this.heights.bytes + this.normals.bytes + this.albedo.bytes + this.aux.bytes + this.night.bytes;
+    for (const [pool, bytes, gpu] of [['ground', this.s.poolBytes, true], ['heights', o.workers * o.workerCacheBytes, false]] as const) {
+      const lease = memory?.claim(pool, bytes, { gpu, keep: 'must' });
+      if (lease) this.leases.push(lease);
+    }
     // The mip pipelines are made ahead, asynchronously, one per format; nothing is uploaded before they exist
     // (`upload`), and no upload creates one.
     this.mips = new BatchMipGenerator(ctx);
     this.mips.prepare([this.normals, this.albedo, this.aux, this.night]).catch((e: unknown) => this.fail(`terrain: the mip pipelines could not be made: ${e instanceof Error ? e.message : String(e)}`));
 
     for (let i = 0; i < o.workers; i++) {
-      const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` });
+      const worker = startWorker((Worker) => new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` }));
       const slot: WorkerSlot = { worker, ready: false, jobs: new Map() };
       worker.onmessage = (ev: MessageEvent<WorkerResponse>) => this.onMessage(slot, ev.data);
-      worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message || 'failed to start'}`);
+      worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message}`);
       this.workers.push(slot);
     }
   }
@@ -917,5 +929,6 @@ export class TileStreamer {
     this.albedo.destroy();
     this.aux.destroy();
     this.night.destroy();
+    for (const lease of this.leases) lease.free();
   }
 }

@@ -21,6 +21,7 @@ function rig(over: Partial<ApiDeps> = {}) {
     settings: SETTINGS,
     now: () => now,
     accounts: {} as Accounts,
+    field: { take: () => Promise.reject(new Error('no report is sent here')) },
     open: () => true,
     lobbies: () => Promise.resolve([]),
     liveSession: (token) => /^tok-(ann|bob)/.test(token),

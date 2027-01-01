@@ -49,12 +49,12 @@ import { createFakeSession, FAKE_SESSION_DEFAULT_UT } from '@/core/fakes/fakeSes
 import { createMenuFixture, menuRemovedFixture, menuShipsFixture } from '@/core/fakes/menuStores';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, rootToFixed, transitExposure, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, turntableDrifts, type ExposureAsk, type EyePose, type MenuExposure, type TransitPlan } from '@/camera';
+import { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, rootToFixed, transitExposure, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, type ExposureAsk, type EyePose, type MenuExposure, type TransitPlan } from '@/camera';
 import { createInputSystem, DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
 import { createSoundSettings } from '@/app/sound';
 import { pageStorage, readPrefs, writePrefs } from '@/shell/prefs';
-import { createShell, loadShellFonts, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
+import { createShell, loadShellFonts, menuLibraryOf, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
@@ -417,7 +417,7 @@ async function boot(): Promise<void> {
     return [s.cx * 2 - 1, 1 - s.cy * 2];
   };
 
-  /** `drift`: what the turntable has turned by itself, rad (by day; by night it stands unless the player turns it: src/camera `turntableDrifts`). */
+  /** `drift`: what the turntable has turned by itself, rad. */
   const turntable = { yaw: 2.2, zoom: 1, drift: 0 };
   /**
    * The turntable: the display vessel on its pad seen from a slow orbit about it (the player turns it with J / L
@@ -626,7 +626,7 @@ async function boot(): Promise<void> {
   const shell = createShell({
     root: uiRoot,
     canvas,
-    defs,
+    defs: menuLibraryOf(defs),
     format: { number: formatNumber, apsis: formatApsis, duration: formatDuration, deltaV: formatDeltaV, mass: formatMass },
     keys: {
       menu: MENU_BINDINGS,
@@ -639,7 +639,7 @@ async function boot(): Promise<void> {
     lobby: fixture,
     practice,
     publishScrim: (rects) => app.setScrim(rects.length > 0 ? rects : null),
-    boot: () => ({ steps: bootSteps, mayClick: bootSteps.every((s) => s.finished), pictureFinal: bootSteps.every((s) => s.finished) }),
+    boot: () => ({ steps: bootSteps, mayClick: bootSteps.every((s) => s.finished), pictureFinal: bootSteps.every((s) => s.finished), trouble: null }),
     snapshot: () => app.snapshot(),
     // &warm=0: the next screens are not rastered ahead while the title stands (the A/B of shell-menu-12).
     warmAhead: query.get('warm') !== '0',
@@ -650,7 +650,7 @@ async function boot(): Promise<void> {
       let byVehicle = analyses.get(rules);
       if (!byVehicle) analyses.set(rules, (byVehicle = new Map()));
       let caps = byVehicle.get(vehicle.id);
-      if (!caps) byVehicle.set(vehicle.id, (caps = analyzeVehicle(defs, vehicle, { rules, reachCost })));
+      if (!caps) byVehicle.set(vehicle.id, (caps = analyzeVehicle(defs, defs.vehicles[vehicle.id]!, { rules, reachCost })));
       return caps;
     },
     settings: settingsHost,
@@ -879,8 +879,8 @@ async function boot(): Promise<void> {
         performance.mark('lab:play');
       }
     }
-    // The turntable turns by itself by day only (by night the lamps bloom while the camera moves).
-    if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += dt * 3 * DEG;
+    // The turntable turns by itself, but for those who asked for less motion.
+    if (hero.subject === 'turntable' && !reduced) turntable.drift += dt * 3 * DEG;
     // The stages come apart and together over about half a second.
     const want = hero.subject === 'turntable' && hero.exploded && !transit && !flightCamera ? 1 : 0;
     if (explode !== want) {

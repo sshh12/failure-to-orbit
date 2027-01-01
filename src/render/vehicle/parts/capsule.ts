@@ -21,7 +21,7 @@ import { materialDef, type MatId } from '../materials';
 import { band, buildModel, hash01, seams, thruster, noise2 } from './common';
 import type { PartModel } from './types';
 import { mouldLine, shellRadius, shieldContour } from './mouldline';
-import { Params, staticPose, type PartGenerator, type PartLight, type PoseInput, type PoseSink } from './types';
+import { carriedBy, Params, staticPose, type PartGenerator, type PartLight, type PoseInput, type PoseSink } from './types';
 
 interface LoopPoint {
   a: number;
@@ -148,6 +148,8 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
   /** Azimuth of the windward side in an entry (the side that scorches; +X of the heat shield's picture). */
   const windPhi = P.num('windwardAzimuthDeg', 90) * DEG;
   const frameW = P.num('windowFrame', 0.022);
+  /** The joint of the form its hatch hangs on; without one the hatch is part of the shell. */
+  const hatchHangs = carriedBy(def, P.str('hatchJoint', ''));
   const yB = ml.cone.yBottom;
   const yT = ml.cone.yTop;
   const rB = ml.heatShield.maxDiameter / 2;
@@ -487,7 +489,7 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
       // ---- glass: windows get an outer pane; the hatch gets its door with a round window
       if (!o.hatch) {
         if (glass) pane(glass, o, r.loop, 0.045);
-      } else door(b, glass, o);
+      } else if (!hatchHangs) door(b, glass, o);
     }
   };
 
@@ -810,6 +812,37 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
     });
   });
 
+  // A hatch that opens, and what one sees through it: a pale lining and the couches, which nothing shows while it is shut.
+  const hatchModels: Record<string, PartModel> = {};
+  if (hatchHangs) {
+    const o = openings.find((x) => x.hatch)!;
+    hatchModels['hatch'] = buildModel(`${def.id}.hatch`, (b) => {
+      if (b.lod === 2 || b.skips) return;
+      door(b, b, o);
+      // Its inner side: what a crew sees of it when it stands open.
+      b.mat('panel-grey').masks(0, 0.8, 0, 0);
+      b.begin(false, 'capsule-door-back');
+      const back = scale3(o.N, -1);
+      const at = (a: number, bb: number): number => b.vt(add3(projectToShell(ml, o, a, bb), scale3(back, 0.045)), back, o.T, a, bb);
+      const n = b.pick(48, 24, 12);
+      const middle = at(0, 0);
+      const rim = Array.from({ length: n }, (_, i) => {
+        const t = roundRectRay((i / n) * TAU, o.hw - 0.008, o.hh - 0.008, o.rho);
+        return at(t * Math.cos((i / n) * TAU), t * Math.sin((i / n) * TAU));
+      });
+      rim.forEach((v, i) => b.tri(middle, rim[(i + 1) % n]!, v));
+    });
+    hatchModels['inside'] = buildModel(`${def.id}.inside`, (b) => {
+      if (b.lod === 2 || b.skips) return;
+      const at = (y: number): number => shellRadius(ml, y) - (depth + 0.001) * slope;
+      const floor = yB + 0.25;
+      b.mat('blanket').masks(0, 0.6, 0, 0);
+      lathe(b, Profile.at(0, yT - 0.15).corner(at(yT - 0.15), yT - 0.15).corner(at(floor), floor).mat('panel-grey').corner(0, floor), { segs: b.pick(48, 24, 8), closed: false, tag: 'lining' });
+      b.mat('fabric').masks(0, 0.6, 0, 0);
+      for (const s of def.form!.solids) if (s.kind === 'box' && s.surface === 'fabric') box(b, ...s.size, s.at, 'couch');
+    });
+  }
+
   const lightIndex = def.modules.findIndex((m) => m.type === 'light');
   const lightDef = def.modules[lightIndex];
   const shieldIndex = def.modules.findIndex((m) => m.type === 'heatShield');
@@ -825,8 +858,15 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
     if (char > CHAR_SWAP) emit('shieldChar', null, null, { cold: true, emissive: glow, soot: 0 });
     else emit('shield', null, null, { cold: true, emissive: glow, soot: char / CHAR_SWAP * 0.35 });
     emit('glass', null, null, { castShadow: false, cold: true });
+    let open = false;
+    if (hatchHangs) {
+      const { p, q, moved } = hatchHangs(input);
+      emit('hatch', p, q);
+      open = moved;
+    }
     emit('lamp', null, null, { emissive: input.anim.lamp, castShadow: false, cold: true });
     if (placards.length > 0) emit('markings', null, null, { castShadow: false, cold: true });
+    if (open) emit('inside', null, null, { castShadow: false, cold: true });
   };
   const lights = (input: PoseInput): PartLight[] => {
     const out: PartLight[] = [];
@@ -848,7 +888,7 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
     }
     return out;
   };
-  return { models: { body, shield: shieldModel, shieldChar: shieldCharModel, glass, lamp, ...(placards.length > 0 ? { markings } : {}) }, pose, lights };
+  return { models: { body, shield: shieldModel, shieldChar: shieldCharModel, glass, lamp, ...hatchModels, ...(placards.length > 0 ? { markings } : {}) }, pose, lights };
 };
 
 /** Char depth 0..1 of an ablative shield from the fraction of its ablator that is left (the first 30 % char it fully). */

@@ -1,25 +1,31 @@
 /**
  * INPUTS: their order, the queue, whom an input addresses, and what each kind does.
  */
-import { NOT_YET } from '../control/actions';
 import { TICKS_PER_SECOND } from '../clock';
 import { engage, handsOff, leave, man, placesOf, profileAt, sample, showSwitches, stationOn } from '../control/stations';
 import { commandOf } from '../control/words';
 import { setSasEnabled, setSasMode, structureOf } from '../vessel';
 import { dockFace } from '../vessel/dock';
 import { findPart, samePart } from '../vessel/ids';
+import { stowedCrafts } from '../vessel/stowed';
 import { type AdvanceReport, type CommandOutcome, INPUT_REPLICATION, type InputReceipt, type IslandInput } from './api';
+import { wayToStation } from './boarding';
 import { encodeMember } from './codec';
-import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press, steers } from './commands';
+import { helmOnly, mayPress, NO_AUTHORITY, noSuchButton, press as pressButton, steers } from './commands';
+import { setFixtureState, takeFixture } from './fixtures';
 import type { IslandImpl } from './island';
 import { add, byId, depart, type Rec, settleMember, wake } from './members';
 import { applyOp, decodeBlob } from './ops';
 import { clearPair } from './pairs';
+import { applyDeed, comingTo, decideFor, enterPerson, exitPerson, moveBody, moveJoint, onFoot, retimed, stopBody } from './persons';
+import { NO_PUMP, pumpInput } from './pumps';
 import { emptyReport, mergeReports } from './report';
 import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
+import { pressByHand, pressOf } from './uses';
+import { sampleAtItsStamp } from './walks';
 import { pieceOfDebris } from './welds';
 import { NO_PROFILE } from './wire';
 
@@ -50,13 +56,15 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
     if ((input.kind === 'controls' || input.kind === 'act') && numberAt(island, input) !== input.station) return { appliedTick: island.tick, accepted: false, reason: LAST_STATION };
     if (input.kind === 'controls' || input.kind === 'act') {
       const seat = seatOfPrincipal(island, input.accountId);
-      const wrong = input.kind === 'act' ? notThere(seat, input) : noHand(seat, input);
+      const wrong = input.kind === 'act' ? (pressOf(island, input) === null ? notThere(seat, input) : null) : noHand(seat, input);
       if (wrong !== null) return { appliedTick: island.tick, accepted: false, reason: wrong };
     }
     island.queue.push(input);
     return { appliedTick: input.tick, accepted: true };
   }
   if (input.tick < island.tick) {
+    const walked = input.kind === 'controls' ? sampleAtItsStamp(island, input) : null;
+    if (walked !== null) return walked;
     const rec = addressOf(island, input);
     if (rec !== null && tryRewind(island, rec, input)) return { appliedTick: input.tick, accepted: true };
   }
@@ -91,12 +99,28 @@ function applyDue(island: IslandImpl, into: AdvanceReport, wanted: IslandInput |
     }
     // A QUEUED INPUT REFUSED AT ITS STAMP LEAVES NO WORD (its author's replica refuses it at the same tick by the same code):
     // it is counted (`InputCounters.refusedAtStamp`, not state) - but a replica's refusal of a kind only the server applies.
+    // Of a button somebody here pressed the authoritative island says so all the same: they may wait for the answer (`Island.byHand`).
     if (!receipt.accepted && replicaRefuses(island, input) === null) island.counters.inputs.refusedAtStamp++;
     if (receipt.outcome) into.commands.push(receipt.outcome);
+    else if (!receipt.accepted && input.kind === 'act' && island.mode === 'authoritative' && !island.replays && island.person(input.accountId) !== null) into.commands.push({ accountId: input.accountId, seq: input.seq, vesselId: '', tick: receipt.appliedTick, ok: false, ...(receipt.reason === undefined ? {} : { reason: receipt.reason }) });
     if (receipt.report) mergeReports(into, receipt.report);
   }
   island.report = outer;
   return mine;
+}
+
+/**
+ * People take their step at the end of a landing, and on rails nobody lands for a sample of theirs: those stamped before this tick are in
+ * their hands now. So a sample counts in the same step whether the island came here on rails or by steps, and whether it came in time.
+ */
+export function handsBefore(island: IslandImpl): void {
+  const due = island.queue.filter((i): i is Extract<IslandInput, { kind: 'controls' }> => i.kind === 'controls' && i.tick < island.tick && onFoot(island, i.accountId) !== null);
+  if (due.length === 0) return;
+  island.queue = island.queue.filter((i) => !due.some((d) => d === i));
+  for (const i of due.sort(inputOrder)) {
+    const wrong = i.station === 0 ? moveBody(island, onFoot(island, i.accountId)!, i.controls.profile, i.controls.values, i.tick) : LAST_STATION;
+    if (wrong !== null) island.counters.inputs.refusedAtStamp++;
+  }
 }
 
 /**
@@ -163,6 +187,11 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
     case 'engage':
     case 'joint':
       return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
+    case 'flow': {
+      // (Between two crafts of one vessel; one that ends in a town's tank has one end here.)
+      const has = (r: Rec): boolean => ('start' in input ? r.vessel.crafts.some((c) => c.craftId === input.start.to || c.craftId === input.start.from) : r.vessel.flows.some((f) => f.id === ('stop' in input ? input.stop : input.drop)));
+      return island.recs.find(has) ?? null;
+    }
     case 'helm':
     case 'remove':
     case 'reservation':
@@ -196,8 +225,10 @@ export function nextInputTick(island: IslandImpl): number | null {
   return t;
 }
 
-/** The number of the station a hand is at when its input comes to be applied: by what waits in the queue before it, else as it sits now. */
+/** The number of the station a hand is at when its input comes to be applied: by what waits in the queue before it, else as it sits now or, on foot, will by then. */
 function numberAt(island: IslandImpl, input: IslandInput): number {
+  const walks = onFoot(island, input.accountId);
+  if (walks !== null) return comingTo(island, walks, input.tick);
   let next: IslandInput | null = null;
   for (const i of island.queue) if ((i.kind === 'station' || i.kind === 'exit') && i.account === input.accountId && inputOrder(i, input) <= 0 && (next === null || inputOrder(next, i) <= 0)) next = i;
   return next === null ? (seatOfPrincipal(island, input.accountId)?.number ?? 0) : next.kind === 'station' ? next.number : 0;
@@ -216,7 +247,7 @@ const NOTHING_TO_STEER = 'Nothing to steer here';
 export const LAST_STATION = 'Of another station';
 
 /** Kinds that change nothing of a member but what its step reads: what is known of the replicas' copies stays good. */
-const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState', 'flow'] as const);
+const STILL: ReadonlySet<IslandInput['kind']> = new Set(['controls', 'engage', 'settle', 'clearing', 'jump', 'enter', 'person', 'joint', 'fixture', 'fixtureState'] as const);
 
 export function applyNow(island: IslandImpl, input: IslandInput): InputReceipt {
   const receipt = applyOne(island, input);
@@ -246,6 +277,11 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const seat = seatOfPrincipal(island, input.accountId);
       const station = seat?.station ?? null;
       const profile = seat?.flown ?? null;
+      const walks = onFoot(island, input.accountId);
+      if (walks !== null) {
+        const wrong = input.station === 0 ? moveBody(island, walks, input.controls.profile, input.controls.values, input.tick) : LAST_STATION;
+        return wrong === null ? ok : refuse(wrong);
+      }
       if (seat === null || target === null) return refuse('Not aboard this vessel');
       if (!atStation(seat, input)) return refuse(LAST_STATION);
       if (station === null || profile === null || input.controls.profile !== profile.number) return refuse(NOTHING_TO_STEER);
@@ -256,6 +292,8 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       return ok;
     }
     case 'act': {
+      const press = pressOf(island, input);
+      if (press !== null) return pressByHand(island, press, input);
       const rec = target;
       const seat = seatOfPrincipal(island, input.accountId);
       if (seat === null || rec === null) return refuse('Not aboard this vessel');
@@ -274,7 +312,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const craftBefore = seat.craftId;
       const appliedTo = rec.vessel.id;
       const command = seat.profile === null ? null : commandOf(seat.profile, input);
-      const result = press(island, rec, seat, input.action, input.arg);
+      const result = pressButton(island, rec, seat, input.action, input.arg);
       if (s !== undefined && result === null && island.shadows.get(rec) === s) {
         if (exact && !rec.removed && rec.vessel.hold === null) shadowFrom(island, rec, encodeMember(island, rec)).touch = s.touch;
         else if (command === null || !s.ok || !commandOnTwin(island, rec, s, command, craftBefore)) voidShadow(island, rec);
@@ -286,12 +324,19 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       return { appliedTick, accepted: true, outcome, report };
     }
     case 'station': {
+      const walks = onFoot(island, input.account);
+      if (walks !== null) {
+        // (Whoever is on their feet has a way to go. The server says whether they may, and what comes of it is told as an input of its own.)
+        if (island.mode !== 'authoritative' || island.replays) return ok;
+        return decideFor(island, walks, wayToStation(island, walks, target, input));
+      }
       if (target === null) return refuse('No vessel');
       return sitDown(island, target, input) ?? ok;
     }
     case 'exit': {
       const seat = island.seats.get(input.account);
-      if (seat === undefined) return refuse('Not aboard this vessel');
+      const left = exitPerson(island, input.account);
+      if (seat === undefined) return left ? ok : refuse('Not aboard this vessel');
       standUp(island, seat, true);
       island.seats.delete(input.account);
       if (target === null) return ok;
@@ -304,7 +349,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       if (target === null || part === undefined || profile === null) return refuse('No such station');
       const station = stationOn(part, input.item) ?? (input.goal === null ? null : man(target.vessel, part, input.item, profile));
       if (station === null) return ok;
-      const held = [...island.seats.values()].some((x) => x.vesselId === target.vessel.id && samePart(x.part, input.key) && x.item === input.item);
+      const held = [...island.seats.values()].some((x) => x.accountId !== input.goal && x.vesselId === target.vessel.id && samePart(x.part, input.key) && x.item === input.item);
       engage(station, profile, input.goal, input.groups, input.confirm);
       if (!held) leave(part, station, profile, false);
       wake(island, target);
@@ -312,11 +357,19 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
     }
     case 'enter':
     case 'person':
-    case 'joint':
+    case 'joint': {
+      const wrong = input.kind === 'enter' ? enterPerson(island, input.person) : input.kind === 'person' ? applyDeed(island, input.account, input.op) : moveJoint(island, target, input);
+      return wrong === null ? ok : refuse(wrong);
+    }
     case 'fixture':
-    case 'fixtureState':
-    case 'flow':
-      return refuse(NOT_YET);
+    case 'fixtureState': {
+      const wrong = input.kind === 'fixture' ? takeFixture(island, input) : setFixtureState(island, input);
+      return wrong === null ? ok : refuse(wrong);
+    }
+    case 'flow': {
+      const why = target === null ? NO_PUMP : pumpInput(island, target, input);
+      return why === null ? ok : refuse(why);
+    }
     case 'helm': {
       // A DELIBERATE HAND-OVER: sent BY THE PILOT AT THE HELM,
       // to a pilot seated aboard (herself: another craft or control part). Nothing else is needed for the helm to move:
@@ -334,7 +387,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       if (seat.craftId !== null && input.craftId !== null && input.craftId !== seat.craftId) return refuse('Not her craft');
       const craft = v.crafts.findIndex((c) => c.craftId === (input.craftId ?? seat.craftId));
       if (craft < 0) return refuse('No such craft');
-      if (!craftCommandsIn(v, v.crafts[craft]!.craftId)) return refuse('Her craft is gone');
+      if (!craftCommandsIn(v, v.crafts[craft]!.craftId)) return refuse(stowedCrafts(v).has(craft) ? 'That craft is a load now' : 'Her craft is gone');
       let part = controlIndex(island, rec, seat, craft);
       if (input.controlPartKey !== null) {
         part = v.parts.findIndex((p) => `${v.crafts[p.craft]!.craftId}/${p.instanceId}` === input.controlPartKey);
@@ -417,6 +470,11 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
     case 'timer': {
       const rec = island.rec(input.vesselId);
       const seat = island.seats.get(input.accountId);
+      const walks = onFoot(island, input.accountId);
+      if (walks !== null) {
+        stopBody(island, walks);
+        return ok;
+      }
       if (!rec) return refuse('No vessel');
       if (!seat) return refuse('No such pilot');
       const station = seat.station;
@@ -434,10 +492,13 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       showSwitches(rec.vessel, profilesOf(island));
       return ok;
     }
-    case 'rate':
+    case 'rate': {
       if (!(input.rate >= 0)) return refuse('Invalid rate');
+      if (input.rate === island.rate) return ok;
       island.rate = input.rate;
-      return ok;
+      const report = retimed(island);
+      return report === null ? ok : { ...ok, report };
+    }
     case 'mergeAt':
       island.mergeTick = input.mergeTick;
       return ok;
@@ -465,7 +526,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
 type Taking = Extract<IslandInput, { kind: 'station' }>;
 
 /** An account takes a station, leaving the one it has. Null when it sits there now. */
-function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputReceipt | null {
+export function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputReceipt | null {
   const { account } = input;
   const refuse = (reason: string): InputReceipt => ({ appliedTick: island.tick, accepted: false, reason });
   if (!(Number.isInteger(input.number) && input.number >= 1 && input.number <= 255)) return refuse('No such station number');
@@ -490,20 +551,26 @@ function sitDown(island: IslandImpl, rec: Rec, input: Taking): InputReceipt | nu
   seat.number = input.number;
   // A vacant helm is taken at once by whoever sits where it is flown from; an occupied one stays with its pilot until they hand it over
   // (`helm`) or leave.
-  if (rec.pilot === null && flies(rec, seat)) giveHelm(island, rec, seat, false);
+  if ((rec.pilot === null || besideGoal(island, rec.pilot, seat)) && flies(rec, seat)) giveHelm(island, rec, seat, false);
   rec.attended = true;
   wake(island, rec);
   return null;
 }
 
-/** A passenger's place is nobody's helm; a seat without any place is the vessel's, as good as none. */
+/** A passenger's place is nobody's helm, nor is one in a load; a seat without any place is the vessel's, as good as none. */
 const flies = (rec: Rec, seat: Seat): boolean => {
   const part = seat.partIn(rec.vessel);
-  return part === null || placesOf(part.def).some((p) => p.item === seat.item && p.helm);
+  return part === null || (seat.helmPlace && !stowedCrafts(rec.vessel).has(part.craft));
+};
+
+/** The helm is that of a goal, whose station this is: a person there is its pilot. */
+const besideGoal = (island: IslandImpl, pilot: string, seat: Seat): boolean => {
+  const helm = pilot === seat.accountId ? null : (island.seats.get(pilot)?.station ?? null);
+  return helm !== null && helm.goal === pilot && helm === seat.station;
 };
 
 /** An account has left a member: who attends it, and the helm it may have had passes by rule. */
-function vacated(island: IslandImpl, rec: Rec, account: string): void {
+export function vacated(island: IslandImpl, rec: Rec, account: string): void {
   rec.attended = seated(island, rec);
   if (rec.pilot !== account) return;
   rec.pilot = null;

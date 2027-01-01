@@ -39,6 +39,18 @@ describe.skipIf(!D)('what a phone draws', () => {
     expect(s.said()).toEqual([]);
   }, 120_000);
 
+  it('the renderer that takes the place of one whose card is gone shows the ship and its pad at once', async () => {
+    const scene = sceneOf(defs, 'pad', () => GROUND);
+    const before = await stage(PLAIN);
+    await before.settle(scene);
+    const next = await stage(PLAIN);
+    for (let i = 0; i < 4; i++) await next.frame(scene, 1 / 60);
+    expect(next.craft.vessels.stats.things).toBe(1);
+    expect(next.craft.vessels.stats.triangles).toBeGreaterThan(before.craft.vessels.stats.triangles / 3);
+    expect(next.craft.site.stats.things).toBeGreaterThan(0);
+    expect(next.errors).toEqual([]);
+  }, 120_000);
+
   it('every craft is drawn where the memory is full, coarser, and as finely as ever once there is room', async () => {
     const s = await stage(PLAIN);
     const { memory } = s.r;

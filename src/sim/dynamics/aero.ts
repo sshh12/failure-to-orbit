@@ -3,16 +3,24 @@
  *
  * Sign convention used throughout: `V` is the velocity of a point of the vessel RELATIVE TO THE AIR (the
  * atmosphere co-rotates with the body). Drag opposes V.
+ *
+ * Left out: the lift of a slender body at a small angle, (base / side) sin 2a (NASA TN D-6996), which pushes a stack aside at its
+ * nose. What that costs: a stack a few degrees off the wind bends and drifts less than a real one, and a dropped stage comes
+ * down engines first about twice as fast as it should.
  */
-import type { MachTable } from '@/core/contracts/defs';
+import { PHYSICS_DT, type MachTable } from '@/core/contracts/defs';
 import type { ModuleAir } from '../modules/kind';
 import { airModules } from '../modules';
-import { AERO_AXISYM, AERO_CAPSULE, type AeroElem, type Structure } from '../vessel/structure';
+import { AERO_AXISYM, AERO_CAPSULE, AERO_LUMP, type AeroElem, type Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 
 export const FLAT_PLATE_CD = 1.28;
+/** Of a cylinder's length: how far from its middle the two points lie whose mean is that of the whole side (Gauss). */
+const SIDE_POINTS = 1 / (2 * Math.sqrt(3));
 /** Axial-force factor of a blunt capsule flying apex-first, relative to shield-first. */
 export const CAPSULE_APEX_FIRST_FACTOR = 0.6;
+/** Drag coefficient of a blunt capsule flying side on, over the area of its base. */
+const CAPSULE_BROADSIDE = 0.65;
 
 export function machLookup(table: MachTable, mach: number): number {
   const n = table.length;
@@ -72,7 +80,8 @@ function capsule(e: AeroElem, rho: number, vx: number, vy: number, vz: number, w
   let fz = fa * e.az;
   // Normal force: along the lateral component of the air's motion relative to the body (-V lateral).
   if (sinA > 1e-9) {
-    const cn = e.cn * Math.abs(2 * sinA * cosA);
+    // (Within 30 degrees of an end the measured lift is the whole of it; from there the side meets the wind more and more.)
+    const cn = e.cn * Math.abs(2 * sinA * cosA) + (CAPSULE_BROADSIDE * Math.max(0, sinA * sinA - 0.25)) / 0.75;
     const k = (-qA * cn) / sinA;
     fx += k * (tx - ta * e.ax);
     fy += k * (ty - ta * e.ay);
@@ -136,25 +145,44 @@ export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number,
         out.ty += az * fx - ax * fz;
         out.tz += ax * fy - ay * fx;
       }
-      // Cross-flow on the side area, at the centre of pressure.
-      const cx = ux - va * e.ax;
-      const cy = uy - va * e.ay;
-      const cz = uz - va * e.az;
-      const cl = Math.sqrt(cx * cx + cy * cy + cz * cz);
-      if (cl > 0) {
-        const k = -half * e.ld * e.cdCross * cl;
+      // Cross-flow on the side, half of it at each of two points about the centre of pressure: they feel the part's own turning,
+      // and brake it as the whole side would.
+      const arm = (SIDE_POINTS * e.ld) / e.diameter;
+      for (let end = -1; end <= 1; end += 2) {
+        const at = end * arm;
+        const sx = lx + at * e.ax;
+        const sy = ly + at * e.ay;
+        const sz = lz + at * e.az;
+        const cx = vx + (wy * sz - wz * sy) - va * e.ax;
+        const cy = vy + (wz * sx - wx * sz) - va * e.ay;
+        const cz = vz + (wx * sy - wy * sx) - va * e.az;
+        const k = -0.5 * half * e.ld * e.cdCross * Math.sqrt(cx * cx + cy * cy + cz * cz);
         const fx = k * cx;
         const fy = k * cy;
         const fz = k * cz;
         out.fx += fx;
         out.fy += fy;
         out.fz += fz;
-        out.tx += ly * fz - lz * fy;
-        out.ty += lz * fx - lx * fz;
-        out.tz += lx * fy - ly * fx;
+        out.tx += sy * fz - sz * fy;
+        out.ty += sz * fx - sx * fz;
+        out.tz += sx * fy - sy * fx;
       }
     } else if (e.kind === AERO_CAPSULE) {
       capsule(e, rho, ux, uy, uz, wx, wy, wz, out, lx, ly, lz);
+    } else if (e.kind === AERO_LUMP) {
+      // The air stops a part, it never throws it back: in air thick enough to do that within a step the drag is the one that
+      // is left at the step's end.
+      const c = half * e.area * Math.sqrt(ux * ux + uy * uy + uz * uz);
+      const f = -c / (1 + (c * PHYSICS_DT) / vessel.parts[e.part]!.def.dryMass);
+      const fx = f * ux;
+      const fy = f * uy;
+      const fz = f * uz;
+      out.fx += fx;
+      out.fy += fy;
+      out.fz += fz;
+      out.tx += ly * fz - lz * fy;
+      out.ty += lz * fx - lx * fz;
+      out.tz += lx * fy - ly * fx;
     } else {
       const vn = ux * e.ax + uy * e.ay + uz * e.az;
       const f = -half * e.area * FLAT_PLATE_CD * Math.abs(vn) * vn;

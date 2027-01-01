@@ -302,7 +302,7 @@ const place = frameRef(handle);
 const key = partKey(handle);
 const personOp: Codec<PersonOp> = union<PersonOp, 'op'>('op', {
   frame: { frame: place, p: milli, v: milli },
-  station: { key, item: handle, station: uint, from: tick },
+  station: { key, item: handle, path: handle, station: uint, from: tick },
   leave: { frame: place, p: milli },
   take: { carries: handleOrNull },
   hurt: { hurt: f32, cause: id },
@@ -417,4 +417,4 @@ const person: Codec<Person> = {
   },
   random: (g) => personOf(shown.random(g), g.int(0, 7), amounts.random(g)),
 };
-export const personKeyFields: Codec<Omit<PersonKeyMessage, 'type'>> = struct<Omit<PersonKeyMessage, 'type'>>({ tick: sint, presence: uint, person });
+export const personKeyFields: Codec<Omit<PersonKeyMessage, 'type'>> = struct<Omit<PersonKeyMessage, 'type'>>({ tick: sint, presence: uint, heard: uint, person });

@@ -315,10 +315,12 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       expect(Math.sqrt(Math.max(0, falling.distance ** 2 - falling.height ** 2))).toBeLessThan(padsOf(rg.u).get(`${SITE}/${PAD}`)!.keepOutRadius);
       await rg.fly(1);
       expect(l.rangeNotices()).toEqual([]);
-      // (THE CRASH LAW OF contact-docking's 9fbf205a, request universe-directory-46: a piece of the stack that came down
-      // before it, 'Meridian M-1', meets the ground by its whole speed and is destroyed there - an impact, not the range.)
-      expect(rg.fates.map((f) => [f.name, f.reason])).toEqual([['Launch clamps', 'recovered'], ['Meridian M-1', 'impact']]);
+      // (Whole: the air does not break a stack that falls back tail first.)
+      expect(rg.fates.map((f) => [f.name, f.reason])).toEqual([['Launch clamps', 'recovered']]);
       expect(rg.island(vesselId)?.stateOf(vesselId)).not.toBeNull();
+      // It drops its first stage as it falls, which goes on falling beside it.
+      rg.host.input('ann', { kind: 'command', vesselId, command: { kind: 'stage' } });
+      await rg.fly(3);
       // ANOTHER VEHICLE IS SEATED ON IT: the pad is another's from that moment, and the range acts at its next look.
       rg.u.connect('bob', 'BOB');
       const b = rg.u.spawn('bob', 2, { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'B' }, l.facts);
@@ -328,12 +330,13 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       await rg.fly(0.5);
       expect(l.rangeNotices().map((t) => t.startsWith('RANGE SAFETY'))).toEqual([false]);
       expect(rg.island(vesselId)?.stateOf(vesselId)).not.toBeNull();
-      await rg.fly(p.rangeWarning);
-      // (The destruct leaves the pieces of the stack, each falling on it too: the range destroys each, once.)
+      await rg.fly(p.rangeWarning + 0.5);
+      // (The stage falls on it too: the range destroys each piece, once.)
       const destroyed = pick(rg.seen, 'log').filter((e) => e.what === 'rangeSafety').map((e) => e.detail.split(' over ')[0]!);
-      expect(destroyed[0]).toBe(vesselId);
+      expect(destroyed.length).toBeGreaterThan(1);
+      expect(destroyed).toContain(vesselId);
       expect(new Set(destroyed).size).toBe(destroyed.length);
-      expect(destroyed.slice(1).every((id) => id.startsWith(`${vesselId}~`))).toBe(true);
+      expect(destroyed.every((id) => id === vesselId || id.startsWith(`${vesselId}~`))).toBe(true);
       expect(pick(rg.seen, 'notice').filter((n) => n.notice === 'range' && n.accountIds.includes('ann') && n.text.startsWith('RANGE SAFETY')).map((n) => n.text)).toEqual([`RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${PAD}`]);
     },
     240_000,
@@ -452,7 +455,8 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       expect(l.rangeNotices()).toEqual([]);
       // (bob flies to his craft: it stands on the pad for its stay, its pilot aboard.)
       rg.host.input('bob', { kind: 'controls', vesselId: seat.vesselId!, controls: controls({ throttle: 0 }), sasHold: null });
-      // IT TURNS AND COMES DOWN WHERE IT WENT UP.
+      // IT DROPS ITS FIRST STAGE, TURNS AND COMES DOWN WHERE IT WENT UP.
+      rg.host.input('ann', { kind: 'command', vesselId, command: { kind: 'stage' } });
       let apex = 0;
       // THE ALTITUDE OF EVERY PIECE OF THE LAUNCHER, slice by slice (contact-docking's
       // builder 2): the tumbling stack sheds pieces, and since vessel-to-vessel contact is real (the pair pass,
@@ -485,6 +489,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       await rg.fly(3);
       expect(new Set(l.rangeNotices().filter((text) => text.startsWith('RANGE SAFETY')))).toEqual(new Set([`RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${PAD}`]));
       const destroyed = pick(rg.seen, 'log').filter((e) => e.what === 'rangeSafety').map((e) => e.detail.split(' over ')[0]!);
+      expect(destroyed.length).toBeGreaterThan(1);
       expect(destroyed).toContain(vesselId);
       expect(new Set(destroyed).size).toBe(destroyed.length);
       expect(destroyed.every((id) => id === vesselId || id.startsWith(`${vesselId}~`))).toBe(true);

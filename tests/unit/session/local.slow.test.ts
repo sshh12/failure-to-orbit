@@ -1,10 +1,8 @@
 /**
  * LocalSession over the in-process universe (`createSession`, `createLocalSession`): a scripted flight on the
- * real tiles. Until session-switch these flights were compared, to the bit, with the
- * same flights on the single-clock host `World`, which is gone; what the first one pins is what both hosts
- * had on the day of the switch (2026-12-02: the same control ticks, steps, vessels, milestones and session
- * hash; the attended craft equal to the bit at every 25th control tick). The whole mission against the
- * trajectory guard is tests/unit/session/mission.test.ts and tests/mission (minutes).
+ * real tiles. The first is held to recorded numbers, to the bit: a change that moves a flight and is meant is
+ * written in here again. The whole mission against the trajectory guard is tests/unit/session/mission.test.ts
+ * and tests/mission (minutes).
  */
 import { describe, expect, it } from 'vitest';
 import { createLocalSession, createSession, LocalUniverseSession } from '@/session';
@@ -13,7 +11,7 @@ import { flyOn } from './helpers';
 import { hasAllTiles } from '../sim-island/lazyGround';
 
 describe.skipIf(!hasAllTiles())('the session over the in-process universe', () => {
-  it('the ascent to the first stage separation: the control ticks, steps, vessels, milestones and session hash the single-clock host had at the switch; one pilot on the live clock, every vessel a row', async () => {
+  it('the ascent to the first stage separation flies as recorded: control ticks, steps, vessels, milestones and session hash; one pilot on the live clock, every vessel a row', async () => {
     const local = await flyOn(createSession, 'lunar-direct', 'STAGE_SEP_1');
     expect(local.sim).toBeInstanceOf(LocalUniverseSession);
     expect(local.run.reason).toBe('until');
@@ -27,7 +25,7 @@ describe.skipIf(!hasAllTiles())('the session over the in-process universe', () =
       ['meridian-lunar~interstage-1', 'Meridian M-1', 'flying'],
     ]);
     expect(local.debris).toEqual([]);
-    expect(local.hash).toBe('96cd85e5183225f3');
+    expect(local.hash).toBe('e77c028f82ab3538');
     // The universe behind it: one pilot on the live clock, which reads the island's tick; every vessel a row.
     const s = local.sim as LocalUniverseSession;
     const u = s.directory;

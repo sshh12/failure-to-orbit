@@ -47,7 +47,7 @@ describe('U12: passive against passive is not simulated', () => {
 describe('U13: fate', () => {
   it('up to its horizon a passive vessel is passive and solid; its fate is an unattended run started when its pacing clock reaches the horizon', async () => {
     const rg = await rig();
-    const stage = debris(rg, 'stage', falling(rg));
+    const stage = debris(rg, 'stage', falling(rg), rg.u.liveTick(), 'ann');
     const horizon = rg.u.chains.get('stage')!.horizonTick!;
     expect(horizon).toBeGreaterThan(rg.u.liveTick());
     expect(stage.status).toBe('passive');

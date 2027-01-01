@@ -10,6 +10,7 @@
  * instance moves by one unit of the last place.
  */
 import type { Quat, Vec3 } from '@/core/math';
+import { newLodState, type LodState } from './lod';
 
 /** A pose relative to the camera, now and one frame ago (a vessel's `VesselPose`, a ghost's coasting pose). */
 export interface PosePair {
@@ -28,6 +29,51 @@ export interface ItemPose {
 }
 
 export const newItemPose = (): ItemPose => ({ originRelCam: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 }, prevOriginRelCam: { x: 0, y: 0, z: 0 }, prevQ: { x: 0, y: 0, z: 0, w: 1 } });
+
+/** What is kept of an item from picture to picture: its level, and where it stood in its thing (3x4 row by row, item -> vessel or body). */
+export interface ItemState extends LodState {
+  model: string;
+  /** The picture it was last drawn in, where it stood in that one and in the one before. */
+  frame: number;
+  now: Float64Array;
+  before: Float64Array;
+}
+
+export const newItemState = (): ItemState => ({ ...newLodState(), model: '', frame: -2, now: new Float64Array(12), before: new Float64Array(12) });
+
+/** Nothing on a thing moves this far (m) in a picture: what stands farther off than that is another item of the same model (a second broken leg). */
+const ANOTHER_ITEM_M = 3;
+
+/**
+ * Notes that an item stands at `rows` in its thing in picture `frame`, and says where it stood in the picture before: an arm, a
+ * leg, a nozzle moves in the thing it is on, and the temporal resolve looks for it where its velocity says it was. One that was
+ * not drawn then, or was another model (a pose may emit more items than the last did), has no motion of its own.
+ */
+export function stoodBefore(s: ItemState, frame: number, model: string, rows: Float64Array): Float64Array {
+  if (s.frame === frame && s.model === model) return s.before;
+  const known = s.frame === frame - 1 && s.model === model && Math.hypot(rows[3]! - s.now[3]!, rows[7]! - s.now[7]!, rows[11]! - s.now[11]!) < ANOTHER_ITEM_M;
+  const spare = s.before;
+  s.before = s.now;
+  s.now = spare;
+  s.now.set(rows);
+  if (!known) s.before.set(rows);
+  s.frame = frame;
+  s.model = model;
+  return s.before;
+}
+
+/** out = a * b, both 3x4 row by row. */
+export function rowsMul(out: Float64Array, a: Float64Array, b: Float64Array): void {
+  for (let r = 0; r < 12; r += 4) {
+    const x = a[r]!;
+    const y = a[r + 1]!;
+    const z = a[r + 2]!;
+    out[r] = x * b[0]! + y * b[4]! + z * b[8]!;
+    out[r + 1] = x * b[1]! + y * b[5]! + z * b[9]!;
+    out[r + 2] = x * b[2]! + y * b[6]! + z * b[10]!;
+    out[r + 3] = x * b[3]! + y * b[7]! + z * b[11]! + a[r + 3]!;
+  }
+}
 
 /** out = origin + rotate(q, p): `v3.add(origin, quat.rotate(q, p))`. */
 function place(out: Vec3, origin: Vec3, q: Quat, px: number, py: number, pz: number): void {

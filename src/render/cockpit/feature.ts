@@ -27,6 +27,7 @@ import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contra
 import { isPresentableVessel } from '@/core/access/presentable';
 import { cabinOf } from '@/core/access/snapshotAccess';
 import { mat3, mat4, quat, v3, type Quat, type Vec3 } from '@/core/math';
+import { startWorker } from '@/core/pageWorker';
 import { coreOf, createSceneBindings, MAX_BODIES, mipCount, nearestBody, PipelineSet, sunVisibilityAt, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { BALL_RADIUS_FRACTION } from '@/ui';
 import { displayVertices, sunRange, type CockpitModel, type LodName } from './build';
@@ -39,7 +40,7 @@ import { controlStates, instrumentSource, updateMemory, type ControlState, type 
 import { CabinLampMaps, LAMP_NEAR, lampMatrix } from './lampmap';
 import { cockpitLayouts, DETAIL_KINDS, loadCockpitLayout, MAX_WINDOWS } from './layout';
 import { CabinProbe, PROBE_DEPTH_FORMAT, PROBE_FORMAT } from './probe';
-import { cabinSources, castCabinRay, coveredWindows, floodLevel, floodLuminance, frameCoverage, glassTransmittance, MAX_CABIN_POLYS, sheathLuminance, type CabinPoly } from './lighting';
+import { cabinSources, castCabinRay, coveredWindows, floodLevel, floodLuminance, glassTransmittance, MAX_CABIN_POLYS, type CabinPoly } from './lighting';
 import { VERTEX_STRIDE } from './mesh';
 import { insideDistance, mouldOf } from './mould';
 import { bakeOcclusion, OCC_STRIDE, occlusionAt, occlusionBake, occlusionSources, type OcclusionBake, type VertexOcclusion } from './occlusion';
@@ -232,7 +233,7 @@ interface Cabin {
   /** What the upload's step under way has done (upload.ts): read and closed after each step. */
   acct: UploadAccount;
   gm: GpuModel | null;
-  /** What the upload has created so far (given back by a feature disposed before the last step). */
+  /** The worker that builds it, then what the upload has created so far: given back by a feature disposed before the last step. */
   made: { destroy(): void }[];
   /** Resolves with the interior when its geometry is in. */
   geometry: Promise<CockpitModel>;
@@ -406,7 +407,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
     cabins.set(layoutId, cabin);
     cabin.geometry = (async (): Promise<CockpitModel> => {
       const { layout: def, mould } = loadCockpitLayout(defs, layoutId);
-      const { build, atlas } = await requestCabin({ layoutId, layout: def, mould });
+      const { build, atlas } = await requestCabin({ layoutId, layout: def, mould }, cabin.made);
       // (The painted atlas is held until its last band is copied; a feature disposed before that closes it.)
       cabin.made.push({ destroy: () => atlas.close() });
       const model = cabinModel(build, def, mould);
@@ -862,7 +863,8 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
 
       // ---- cabin light
       const vesselPos = v3.add(vessel.rRoot, quat.rotate(vessel.q, part.localPos));
-      const sunVis = frame.sun.illuminance > 0 ? sunVisibilityAt(vesselPos, frame.snapshot, defs) : 0;
+      // (No sun in the cabin either while far ground keeps it from the craft.)
+      const sunVis = frame.sun.illuminance > 0 ? Math.min(sunVisibilityAt(vesselPos, frame.snapshot, defs), frame.sunShare) : 0;
       const sunPart = quat.rotateInv(q, frame.sun.dirRoot);
       // Windows another part of this vessel covers (the boost cover on the pad): they let nothing in.
       const covered = coveredWindows(
@@ -1000,18 +1002,8 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
       // four fifths of the cabin's triangles lie beside or behind the view), the reduced levels whole.
       const whole = model.mesh.ranges[lod]!;
       const viewProj = mat4.mul(frame.proj, frame.view);
-      // ---- the entry sheath in the panes, for the exposure meter (it cannot see the sheath, which is drawn in
-      // the transparent pass): what the panes show of it and the share of the frame they cover.
-      // (Not while the windows are shut: then nothing of the outside is seen.)
-      if (interiorView && vessel.aero.plasmaIntensity > 0 && !windowsShut) {
-        const rm = mat3.fromQuat(q);
-        const toRootP = (p: Vec3): Vec3 => ({ x: rm[0] * p.x + rm[1] * p.y + rm[2] * p.z + origin.x, y: rm[3] * p.x + rm[4] * p.y + rm[5] * p.z + origin.y, z: rm[6] * p.x + rm[7] * p.y + rm[8] * p.z + origin.z });
-        const open = model.windows.filter((_, i) => !covered[i]).map((w) => w.outline.map(toRootP));
-        const cover = frameCoverage(open, viewProj);
-        const T = glassTransmittance(model);
-        const L = sheathLuminance(model.layout.lighting.sheathHint, vessel.aero.plasmaIntensity) * ((T[0] + T[1] + T[2]) / 3);
-        if (cover > 0 && L > 0) coreOf(ctx).addEmissiveHint(L, cover, true);
-      }
+      // ---- the entry sheath in the panes: the exposure meter measures there how bright it is drawn.
+      if (interiorView && vessel.aero.plasmaIntensity > 0) coreOf(ctx).addEmissiveHint(0, 0, true);
       const runs = lod === 'lod0' ? visibleRuns(gm.chunks, viewProj, mat3.fromQuat(q), origin, (ablation & ABLATE.frustumCulling) === 0, ablatedFamilies) : [{ start: whole.start, count: whole.count }];
       active = { gm, lod, vessel, interiorView, centre, sun, runs };
       st.drawnTriangles = runs.reduce((n, r) => n + r.count, 0) / 3;
@@ -1262,9 +1254,10 @@ const DETAIL_FORMAT: GPUTextureFormat = 'rgba8unorm';
  * A cabin's geometry and its painted label atlas from a worker of its own (cabinWorker.ts): one request, one
  * answer whose arrays and atlas are transferred; the worker is ended with its answer.
  */
-function requestCabin(request: CabinRequest): Promise<{ build: CabinBuild; atlas: ImageBitmap }> {
+function requestCabin(request: CabinRequest, made: Cabin['made']): Promise<{ build: CabinBuild; atlas: ImageBitmap }> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` });
+    const worker = startWorker((Worker) => new Worker(new URL('./cabinWorker.ts', import.meta.url), { type: 'module', name: `cockpit-cabin-${request.layoutId}` }));
+    made.push({ destroy: () => worker.terminate() });
     worker.onmessage = (ev: MessageEvent<CabinAnswer>): void => {
       worker.terminate();
       if (ev.data.ok) resolve({ build: ev.data.build, atlas: ev.data.atlas });

@@ -96,6 +96,8 @@ export interface MapUpdateResult {
    * further belongs to the camera.
    */
   consumed: boolean;
+  /** The click that ended in this frame was on a line, a node or a ship: not on the ground behind it. */
+  took?: boolean;
   /**
    * Set on the frame the player double-clicks something: the app passes it to the map camera rig. v2: a
    * launch site (`siteId`) or a player (`accountId`: their craft) can be focused too.

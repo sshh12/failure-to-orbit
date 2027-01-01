@@ -67,6 +67,8 @@ const DIFFERENCES: readonly Difference[] = [
   { path: /^missionScenarioId$/, reason: "whose rules the active craft's objectives keep (B02 of docs/qa/v2/trailer-platform-feedback.md): a LocalSession states its craft's mission; a network session has no objectives on the wire and does not state the field (it is optional in the contract)" },
   { path: /^time\.(liveTick|offset|relation|clockId|clockKind|members|offers|maxRate|limitedBy)(\.|\[|$)/, reason: "the time strip is the lobby's: the live clock with its members, where a session of one has a clock of its own and nobody else (net.ts, `TimeView`)" },
   { path: /^warp\.(maxIndex|limitedBy)$/, reason: "the highest rate is what the pilot's clock grants (`ClockMessage.maxRate`), where a LocalSession reads its own warp ladder" },
+  { path: /^(viewer|people)$/, reason: 'who looks and who is about: the lobby has people in it, on foot and in their seats; practice has none yet' },
+  { path: /^standing$/, only: ['pad', 'ascent'], reason: 'what stands in the world and is no vessel (ships on their routes, vehicles on their stands): the world of the lobby has it, a session of one is alone in its own' },
   { path: /^vessels\[\]\.crafts\[\]\.ownerId$/, reason: 'a craft of the lobby has an owner (the account it was entered for); the craft of a session of one has none' },
   { path: /^vessels\[\]\.helm\.(accountId|callsign)$/, reason: 'the account that flies: of the lobby there, the one pilot of a session of one here' },
   { path: /^terrain\.pending$/, only: ['pad'], reason: 'a request for ground in flight at the instant of the snapshot: the two sessions asked their terrain at different instants' },
@@ -91,7 +93,7 @@ const DIFFERENCES: readonly Difference[] = [
   // (UNDER DRAG the conic is predicted again every 12 steps: counted from the first step of a LocalSession, on the
   // tick grid in a NetSession, so that two clients that watch one craft draw one line. The canopies' start is put on
   // that grid here (`ON_THE_GRID`), the two counts fall on the same ticks, and the patches agree as the others do.)
-  { path: /^readouts\.landingTarget\.predicted\./, only: ['reentry'], within: 1e-9, reason: 'the predicted impact point is the end of the predicted patch (below): its last digits' },
+  { path: /^readouts\.landingTarget\.predicted\./, only: ['translunar', 'reentry'], within: 1e-9, reason: 'the predicted impact point is the end of the predicted patch (below): its last digits' },
   { path: /^readouts\.target\.closestApproaches\[\]\.relSpeed$/, within: 1.5e-3, reason: 'an approach is searched to the second, over a window that begins where each session predicted: the speed turns by up to 9 m/s in one' },
   { path: /^readouts\.target\.closestApproaches\[\]\./, within: 1e-7, reason: 'the closest approaches are found on the predicted patches (below), to the resolution of the search in time' },
   { path: /^patches\.(current|planned)\[\]\.markers\[\]\./, within: 1.5e-3, reason: 'a marker of a closest approach is where the craft is at the instant the search found, to the second (as above): 8 km of a low orbit' },

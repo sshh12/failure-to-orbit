@@ -63,6 +63,10 @@ export function fixtureLibrary(live: DefLibrary): DefLibrary {
     if (def.id !== id) throw new Error(`fixtures/island-defs.json: the part under "${id}" is "${def.id}"`);
     const f = partFingerprint(def);
     if (f !== p.fingerprint) throw new Error(`fixtures/island-defs.json: part "${id}" has the fingerprint ${f}, the file states ${p.fingerprint} (the file was edited, or what the vessel codec fingerprints of a part changed)`);
+    // (What a fairing closes in is a shape, which the frozen file does not state: the live definition's. The bytes go on naming the
+    // definition by the fingerprint they were written under, which is kept for the object.)
+    const cover = live.parts[id]?.modules.find((m) => m.type === 'fairing')?.cover;
+    for (const m of def.modules) if (m.type === 'fairing' && cover) m.cover = cover;
     parts[id] = def;
   }
   return { ...live, parts, vehicles, assemblies: {} };

@@ -4,11 +4,14 @@
  * first routes; its shard is a worker isolate started when the process holds the lease.
  *
  *   start     the start check (15.2), and the isolate started: PREPARING until it has the definitions and the ground of
- *             the launch bodies; then STANDBY: healthy, the gateway refuses with `standby`, nothing is read or
- *             written. It asks for the lease every second.
+ *             the launch bodies; then STANDBY: healthy, the gateway refuses with `standby`, nothing is read,
+ *             and nothing written but what it flies. It asks for the lease every second.
  *   lease     the advisory lock taken: the schema, the token, the store read, the isolate told what the store held
  *             (the restore), and ACTIVE when it says `ready`.
- *   drain     (SIGTERM through the program entry, or the stack's stop message) the gateway refuses new sockets,
+ *   leaving   (SIGTERM through the program entry, or the stack's stop message, while a server of another flight version waits)
+ *             the role stays ACTIVE until nothing is under way, or its time is up (`./leaving.ts`). Then, and at once in
+ *             every other case:
+ *   drain     the gateway refuses new sockets,
  *             the shard freezes every clock at a tick boundary and checkpoints every island, the last batch is
  *             made durable, the sessions are told and closed, the lease is released. The freeze is logged.
  *   recover   the lease session is gone or a batch could not be written (Postgres restarted under the live
@@ -20,11 +23,10 @@
  *             (the platform's restart policy starts it again, and it recovers from the store: the
  *             whole-universe crash of 15.4).
  *
- * Routes: POST /api/account (a new account with its device key), GET /ops.json and the operator's fault
- * command behind the operator's token and switch. server/ imports nothing of deploy/: what the entry hands a
- * role is typed here by its shape.
+ * Routes: the publisher's documents, the API's, and the operator's (`./opsRoutes.ts`). server/ imports nothing of
+ * deploy/: what the entry hands a role is typed here by its shape.
  */
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import type pg from 'pg';
@@ -33,26 +35,31 @@ import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type StatusDocument, type Uni
 import type { PackList } from '@/core/contracts/terrain';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
-import { Api } from '../api/api';
+import { Api, mostBytes } from '../api/api';
+import { FieldReports } from '../api/fieldReports';
 import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
+import { readWanted, sayWanted, WANTED_EVERY_MS } from '../db/handover';
 import { Lease } from '../db/lease';
 import { databaseTrouble, Db } from '../db/pool';
-import { lobbyVersion, openSchema, startCheck } from '../db/schema';
+import { FLIGHT_VERSION, lobbyVersion, openSchema, startCheck } from '../db/schema';
 import { LeaseLost, PgStore } from '../db/store';
-import { AdmissionQueue } from '../gate/admission';
+import { AdmissionQueue, LoadGate } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
 import { gameHealth, type GameState, type HealthAnswer } from '../health';
+import { Ledger } from '../ledger';
 import { Meter } from '../meter';
 import { Accounts } from '../gate/identity';
-import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
-import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
+import type { CensusAnswer, FromShard, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
 import { PREFLIGHT, Publisher, type DocumentSource } from '../pub/publisher';
+import type { UniverseFigures } from '../shard/figures';
 import { ShardHost, type ShardInit } from '../shard/host';
 import { dropPageCache } from '../shard/tileCache';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
-import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
+import { billedMemory, heldMemory, UsageMeter, usageSince, type Ran } from '../usage';
 import { IdleServer } from './idle';
+import { atMost, Leaving } from './leaving';
+import { OpsRoutes, readJson } from './opsRoutes';
 
 interface LoggerLike {
   info(event: string, fields?: Record<string, unknown>): void;
@@ -90,26 +97,10 @@ type State = GameState;
 /** While the universe sleeps: how often its up-time is written, and how often the writer is watched, ms. */
 const ASLEEP_BEAT_MS = 60_000;
 const ASLEEP_WATCH_MS = 5000;
+/** Of the time the platform gives a server that is told to stop, what is kept for its freeze and its last batch, s. */
+const DRAIN_LAST_S = 20;
 /** How long an isolate that is about to be ended for its silence is given to say where it stands, ms (it takes about one). */
 const WHEREABOUTS_WAIT_MS = 500;
-
-function send(res: http.ServerResponse, status: number, body: unknown): true {
-  const b = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-  res.end(b);
-  return true;
-}
-
-async function readJson(req: http.IncomingMessage, maxBytes: number): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error('the request body is too large');
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
 
 const gameRole = {
   kind: 'service' as const,
@@ -144,17 +135,11 @@ const gameRole = {
     /** Batches the shard marked `now` (flush-now, 15.1), and when the isolate last reported (`performance.now()`). */
     let flushNows = 0;
     let metricsAt = performance.now();
-    // THE OPERATOR'S DOOR (review 1, finding 11): the token is compared in constant time (over digests, so that
-    // neither its length nor its first wrong character is in the timing), and a wrong one is counted.
-    const tokenDigest = settings.opsToken === null ? null : createHash('sha256').update(settings.opsToken).digest();
-    const door = { refused: 0 };
-    const operatorToken = (given: string | string[] | undefined): boolean => {
-      if (tokenDigest !== null && typeof given === 'string' && timingSafeEqual(createHash('sha256').update(given).digest(), tokenDigest)) return true;
-      door.refused++;
-      return false;
-    };
     // THE ADMISSION QUEUE (server/gate/admission.ts): one for the process's life, whichever gateway asks it.
-    const admissionQueue = new AdmissionQueue(settings.admissionQueue);
+    const admission = { cap: settings.admissionCap, queue: new AdmissionQueue(settings.admissionQueue), load: new LoadGate(settings.admissionLoad) };
+    const ledger = new Ledger(() => Date.now());
+    /** What the universe held when it was last at rest. */
+    let figures: UniverseFigures | null = null;
     const socketsBeforeWelcome = { total: settings.socketsBeforeWelcome, perAddress: settings.socketsBeforeWelcomePerAddress };
     const up = { ms: 0, at: performance.now(), runs: false };
     // THE MAIN THREAD'S TIME (16.1: its utilisation is the trigger for stage 2), and what of it the writer, the
@@ -173,17 +158,23 @@ const gameRole = {
       const c = process.cpuUsage();
       return (c.user + c.system) / 1e6;
     };
-    const usage = new UsageMeter({ service: settings.service, now: () => Date.now(), memory: billedMemory, cpuSeconds, egress: () => egressBytes });
+    let ran: Ran = 'asleep';
+    const usage = new UsageMeter({ service: settings.service, now: () => Date.now(), memory: billedMemory, cpuSeconds, egress: () => egressBytes, ran: () => ran });
     usage.sample();
+    /** Whom the process runs for from here (`UsageMeter`): the time until now was the other's. */
+    const runsFor = (whom: Ran): void => {
+      if (whom === ran) return;
+      usage.sample();
+      ran = whom;
+      usage.sample();
+    };
     // (6.2: a metrics sample every 30 s while nothing else asks.)
     const usageTimer = setInterval(() => {
       usage.sample();
       idle.sample();
+      lookAtLoad();
     }, 30_000);
     usageTimer.unref();
-    const admission = { cap: settings.admissionCap };
-    let workspace: { at: string; reading: unknown } | null = null;
-    let databaseBytes: { at: number; bytes: number } | null = null;
     const asks = new Map<number, (data: unknown) => void>();
     let nextAsk = 1;
     let onFrozen: (() => void) | null = null;
@@ -439,8 +430,7 @@ const gameRole = {
     const shardExit = (code: number): void => {
       if (state !== 'draining' && state !== 'stopped') die('the shard isolate ended', { code });
     };
-    const heapLimitMb = Number(ctx.env.ISOLATE_HEAP_MB ?? 1024);
-    const shard = new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
+    const shard = new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb: settings.isolateHeapMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
 
     const upNow = (): number => (up.runs ? up.ms + (performance.now() - up.at) : up.ms);
     const setUp = (ms: number, runs: boolean): void => {
@@ -482,7 +472,7 @@ const gameRole = {
         const t = setTimeout(fn, ms);
         return () => clearTimeout(t);
       },
-      busy: () => (state !== 'active' ? `the role is ${state}` : (gateway?.stats.sockets ?? 0) > 0 ? 'a socket is open' : asks.size > 0 ? 'a question is open' : null),
+      busy: () => (state !== 'active' ? `the role is ${state}` : (gateway?.stats.sockets ?? 0) > 0 ? 'a socket is open' : asks.size > 0 ? 'a question is open' : leaving.waits ? 'a deploy waits for what is under way' : null),
       storeAway: () => state === 'recovering',
       ask: (aheadMs) => shard.send({ t: 'sleep', aheadMs }, true),
       end: async () => {
@@ -495,6 +485,8 @@ const gameRole = {
         await shard.terminate();
         await planning.stop();
         metrics = null;
+        runsFor('asleep');
+        lookAtLoad();
         // THE REST OF THE MEMORY. This thread's heap is collected when it grows, and asleep it does not: up to 50 MB of the
         // hours awake would stay. (`--expose-gc` is the image's.) The next wake reads the tiles from the disk again.
         globalThis.gc?.({ type: 'major', execution: 'sync', flavor: 'last-resort' });
@@ -518,6 +510,30 @@ const gameRole = {
       log,
     });
     const ended = (): boolean => state === 'draining' || state === 'stopped';
+    function lookAtLoad(): void {
+      const load = { passP95Ms: metrics?.passP95 ?? null, memory: heldMemory() };
+      if (!admission.load.look(load)) return;
+      if (admission.load.why !== null) log.warn('admission-shut', { why: admission.load.why });
+      else log.info('admission-open', load);
+    }
+    // A DEPLOY OF ANOTHER FLIGHT VERSION WAITS for what is in the air or under thrust (./leaving.ts).
+    const leaving = new Leaving({
+      flight: FLIGHT_VERSION,
+      wanted: () => readWanted(db),
+      maxS: settings.drainMaxS,
+      lastS: DRAIN_LAST_S,
+      now: () => Date.now(),
+      timer: (ms, fn) => {
+        const t = setTimeout(fn, ms);
+        return () => clearTimeout(t);
+      },
+      stay: (untilMs) => {
+        const untilUpMs = upNow() + (untilMs - Date.now());
+        tellUniverse({ t: 'leave', untilUpMs });
+        gateway?.noticeToAll(() => ({ type: 'notice', kind: 'draining', text: `The server is about to be updated: no more ships are put on a pad until then. It goes as soon as nothing is in the air or under thrust, ${atMost(untilUpMs - upNow())}. A ship that still flies then is put back to where it last stood or coasted.`, untilUpMs }));
+      },
+      log,
+    });
     /** The isolate of a wake has its library and its ground: the universe comes back from the store, at the up-time it is now. A database that is away is waited for. */
     async function comeBack(): Promise<void> {
       while (!ended()) {
@@ -563,11 +579,20 @@ const gameRole = {
           metricsAt = performance.now();
           setUp(m.metrics.upMs, !m.metrics.frozen);
           idle.metrics(m.metrics.rest, m.metrics.sessions);
+          runsFor(m.metrics.sessions > 0 ? 'people' : 'alone');
+          lookAtLoad();
+          return;
+        case 'deed':
+          ledger.add(m.event, m.fields);
+          return;
+        case 'underWay':
+          leaving.underWay(m.vessels);
           return;
         case 'slept':
           if (ended()) return;
           universeStands = false;
           atRest = { live: m.live, upMs: m.upMs };
+          figures = m.figures;
           void idle.slept(m.wakes);
           return;
         case 'awake':
@@ -600,8 +625,9 @@ const gameRole = {
             sent: (bytes, address) => sentOn('sockets', bytes, address),
             log: (event, fields) => log.info(event, fields),
             timed: (section, ms) => meter.add(section, ms),
-            admissionCap: () => admission.cap,
-            admission: admissionQueue,
+            admissionCap: () => admission.load.cap(admission.cap, gateway?.stats.online ?? 0),
+            busy: () => admission.load.why !== null,
+            admission: admission.queue,
             socketsBeforeWelcome,
             authPerAddressMinute: settings.authPerAddressMinute,
           });
@@ -614,9 +640,13 @@ const gameRole = {
             return;
           }
           if (state !== 'preparing') return;
-          state = to('standby');
-          log.info('prepared', { groundMs: Math.round(m.ms), sinceStartMs: Date.now() - startedAt, tiles: tileOrigin.kind });
-          void acquire();
+          // (Said before it is healthy: whoever holds the lease is told to go as soon as it is.)
+          void sayWhatItFlies().then(() => {
+            if (state !== 'preparing') return;
+            state = to('standby');
+            log.info('prepared', { groundMs: Math.round(m.ms), sinceStartMs: Date.now() - startedAt, tiles: tileOrigin.kind });
+            void acquire();
+          });
           return;
         case 'waiting':
           // (Its thread is alive: not the silence `watchIsolate` ends a process for, where its start or its wake stands for this read.)
@@ -696,7 +726,7 @@ const gameRole = {
     const restingDocument = (): LiveAnswer => {
       if (atRest === null) throw new Error('the universe is being started');
       const { live, upMs } = atRest;
-      return { ...live, lobby: { ...live.lobby, liveTick: live.lobby.liveTick + ((upNow() - upMs) * TICKS_PER_SECOND) / 1000 } };
+      return { ...live, lobby: { ...live.lobby, liveTick: live.lobby.liveTick + Math.floor(((upNow() - upMs) * TICKS_PER_SECOND) / 1000) } };
     };
     const documentsAtRest: DocumentSource = {
       live: async () => restingDocument(),
@@ -712,7 +742,7 @@ const gameRole = {
       now: () => Date.now(),
       source: () => (state !== 'active' && state !== 'recovering' ? null : idle.level === 'awake' ? documents : documentsAtRest),
       state: publicState,
-      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
+      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash, tiles, softCap: admission.cap, busy: admission.load.why !== null, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
       liveSession,
       encodeCensus: (document) => encodeDocument(document),
       sent: (bytes, address, anonymous) => sentOn(anonymous ? 'documents' : 'documents.session', bytes, address),
@@ -721,6 +751,7 @@ const gameRole = {
       settings: settings.api,
       now: () => Date.now(),
       accounts,
+      field: new FieldReports(write),
       open: () => state === 'active',
       lobbies: () => publisher.lobbies(),
       liveSession,
@@ -732,45 +763,11 @@ const gameRole = {
       plan: (body: string, scope: string) => planning.handle(body, scope),
       accountOf: (token) => gateway?.accountOfToken(token) ?? null,
     });
-    const budgetLines = (): BudgetLine[] => [
-      { route: 'documents', usedBytes: publisher.day.used, budgetBytes: publisher.day.bytesPerDay, refused: publisher.day.refused, spentDaysInWeek: publisher.day.spentInWeek(), whenSpent: 'Anonymous public documents: pollAfterS at its maximum from half of it, 429 once it is spent; a live session is still served.' },
-      { route: 'api', usedBytes: api.day.used, budgetBytes: api.day.bytesPerDay, refused: api.day.refused, spentDaysInWeek: api.day.spentInWeek(), whenSpent: 'Anonymous API routes: 429 once it is spent; a live session is still served.' },
-    ];
-    /** The database's own size (the trigger of the volume, 16.2), asked at most once a minute. */
-    const databaseSize = async (): Promise<number | null> => {
-      if (state !== 'active') return databaseBytes?.bytes ?? null;
-      if (databaseBytes && Date.now() - databaseBytes.at < 60_000) return databaseBytes.bytes;
-      try {
-        const n = await db.use('reader', async (c) => Number((await c.query<{ n: string }>('select pg_database_size(current_database()) as n')).rows[0]!.n));
-        databaseBytes = { at: Date.now(), bytes: n };
-        return n;
-      } catch {
-        return databaseBytes?.bytes ?? null;
-      }
-    };
-    /** What the operator reads of cost, budgets and triggers (27): a sample is taken at every read. */
-    const operatorView = async () => {
-      usage.sample();
-      const cost = costOf(usage.month(), settings.prices);
-      const facts = publisher.lastFacts;
-      const budgets = budgetLines();
-      const triggers = triggersOf({
-        mainThreadUtilisation: meter.rate().seconds > 0 ? meter.rate().utilisation : null,
-        shardBusy: metrics ? metrics.busy : null,
-        online: gateway?.stats.online ?? 0,
-        admissionCap: admission.cap,
-        refusedFull: gateway?.stats.refusedFull ?? 0,
-        publisherStretchedS: publisher.stretchedForS(),
-        publisherReaders: publisher.readers(),
-        passive: facts?.passive ?? null,
-        objectCap: facts?.objectCap ?? null,
-        pressureStart: facts?.pressureStart ?? null,
-        databaseBytes: await databaseSize(),
-        cost,
-        budgets,
-      });
-      return { cost, budgets, triggers };
-    };
+    const ops = new OpsRoutes({
+      name: ctx.name, build: ctx.build.buildId, instance, startedAt, settings, log, idle, leaving, ledger, meter, usage, egressBytes, cpuSeconds, publisher, api, planning, accounts, store, db, lease, shard, ask, seed, addressOf,
+      admission,
+      now: () => ({ state, gateway, metrics, ready, rules, defsHash, asideRows, foreignTails, versions, lastDrain, recovery, lastRecovery, recoveries, stalls, flushNows, silentMs: silence.ms, figures }),
+    });
 
     const watchEveryMs = Math.max(10, Math.min(50, settings.durableBoundMs / 5));
     function watch(everyMs: number): void {
@@ -782,11 +779,18 @@ const gameRole = {
       stallTimer.unref();
     }
 
+    let wantedAt = -Infinity;
+    /** Whoever holds the lease learns from it whether its flights go on in this build (../db/handover.ts). */
+    async function sayWhatItFlies(): Promise<void> {
+      wantedAt = performance.now();
+      await sayWanted(db).catch((e: unknown) => log.warn('wanted-unsaid', { error: (e as Error).message }));
+    }
     async function acquire(): Promise<void> {
       pollTimer = null;
       if (state !== 'standby') return;
       try {
         if (!(await lease.tryLock())) {
+          if (performance.now() - wantedAt >= WANTED_EVERY_MS) await sayWhatItFlies();
           pollTimer = setTimeout(() => void acquire(), settings.standbyPollMs);
           return;
         }
@@ -798,8 +802,7 @@ const gameRole = {
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
         await store.open();
         // THE MONTH TO DATE AND TODAY'S USE OF THE BYTE BUDGETS ARE READ BACK (27): a rollout or a crash resets neither.
-        const month = new Date();
-        usage.restore(await store.readUsage(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1)));
+        usage.restore(await store.readUsage(usageSince(Date.now())));
         publisher.day.restore(usage.today('documents'));
         api.day.restore(usage.today('api'));
         const stored = await store.read();
@@ -885,202 +888,11 @@ const gameRole = {
       }
       if (p.startsWith('/api/') || p === '/packs.json') {
         let body: unknown;
-        // (A plan request carries the states it asks about: its body may be sixteen times an account request's.)
-        if (req.method === 'POST') body = await readJson(req, p === '/api/plan' ? 65_536 : 4096).catch(() => undefined);
+        if (req.method === 'POST') body = await readJson(req, mostBytes(p)).catch(() => undefined);
         const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address: addressOf(req), acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
         if (r) return plain(res, r);
       }
-      if (p === '/metrics' || p === '/ops' || p === '/ops.json' || p.startsWith('/ops/')) {
-        if (!operatorToken(req.headers['x-ops-token'])) {
-          res.writeHead(404, { 'Content-Length': '0', 'Cache-Control': 'no-store' }).end();
-          return true;
-        }
-        if (p === '/metrics') {
-          // TOKEN-PROTECTED METRICS AS PROMETHEUS TEXT (27).
-          const view = await operatorView();
-          const mem = process.memoryUsage();
-          const rate = meter.rate();
-          const commit = store.stats.commitMs.slice().sort((a, b) => a - b);
-          const one = (value: number | null) => [{ value }];
-          const text = metricsText([
-            { name: 'fto_state', help: 'The role\'s state (1 for the state it is in).', type: 'gauge', samples: [{ labels: { state }, value: 1 }] },
-            { name: 'fto_level', help: 'Whether the universe is awake (1 for the level it is at).', type: 'gauge', samples: [{ labels: { level: idle.numbers.level }, value: 1 }] },
-            { name: 'fto_level_memory_bytes', help: 'Memory at the last sample of each level, bytes.', type: 'gauge', samples: [{ labels: { level: 'awake' }, value: idle.numbers.awakeBytes }, { labels: { level: 'asleep' }, value: idle.numbers.asleepBytes }] },
-            { name: 'fto_wakes_total', help: 'Wakes of the sleeping server, by what woke it.', type: 'counter', samples: Object.entries(idle.numbers.wakes).map(([why, value]) => ({ labels: { why }, value })) },
-            { name: 'fto_wake_ms', help: 'How long the last wake took, ms.', type: 'gauge', samples: one(idle.numbers.lastWakeMs) },
-            { name: 'fto_awake_without_people_s', help: 'How long the universe has been awake with nobody connected, s.', type: 'gauge', samples: one(idle.numbers.aloneS) },
-            { name: 'fto_forced_rest_total', help: 'Vessels put to rest because nobody was there and they would not come to rest.', type: 'counter', samples: one(idle.numbers.forcedRests) },
-            { name: 'fto_online', help: 'Sessions whose socket stands.', type: 'gauge', samples: one(gateway?.stats.online ?? 0) },
-            { name: 'fto_admission_cap', help: 'The admission cap (absent: lifted).', type: 'gauge', samples: one(admission.cap) },
-            { name: 'fto_admission_refused_total', help: 'New sessions refused full.', type: 'counter', samples: one(gateway?.stats.refusedFull ?? 0) },
-            { name: 'fto_islands', help: 'Islands the shard holds.', type: 'gauge', samples: one(metrics?.islands ?? null) },
-            { name: 'fto_live_tick', help: 'The live clock\'s tick.', type: 'gauge', samples: one(metrics?.liveTick ?? null) },
-            { name: 'fto_main_thread_utilisation', help: 'The main thread\'s share of a core over the last minute (the trigger for stage 2 at 0.5).', type: 'gauge', samples: one(rate.seconds > 0 ? rate.utilisation : null) },
-            { name: 'fto_main_thread_ms_per_s', help: 'Milliseconds a second of the main thread by section.', type: 'gauge', samples: Object.entries(rate.msPerS).map(([section, value]) => ({ labels: { section }, value })) },
-            { name: 'fto_shard_busy', help: 'The isolate\'s share of its time in passes over the last second.', type: 'gauge', samples: one(metrics?.busy ?? null) },
-            { name: 'fto_shard_pass_p99_ms', help: 'The 99th percentile of a pass, ms.', type: 'gauge', samples: one(metrics?.passP99 ?? null) },
-            { name: 'fto_terrain_standing', help: 'Islands that stand now for ground that is not in.', type: 'gauge', samples: one(metrics?.ground.waits.standing ?? null) },
-            { name: 'fto_terrain_wait_ms_total', help: 'Time islands stood for ground that was not in, ms.', type: 'counter', samples: one(metrics?.ground.waits.ms ?? null) },
-            { name: 'fto_terrain_waits_total', help: 'Waits of an island for ground, and those that put it behind.', type: 'counter', samples: [{ labels: { behind: 'all' }, value: metrics?.ground.waits.waits ?? null }, { labels: { behind: 'yes' }, value: metrics?.ground.waits.behind ?? null }] },
-            { name: 'fto_memory_bytes', help: 'Memory: billed (the cgroup\'s memory.current where there is one, else the resident set), resident, heaps.', type: 'gauge', samples: [{ labels: { kind: 'billed', source: usage.memorySource }, value: usage.lastMemoryBytes }, { labels: { kind: 'rss' }, value: mem.rss }, { labels: { kind: 'main_heap' }, value: mem.heapUsed }, { labels: { kind: 'isolate_heap' }, value: metrics?.heapUsedBytes ?? null }, { labels: { kind: 'tile_store' }, value: metrics?.terrain?.bytes ?? null }] },
-            { name: 'fto_cpu_seconds_total', help: 'CPU seconds of the process, every thread.', type: 'counter', samples: one(cpuSeconds()) },
-            { name: 'fto_egress_bytes_total', help: 'Bytes sent by route since the start.', type: 'counter', samples: Object.entries(egressBytes).map(([route, value]) => ({ labels: { route }, value })) },
-            { name: 'fto_egress_budget_used_bytes', help: 'Bytes of today\'s anonymous budget used, by route.', type: 'gauge', samples: view.budgets.map((b) => ({ labels: { route: b.route }, value: b.usedBytes })) },
-            { name: 'fto_egress_budget_bytes', help: 'The daily anonymous byte budget, by route.', type: 'gauge', samples: view.budgets.map((b) => ({ labels: { route: b.route }, value: b.budgetBytes })) },
-            { name: 'fto_publisher_requests_total', help: 'Requests for public documents.', type: 'counter', samples: one(publisher.stats.requests) },
-            { name: 'fto_publisher_refused_total', help: 'Requests for public documents refused, by reason.', type: 'counter', samples: [{ labels: { reason: 'rate' }, value: publisher.stats.refusedRate }, { labels: { reason: 'bytes' }, value: publisher.stats.refusedBytes }, { labels: { reason: 'address' }, value: publisher.stats.refusedAddress }, { labels: { reason: 'unavailable' }, value: publisher.stats.unavailable }] },
-            { name: 'fto_publisher_builds_total', help: 'Documents built by the directory.', type: 'counter', samples: one(publisher.stats.builds) },
-            { name: 'fto_publisher_poll_after_s', help: 'What a document built now tells its readers.', type: 'gauge', samples: one(publisher.pollAfterS()) },
-            { name: 'fto_publisher_readers', help: 'Readers polling the public documents, estimated.', type: 'gauge', samples: one(publisher.readers()) },
-            { name: 'fto_store_transactions_total', help: 'Transactions of the batch writer.', type: 'counter', samples: one(store.stats.transactions) },
-            { name: 'fto_store_commit_p99_ms', help: 'Commit latency of the last transactions, 99th percentile, ms.', type: 'gauge', samples: one(commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null) },
-            { name: 'fto_store_batches_waiting', help: 'Batches not yet written.', type: 'gauge', samples: one(store.stats.waiting) },
-            { name: 'fto_recoveries_total', help: 'Losses of the database lived through.', type: 'counter', samples: one(recoveries) },
-            { name: 'fto_cost_usd', help: 'This service\'s own lines at list prices: month to date, and projected to 730 hours.', type: 'gauge', samples: (['memory', 'cpu', 'egress', 'total'] as const).flatMap((line) => [{ labels: { line, span: 'month_to_date' }, value: view.cost[line] }, { labels: { line, span: 'projected' }, value: view.cost.projected[line] }]) },
-            { name: 'fto_trigger_value', help: 'A threshold an alert would watch: its value.', type: 'gauge', samples: view.triggers.map((t) => ({ labels: { name: t.name }, value: t.value })) },
-            { name: 'fto_trigger_threshold', help: 'A threshold an alert would watch: the threshold.', type: 'gauge', samples: view.triggers.map((t) => ({ labels: { name: t.name }, value: t.threshold })) },
-            { name: 'fto_trigger_met', help: '1 while the value is at or past its threshold.', type: 'gauge', samples: view.triggers.map((t) => ({ labels: { name: t.name }, value: t.met ? 1 : 0 })) },
-          ]);
-          const b = Buffer.from(text);
-          res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store' });
-          res.end(b);
-          return true;
-        }
-        if (p === '/ops') {
-          // THE OPERATOR'S PAGE AS TEXT: what an alert would have said, beside its threshold (27).
-          const view = await operatorView();
-          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), idle: idle.lines(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: recovery ? null : await store.keptAside() } }));
-          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store' });
-          res.end(b);
-          return true;
-        }
-        if (p === '/ops/workspace' && req.method === 'POST') {
-          // The workspace reading that `deploy/stage.mjs status --push` posts (27): kept as posted, shown with its date.
-          const reading = await readJson(req, 65_536).catch(() => undefined);
-          if (reading === undefined) return send(res, 400, { error: 'The request is not JSON' });
-          workspace = { at: new Date().toISOString(), reading };
-          return send(res, 200, { kept: true, at: workspace.at });
-        }
-        if (p === '/ops/accounts' && req.method === 'POST') {
-          // BULK ACCOUNT PROVISIONING (26: load-test bots share addresses). Refused unless the operator switch is on.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 503, { error: 'standby' });
-          const body = (await readJson(req, 4_000_000).catch(() => undefined)) as { accounts?: unknown } | undefined;
-          if (!body || !Array.isArray(body.accounts) || body.accounts.length > 5000) return send(res, 400, { error: 'accounts: [{ callsign, publicKey }] is needed (at most 5,000)' });
-          const made: unknown[] = [];
-          for (const a of body.accounts as { callsign?: unknown; publicKey?: unknown }[]) {
-            if (typeof a?.callsign !== 'string' || typeof a.publicKey !== 'string') {
-              made.push({ error: 'callsign and publicKey (base64) are needed' });
-              continue;
-            }
-            const r = await accounts.create(a.callsign, new Uint8Array(Buffer.from(a.publicKey, 'base64')), 'operator', Date.now(), true);
-            made.push(r.ok ? { accountId: r.accountId, callsign: r.callsign } : { error: r.reason });
-          }
-          log.warn('bulk-accounts', { asked: body.accounts.length, made: made.filter((m) => !(m as { error?: string }).error).length });
-          return send(res, 200, { accounts: made });
-        }
-        if (p === '/ops/seed' && req.method === 'POST') {
-          // THE SEEDING STEP: fixtures no flight over the wire can make (a parked ship, a parked assembly, a piece of
-          // debris), marked seeded. Refused unless the operator switch is on: never on production.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 503, { error: 'standby' });
-          const body = (await readJson(req, 1_000_000).catch(() => undefined)) as { seeds?: unknown } | undefined;
-          if (!body || !Array.isArray(body.seeds) || body.seeds.length === 0 || body.seeds.length > 500) return send(res, 400, { error: 'seeds: [{ form: "vehicles" | "row", ... }] is needed (at most 500)' });
-          try {
-            const answer = await seed(body.seeds as Seed[]);
-            log.warn('seeded', { asked: body.seeds.length, made: answer.made.filter((m) => m.ok).length, tick: answer.tick });
-            return send(res, 200, answer);
-          } catch (e) {
-            return send(res, 504, { error: (e as Error).message });
-          }
-        }
-        if (p === '/ops/admission' && req.method === 'POST') {
-          // THE ADMISSION CAP LIFTED OR SET AT RUN TIME (a rehearsal's compute ramps). Refused unless the operator switch is on.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          const body = (await readJson(req, 1024).catch(() => undefined)) as { cap?: unknown } | undefined;
-          if (!body || !(body.cap === null || (typeof body.cap === 'number' && Number.isInteger(body.cap) && body.cap >= 1))) return send(res, 400, { error: 'cap: a whole number of sessions, or null to lift it' });
-          log.warn('admission-cap', { from: admission.cap, to: body.cap });
-          admission.cap = body.cap;
-          return send(res, 200, { cap: admission.cap });
-        }
-        if (p === '/ops.json') {
-          const view = await operatorView();
-          let islands: IslandLine[] | null = null;
-          let universe: unknown = null;
-          // (The page does not wake the universe it asks about: what sleeps is not asked.)
-          if (idle.level === 'awake' && (state === 'active' || state === 'recovering')) {
-            try {
-              universe = await ask('state');
-              islands = (universe as { islands: IslandLine[] }).islands;
-            } catch (e) {
-              universe = { error: (e as Error).message };
-            }
-          }
-          const commit = store.stats.commitMs.slice().sort((a, b) => a - b);
-          const lag = store.stats.lagMs.slice().sort((a, b) => a - b);
-          const mem = process.memoryUsage();
-          return send(res, 200, {
-            role: ctx.name,
-            instance,
-            build: ctx.build.buildId,
-            state,
-            idle: idle.view(),
-            rules: ready ? { id: rules.id, version: rules.version } : null,
-            defsHash,
-            uptimeS: (Date.now() - startedAt) / 1000,
-            lease: lease.stats,
-            connections: db.open,
-            ready: ready ? { restored: ready.restored, restoreMs: ready.restoreMs, outageMs: ready.outageMs, islands: ready.islands, restoredInexact: ready.restoredInexact } : null,
-            // The decode sweep of this start: what was decoded and how many rows were refused.
-            decodeSweep: ready?.sweep ? { ...ready.sweep, refused: ready.sweep.refused.length, unread: ready.sweep.unread.length } : null,
-            // Rows no start could read: of this start by name, and how many the store keeps in all.
-            setAside: { now: asideRows.slice(0, 200), kept: await store.keptAside() },
-            foreignTails,
-            versions,
-            lastDrain,
-            recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, error: recovery.error, forMs: performance.now() - recovery.t0 } : null },
-            // (`lag*`: hand-over to durable of each transaction's oldest batch, over the last 512: what a kill can roll back, less a control tick.)
-            store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
-            gateway: gateway ? { ...gateway.stats, inputs: gateway.inputs, bytesByClass: gateway.bytesByClass, bucketsKept: gateway.bucketsKept, limitsKept: gateway.limitsKept, sessions: gateway.sessionLines() } : null,
-            mainThread: { totals: meter.totals(), lastMinute: meter.rate() },
-            link: shard.stats,
-            shard: metrics,
-            // THE PLANNING ENDPOINT's thread: started with its first request; its own time and the main thread's per request.
-            planning: { running: planning.running, ...planning.stats },
-            memory: { rssBytes: mem.rss, heapUsedBytes: mem.heapUsed, externalBytes: mem.external, arrayBuffersBytes: mem.arrayBuffers, billedBytes: usage.lastMemoryBytes, billedSource: usage.memorySource },
-            cpu: process.cpuUsage(),
-            islands,
-            universe,
-            // THE COST NUMBERS, THE BUDGETS AND THE TRIGGERS (27), and what this page cannot see.
-            cost: view.cost,
-            usage: { service: settings.service, month: usage.month(), rows: usage.counts, prices: settings.prices },
-            egress: { ...egressBytes },
-            budgets: view.budgets,
-            triggers: view.triggers,
-            cannotSee: CANNOT_SEE,
-            workspace,
-            admission: { cap: admission.cap, refusedFull: gateway?.stats.refusedFull ?? 0, operatorSwitch: settings.operatorSwitch, queue: { waiting: admissionQueue.length(Date.now()), placeS: admissionQueue.placeSeconds(), retryMs: settings.admissionQueue.retryMs, ...admissionQueue.counts } },
-            // (The operator's door: wrong tokens; flush-now batches; the isolate's silence as the watch counts it.)
-            operatorDoor: { refused: door.refused },
-            flushNows,
-            isolateWatch: { silentMs: Math.round(silence.ms), boundMs: settings.isolateSilenceMs },
-            publisher: { ...publisher.stats, pollAfterS: publisher.pollAfterS(), readers: publisher.readers(), requestsPerS: publisher.rate(), stretchedForS: publisher.stretchedForS(), requestBudget: settings.pub.requestBudget, addresses: publisher.addresses.addresses },
-            api: { ...api.stats },
-            accounts: { ...accounts.counts, slowHashes: { ...accounts.slow.counts }, challenges: { ...accounts.challenges.counts, outstanding: accounts.challenges.outstanding } },
-            door: { trustedProxies: settings.trustedProxies.map((t) => t.text) },
-          });
-        }
-        if (p === '/ops/fault/exit' && req.method === 'POST') {
-          // THE OPERATOR FAULT COMMAND (28.7): exit without draining. Refused unless the operator switch is on.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          log.warn('fault-command', { command: 'exit' });
-          send(res, 202, { exiting: true });
-          setTimeout(() => process.exit(137), 20);
-          return true;
-        }
-        res.writeHead(404, { 'Content-Length': '0' }).end();
-        return true;
-      }
+      if (p === '/metrics' || p === '/ops' || p === '/ops.json' || p.startsWith('/ops/')) return ops.handle(req, res, p);
       return false;
       },
       // (The documents and the API's routes count their own bytes against their own budgets; the operator's
@@ -1092,7 +904,7 @@ const gameRole = {
     // operator requests, two thousand sockets and not a line). With no alert routed by decision, one line a minute
     // while a counter of refusals moves, with what moved in that minute, is what an operator has.
     const abuseCounters = (): Record<string, number> => ({
-      opsTokenRefused: door.refused,
+      opsTokenRefused: ops.refused,
       recoverFailed: accounts.counts.recoverFailed,
       accountsLimited: accounts.counts.limited,
       slowHashesRefused: accounts.slow.counts.refused,
@@ -1130,6 +942,7 @@ const gameRole = {
       health: () => gameHealth(state, stateAt, performance.now(), { level: idle.level, ...(recovery ? { why: recovery.why } : {}), ...(asideRows.length > 0 ? { rowsSetAside: asideRows.length } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
       fault: (why, fields) => die(why, fields),
       async drain(reason, deadlineMs) {
+        if (state === 'active' && universeStands && idle.level === 'awake') await leaving.wait(deadlineMs > Date.now() ? deadlineMs : Infinity);
         const was = state;
         if (was === 'draining' || was === 'stopped') return;
         const t0 = performance.now();
@@ -1153,14 +966,14 @@ const gameRole = {
         } else if (was === 'active') {
           gateway?.notice({ type: 'notice', kind: 'draining', text: 'The server is restarting: your flight is held and comes back in a moment.', untilUpMs: null });
           // A DRAIN HAS A DEADLINE OF ITS OWN (review 1, finding 14: it awaited the freeze and the flush without a
-          // bound): `DRAIN_MAX_S`, and the platform's own deadline less a second where it states one. An isolate
+          // bound): `FREEZE_MAX_S`, and the platform's own deadline less a second where it states one. An isolate
           // that does not freeze, or a writer that does not come back, by then: nobody is told `bye`, the process
           // ends AS AFTER A CRASH and every island comes back at its durable tick. Never a half drain.
-          const until = Math.min(Date.now() + settings.drainMaxS * 1000, deadlineMs > Date.now() ? deadlineMs - 1000 : Infinity);
+          const until = Math.min(Date.now() + settings.freezeMaxS * 1000, deadlineMs > Date.now() ? deadlineMs - 1000 : Infinity);
           const within = <T>(p: Promise<T>, what: string): Promise<T> =>
             new Promise<T>((resolve, reject) => {
               const timer = setTimeout(() => {
-                log.error('drain-deadline', { waitingFor: what, afterMs: Math.round(performance.now() - t0), drainMaxS: settings.drainMaxS, durableSeq: store.durableSeq, oldestUnwrittenMs: store.oldestUnwrittenMs() });
+                log.error('drain-deadline', { waitingFor: what, afterMs: Math.round(performance.now() - t0), freezeMaxS: settings.freezeMaxS, durableSeq: store.durableSeq, oldestUnwrittenMs: store.oldestUnwrittenMs() });
                 state = to('stopped');
                 setTimeout(() => process.exit(1), 50);
               }, Math.max(0, until - Date.now()));

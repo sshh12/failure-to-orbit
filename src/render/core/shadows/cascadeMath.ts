@@ -1,5 +1,12 @@
 /**
- * Sun shadow cascades, CPU side, float64. Pure: no GPU, no DOM.
+ * Shadow cascades, CPU side, float64. Pure: no GPU, no DOM.
+ *
+ * WHOSE SHADOW A CASCADE HOLDS (`cascadeLight`). The star's, wherever a point the cascade serves may still be reached by
+ * it. Once all of them stand in a body's umbra the star gives nothing there, and the cascade serves the body that lights
+ * the ground best (a moon, a planet): nights on an airless body and in a planet's shadow have shadows of their own without
+ * a second set of maps. Nothing jumps at the change: the star's visibility is 0 in every point that loses its shadow, the
+ * other light's shadow comes in from nothing over about half as much way again as the penumbra was wide, and out where the
+ * cascades that hold it end (sampleShineShadow).
  *
  * A cascade is CAPTURED in the frame of its anchor (the body-fixed frame of the body it covers, or a
  * vessel frame): light basis, texel-snapped centre and extents are stored in anchor coordinates. The
@@ -28,7 +35,11 @@ export const ALWAYS_EVERY_FRAME = 2;
 export const INTERIOR_CASCADE_RADIUS = 6;
 /** Upper bound on cascades re-rendered every frame (GPU cost guard). */
 export const MAX_EVERY_FRAME = 4;
-/** Staggered cascades are re-captured early when the sun has moved this much in the anchor frame (rad). */
+/** The longest a cascade captured in turn waits for its next capture, frames. */
+const LONGEST_TURN = 8;
+/** Whether a cascade captured in turn may hold a caster that comes this far over the ground in a frame, m: until the next capture it is not half a texel off. */
+export const heldInTurn = (moved: number, texelSize: number): boolean => moved * LONGEST_TURN <= texelSize / 2;
+/** Staggered cascades are re-captured early when their light has moved this much in the anchor frame (rad). */
 export const SUN_DRIFT_LIMIT = (0.05 * Math.PI) / 180;
 /** ... or when the camera has left the central part of a camera-fitted cascade (fraction of its radius). */
 export const CAMERA_DRIFT_FRACTION = 0.15;
@@ -68,7 +79,7 @@ export interface CascadeCapture {
   texelSizeV: number;
   /** Half of the depth range along the light, m. */
   zHalf: number;
-  /** Light basis in ANCHOR coordinates: lx = +u of the map, ly = up in the map, lz = towards the sun. */
+  /** Light basis in ANCHOR coordinates: lx = +u of the map, ly = up in the map, lz = towards the light. */
   lx: Vec3;
   ly: Vec3;
   lz: Vec3;
@@ -89,7 +100,7 @@ export interface CascadeShape {
   centerV: number;
 }
 
-/** Orthonormal light basis for a unit direction towards the sun, all in the same (anchor) frame. */
+/** Orthonormal light basis for a unit direction towards the light, all in the same (anchor) frame. */
 export function lightBasis(lz: Vec3): { lx: Vec3; ly: Vec3; lz: Vec3 } {
   const ref = Math.abs(lz.z) < 0.99 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
   const lx = v3.normalize(v3.cross(ref, lz));
@@ -189,9 +200,9 @@ export function receiverBand(focus: Vec3, ly: Vec3, reach: number, rInner: numbe
 }
 
 export interface CascadeMatrices {
-  /** Camera-relative ROOT axes -> shadow clip (xy in [-1, 1]; z = 0 at the sun side .. 1), column-major float64. */
+  /** Camera-relative ROOT axes -> shadow clip (xy in [-1, 1]; z = 0 at the light's side .. 1), column-major float64. */
   viewProj: Mat4;
-  /** World (ROOT) directions: towards the sun, +u of the map, +v of the map (texture y, down). */
+  /** World (ROOT) directions: towards the light, +u of the map, +v of the map (texture y, down). */
   lightDirRoot: Vec3;
   axisURoot: Vec3;
   axisVRoot: Vec3;
@@ -245,6 +256,36 @@ export interface PlanBody {
   qFixedToRoot: Quat;
   /** Unit direction body -> star, ROOT axes. */
   sunDirRoot: Vec3;
+  /** A body with a shape: centre and star in the space that has it a sphere (frame/math.ts bodyToSphere), and the most a length grows there. */
+  sphere?: { centerRelCam: Vec3; sunDirRoot: Vec3; stretch: number };
+}
+
+/** A body that lights the ground round the camera (frame/math.ts shineAtCamera). */
+export interface PlanShine {
+  /** The body's index in the frame. */
+  body: number;
+  /** Towards the middle of what is up of its disc (the shading's light stands in the middle of the whole disc). */
+  dirRoot: Vec3;
+  angularRadius: number;
+  /** What it gives at the camera, lux: the part of its disc that other bodies leave included. */
+  illuminance: number;
+  /** That part, 0..1. */
+  visible: number;
+  /** The same where `dirRoot` was aimed from: for the ground under the camera, from high up for the camera. */
+  below: number;
+}
+
+/** The light a cascade is captured along. */
+export interface CascadeLight {
+  /** Frame index of the shining body, -1 for the star. */
+  body: number;
+  angularRadius: number;
+  /** How much of its shadow is laid on the light, 0..1 (1 for the star). */
+  share: number;
+  /** Its direction (ROOT axes); null: the star's, as the anchor has it. */
+  dirRoot: Vec3 | null;
+  /** The part of its disc that was up where the direction was aimed from, 0..1. */
+  below: number;
 }
 
 export interface PlanVessel {
@@ -254,6 +295,11 @@ export interface PlanVessel {
   boundingRadius: number;
   /** It stands still on its body: a body-fixed caster, which a cascade captured in turn holds as it holds a structure. */
   atRest?: boolean;
+  /**
+   * How far it comes over its body in a frame, m: of a thing that stands about, low over the ground as a structure is.
+   * A map that is captured in turn holds it like one for as long as it hardly moves in there (`heldInTurn`).
+   */
+  moved?: number;
 }
 
 export interface PlanInput {
@@ -267,6 +313,9 @@ export interface PlanInput {
   mapSize: number;
   /** Unit direction to the star at the camera (ROOT axes): used for vessel-anchored cascades. */
   sunDirRoot: Vec3;
+  sunAngularRadius: number;
+  /** The planetshine that lights what is near the camera. */
+  shine: readonly PlanShine[];
 }
 
 export interface DesiredCascade {
@@ -331,7 +380,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       // A moving caster needs this cascade every frame unless it and the room for its shadow sit wholly
       // inside the finer cascade, or it is smaller than a few texels here.
       const insideFiner = i > 0 && d + 4 * v.boundingRadius < prevR;
-      if (insideFiner || texelOf(r) > v.boundingRadius / 4) continue;
+      if (insideFiner || texelOf(r) > v.boundingRadius / 4 || (v.moved !== undefined && heldInTurn(v.moved, texelOf(r)))) continue;
       if (v.atRest) holdsResting = true;
       else needsEveryFrame = true;
     }
@@ -390,12 +439,62 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
   }
   bodyFit.sort((a, b) => b.score - a.score);
 
-  // Slots: the vessel-range cascades first, then whole-body cascades, then the far camera cascades.
+  // Slots: the vessel-range cascades first, then whole-body cascades, then the far camera cascades. In a body's umbra those
+  // out to 200 km go before the whole bodies: they hold the night's shadow.
   const near = cam.filter((c) => c.radius <= CASCADE_RADII[3]!);
   const far = cam.filter((c) => c.radius > CASCADE_RADII[3]!);
-  const bodySlots = bodyFit.slice(0, Math.max(0, MAX_CASCADES - near.length));
+  const night = (input.shine[0]?.illuminance ?? 0) > 0 && umbraShare(input, 2 * CASCADE_RADII[6]!) > 0 ? far.filter((c) => c.radius <= CASCADE_RADII[6]!).length : 0;
+  const bodySlots = bodyFit.slice(0, Math.max(0, MAX_CASCADES - near.length - night));
   const farSlots = far.slice(0, Math.max(0, MAX_CASCADES - near.length - bodySlots.length));
   return [...near, ...farSlots, ...bodySlots.map(({ score: _score, ...c }) => c)];
+}
+
+/**
+ * How deep in a body's umbra everything stands that a cascade of this reach serves, 0 (a point of it may see the star) ..
+ * 1 (deeper by half the width of the penumbra there). By the reference bodies, as the shading's own test (`sunVisibility`),
+ * which gives a point under the reference radius a plane for its horizon. `atAnyHeight`: it serves craft in flight too,
+ * and not the ground alone.
+ */
+function umbraShare(input: Pick<PlanInput, 'bodies' | 'sunAngularRadius'>, reach: number, atAnyHeight = false): number {
+  const t = Math.tan(input.sunAngularRadius);
+  let share = 0;
+  for (const b of input.bodies) {
+    const { centerRelCam, sunDirRoot, stretch } = b.sphere ?? { ...b, stretch: 1 };
+    const away = v3.len(centerRelCam);
+    const ball = reach * stretch;
+    if (away <= ball) continue;
+    // The point that sees most of the star: as high as anything served, and as far round the body towards the star.
+    const summits = b.radius + b.maxElevation * stretch;
+    const top = !atAnyHeight && away - ball < summits ? Math.min(away + ball, summits) : away + ball;
+    const round = v3.angle(centerRelCam, sunDirRoot) + Math.asin(ball / away);
+    if (round >= Math.PI / 2) continue;
+    const penumbra = top * Math.cos(round) * t;
+    share = Math.max(share, Math.min(1, (Math.min(b.radius, away) - top * Math.sin(round) - penumbra) / Math.max(penumbra, 1)));
+  }
+  return share;
+}
+
+/** Whose shadow a cascade holds this frame (see the head of this file). */
+function cascadeLight(d: DesiredCascade, input: PlanInput): CascadeLight {
+  const star: CascadeLight = { body: -1, angularRadius: input.sunAngularRadius, share: 1, dirRoot: null, below: 1 };
+  const best = input.shine[0];
+  // (A whole-body cascade stays the star's: what is seen in it is far away, and the night's shadow has faded there.)
+  if (d.fit === 'body' || !best || best.illuminance <= 0) return star;
+  // (A map reaches two radii along its light. A wide one, which serves the ground alone, does not go before those that serve
+  // craft in flight too: ground between them would change from the coarse map to the fine one at once.)
+  let dark = umbraShare(input, 2 * Math.min(d.radius, CASCADE_RADII[3]!), true);
+  if (d.radius > CASCADE_RADII[3]! && dark > 0) dark = Math.min(dark, umbraShare(input, 2 * d.radius));
+  if (dark <= 0) return star;
+  // Two bodies that light the ground alike: neither's shadow stands out, and one gives way to the other there.
+  const second = input.shine[1]?.illuminance ?? 0;
+  const alone = second > 0 ? smooth(1, 1.5, best.illuminance / second) : 1;
+  // Where there is ground, a wider cascade is there from the moment the horizon passes the one before it: its shadow comes
+  // in from nothing.
+  const from = CASCADE_RADII[CASCADE_RADII.indexOf(d.radius) - 1] ?? 0;
+  const ground = input.bodies.some((b) => b.id === d.anchor.id && b.hasTerrain);
+  const opened = ground && from > 0 && d.reach < d.radius ? smooth(from, 1.5 * from, d.reach) : 1;
+  // (With the last of the disc that the camera sees it has faded: ground higher up may see all of it still.)
+  return { body: best.body, angularRadius: best.angularRadius, share: smooth(0, 1, dark) * alone * opened * smooth(0, 0.1, best.visible), dirRoot: best.dirRoot, below: best.below };
 }
 
 interface ReceiverFit {
@@ -407,7 +506,7 @@ interface ReceiverFit {
 
 /**
  * Receiver fit of a staggered camera cascade anchored to `body` (anchor coordinates: body centre at the
- * origin, `focus` = camera, `lz` = unit direction to the sun).
+ * origin, `focus` = camera, `lz` = unit direction to the light).
  *
  * At a sun elevation e the ground inside the cascade takes up only about sin(e) of the map along the axis
  * that lies in the vertical plane of the light, while one texel along that axis covers 1 / sin(e) texels of
@@ -453,6 +552,7 @@ export interface CascadeFrame {
   /** Layer of the shadow array this cascade lives in. */
   layer: number;
   desired: DesiredCascade;
+  light: CascadeLight;
   capture: CascadeCapture;
   matrices: CascadeMatrices;
   /** True when the layer must be rendered this frame. */
@@ -498,6 +598,7 @@ export class CascadeScheduler {
     let staggerRank = 0;
     for (const d of desired) {
       const entry = this.byKey.get(d.key)!;
+      const light = cascadeLight(d, input);
       let pose: AnchorPose;
       let sunDirRoot: Vec3;
       if (d.anchor.kind === 'body') {
@@ -511,7 +612,7 @@ export class CascadeScheduler {
         pose = { originRelCam: v.originRelCam, q: v.q };
         sunDirRoot = input.sunDirRoot;
       }
-      const sunAnchor = quat.rotateInv(pose.q, sunDirRoot);
+      const sunAnchor = quat.rotateInv(pose.q, light.dirRoot ?? sunDirRoot);
       // Focus in anchor coordinates: the camera for camera-fitted cascades, the body centre otherwise.
       const focus = d.fit === 'body' ? v3.zero() : quat.rotateInv(pose.q, v3.neg(pose.originRelCam));
 
@@ -526,7 +627,7 @@ export class CascadeScheduler {
       if (!cap || !sameAnchor || cap.radius !== d.radius) render = true;
       else if (d.everyFrame) render = true;
       else {
-        const period = staggerRank < 2 ? 2 : staggerRank < 4 ? 4 : 8;
+        const period = staggerRank < 2 ? 2 : staggerRank < 4 ? 4 : LONGEST_TURN;
         if ((input.frame + staggerRank) % period === 0) render = true;
         else if (fit.changed) render = true;
         else if (v3.angle(cap.lz, sunAnchor) > SUN_DRIFT_LIMIT) render = true;
@@ -537,7 +638,7 @@ export class CascadeScheduler {
         entry.capture = captureCascade(d.key, d.fit, d.anchor, focus, sunAnchor, d.radius, input.mapSize, input.frame, d.fit === 'camera', sameAnchor ? cap : null, fit.shape);
       }
       const capture = entry.capture!;
-      out.push({ layer: entry.layer, desired: d, capture, matrices: cascadeMatrices(capture, pose), render });
+      out.push({ layer: entry.layer, desired: d, light, capture, matrices: cascadeMatrices(capture, pose), render });
     }
     return out;
   }

@@ -12,19 +12,20 @@ import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { TimeRequest } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { chainHorizon } from '@/sim/orbit/conjunction';
-import { craftToFly, linked, ownersBehind, partyOf, spokenFor } from './access';
+import { craftToFly, linked, ownersBehind, partyOf, spokenFor, staysInThePresent } from './access';
 import { releaseCopy } from './claims';
 import { askedBy, scheduleTick } from './clock';
 import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, slowTo, touchClock, withdraw } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
-import { comeHome, mayComeHome, sendHome } from './homecoming';
+import { below } from './footprint';
+import { askedToGo, comeHome, companyOf, mayComeHome, sendHome, waitsNoMore } from './homecoming';
 import { joinDistance, toPassive } from './islands';
 import { padHolds } from './pads';
 import { accountsOf, askedOf, principalsOf, sessionId, sessionOf } from './principal';
 import { TPS, byPrincipal, byVessel, msOf, ticksOf, type ClockRec, type MemberRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { screenAgainstClock, screenVessel } from './screening';
-import { carryLimit, carryText, joinWait } from './solid';
+import { carryLimit, carryText, isSolidFor, joinWait, limitTickFor } from './solid';
 import { NOT_YOURS, atLevers, forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
@@ -95,10 +96,10 @@ export function timeCharge(u: UniverseCore, pilot: PilotRec, request: TimeReques
 
 /**
  * A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME (review 3, finding 11; request -55, F11): an account kept a key per clock
- * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account
- * drops those whose time has come; what is left is bounded by what one window of requests can make.
+ * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account,
+ * and every invitation of it into a crew, drops those whose time has come; what is left is bounded by what one window of requests can make.
  */
-function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
+export function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
   const a = u.accounts.get(accountId);
   if (!a || a.cooldowns.size === 0) return;
   let dropped = false;
@@ -264,10 +265,19 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
   if (request.kind === 'hold' && !request.on) return leaveHold(u, pilot);
   if (pilot.holding && request.kind !== 'home') return refuse('Holding: leave hold first');
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (!rec) return refuse('No vessel');
+  // (Home is the way back for whoever is on foot, too.)
+  if (!rec && request.kind !== 'home') return refuse('No vessel');
   const tick = effectiveTick(u, clock, stampTick);
   if (tick === null) return refuse('The request is stamped ahead of the clock');
   pilot.lastStampedTick = tick;
+  if (request.kind !== 'meet' && request.kind !== 'invite') waitsNoMore(u, pilot.principal);
+  if (request.kind === 'home') {
+    if (rec && !hasHands(pilot)) handsOn(u, pilot);
+    return askHome(u, pilot, clock);
+  }
+  if (!rec) return refuse('No vessel');
+  const stays = leavesLive(u, request) ? staysInThePresent(rec) : null;
+  if (stays !== null) return refuse(stays);
   // 5.9: "there is no rails warp on a pad": waiting for a window is done by choosing the slot. A vehicle that
   // stands on its pad neither jumps, holds nor joins another clock (review 1, finding 9: the pad's interval is of
   // the clock it was booked on; a jump from the pad left the timetable behind and put two vehicles on one pad on
@@ -276,11 +286,11 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
   if (rec.pad !== null && leavesPad && !(request.kind === 'jumpToClock' && padRejoin(u, rec, clock, request.clockId))) return refuse('On the pad: there is no jump, hold or join from a pad. Launch first');
   // (Whoever flies the clock is at the levers.)
   if (request.kind !== 'invite' && request.kind !== 'meet' && !hasHands(pilot)) handsOn(u, pilot);
+  const on = leftBelow(u, pilot, clock, rec, tick, request);
+  if (on) return refuse(`You stand on ${shipText(u, on.id)}, which does not come along: move off it first`);
   switch (request.kind) {
-    case 'setRate': {
-      const index = Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(request.warpIndex)));
-      return setRate(u, pilot, clock, rec, tick, WARP_LEVELS[index]!);
-    }
+    case 'setRate':
+      return setRate(u, pilot, clock, rec, tick, rateAt(request.warpIndex));
     case 'warpTo':
       return warpTo(u, pilot, clock, rec, tick, request.tick);
     case 'jumpToTick':
@@ -289,8 +299,6 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
       return jumpToClock(u, pilot, clock, rec, tick, request.clockId, invitedBy);
     case 'hold':
       return hold(u, pilot, clock, rec, tick);
-    case 'home':
-      return askHome(u, pilot, clock, rec, tick);
     case 'meet':
       return askMeet(u, pilot, clock, tick, request.accountId, request.atTick);
     case 'askAdvance':
@@ -298,6 +306,13 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
     case 'invite':
       return askInvite(u, pilot, clock, tick, request.accountId);
   }
+}
+
+/** What is asked takes the asker's vessel off the live clock, now or when it comes about. */
+function leavesLive(u: UniverseCore, request: TimeRequest): boolean {
+  if (request.kind === 'setRate') return rateAt(request.warpIndex) > 1;
+  if (request.kind === 'jumpToClock') return u.clocks.get(request.clockId)?.kind !== 'live';
+  return request.kind === 'warpTo' || request.kind === 'jumpToTick' || request.kind === 'hold' || request.kind === 'meet' || request.kind === 'askAdvance';
 }
 
 /**
@@ -326,6 +341,27 @@ function unchangedBy(u: UniverseCore, clock: ClockRec, rec: VesselRec, tick: num
   for (const l of WARP_LEVELS) if (l <= Math.min(factor, own.cap)) would = l;
   if (would > clock.rate) return null;
   return { ok: true, rate: clock.rate, clockId: clock.id, ...(own.limitedBy !== null ? { reason: own.limitedBy.text } : {}) };
+}
+
+const rateAt = (warpIndex: number): number => WARP_LEVELS[Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(warpIndex)))]!;
+
+/**
+ * NOBODY IS LEFT IN THE AIR: what bears her ship and would not be under it where the request takes her, ahead of the live clock. There
+ * the parked things of others are echoes, and a pilot who does not go along keeps theirs. Null: it all comes, or she goes nowhere.
+ */
+function leftBelow(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: VesselRec, tick: number, request: TimeRequest): VesselRec | null {
+  const warps = request.kind === 'warpTo' || (request.kind === 'setRate' && rateAt(request.warpIndex) > clock.rate);
+  const to = request.kind === 'jumpToClock' ? u.clocks.get(request.clockId) : undefined;
+  const toTick = request.kind === 'warpTo' || request.kind === 'jumpToTick' ? request.tick : warps ? tick + 1 : to ? u.tickOf(to) : tick;
+  if (!rec.landed || rec.pad !== null || toTick <= Math.max(tick, u.liveTick())) return null;
+  const own = clock.kind === 'private' && clock.host === pilot.principal;
+  const party = new Set([pilot.accountId]);
+  for (const m of clock.members.values()) if ((own && goesWith(u, m, pilot)) || (warps && clock.kind === 'shared' && m.bound)) party.add(m.accountId);
+  const stays = (r: VesselRec): boolean => {
+    const aboard = u.pilotsAboard(r.id);
+    return aboard.length > 0 ? aboard.some((p) => !party.has(p.accountId)) : (limitTickFor(u, r, party) ?? Infinity) < toTick;
+  };
+  return below(u, rec).find((r) => isSolidFor(u, r, clock, party, tick) && stays(r)) ?? null;
 }
 
 // ------------------------------------------------------------------------------------------ rate (U6)
@@ -441,13 +477,21 @@ function askAboard(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Vesse
   return leave.ok ? propose(u, pilot, clock, what, rec.id) : refuse(leave.reason);
 }
 
-/** The way back: at once when she is alone in her ship, by the word of all when others sit in it. */
-function askHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: VesselRec, tick: number): TimeAnswer {
-  if (pilot.holding || u.pilotsAboard(rec.id).length < 2) return comeHome(u, pilot, clock, rec, tick);
-  return mayComeHome(u, pilot, clock, rec, tick) ?? propose(u, pilot, clock, { kind: 'home', rate: null, toTick: null }, rec.id);
+/** The way back: at once when nobody else comes along, by the word of all when others do. */
+function askHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec): TimeAnswer {
+  const company = companyOf(u, pilot, clock);
+  if ('ok' in company) return company;
+  const all = askedToGo(company);
+  if (all.length < 2) return comeHome(u, pilot, clock, all);
+  const no = mayComeHome(u, pilot, clock, company);
+  // (Somebody who walks there has gone by the time all have agreed.)
+  if (no && no.why !== 'people') return no;
+  const strangers = company.pilots.filter((p) => !clock.members.has(p.principal));
+  if (strangers.length > 0) return refuse(`${strangers.map((p) => u.callsignOf(p.accountId)).join(' and ')} cannot be asked now`);
+  return propose(u, pilot, clock, { kind: 'home', rate: null, toTick: null }, pilot.vesselId, all);
 }
 
-function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: WarpAsked, ofVesselId: string | null = null): TimeAnswer {
+function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: WarpAsked, ofVesselId: string | null = null, company?: readonly PrincipalId[]): TimeAnswer {
   const t = u.rules.time;
   const a = askedOf(u, pilot);
   if (clock.proposals.filter((p) => p.ofVesselId === ofVesselId).length >= t.openProposalsPerClock) return refuse('One of you has asked already: that question has to be answered first');
@@ -467,6 +511,7 @@ function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: WarpAs
     declined: new Set(),
     forVesselId: null,
     ofVesselId,
+    ...(company ? { company } : {}),
   };
   clock.proposals.push(proposal);
   for (const m of askedBy(clock, proposal).sort(byPrincipal)) if (!proposal.accepted.has(m.principal)) u.effect({ kind: 'prompt', accountId: m.principal, proposalId: proposal.id, clockId: clock.id });
@@ -562,7 +607,7 @@ function resolveProposal(u: UniverseCore, clockId: string, proposalId: string, e
   const rec = proposal.ofVesselId !== null ? u.vessel(proposal.ofVesselId) : null;
   if (proposal.kind === 'home') {
     const pilot = u.pilots.get(proposal.from);
-    const answer = rec && pilot ? comeHome(u, pilot, clock, rec, u.tickOf(clock)) : refuse('The ship is gone');
+    const answer = pilot ? comeHome(u, pilot, clock, proposal.company ?? []) : refuse('The ship is gone');
     if (!answer.ok) u.effect({ kind: 'notice', accountIds: asked.map((m) => m.accountId).sort(), notice: 'info', text: `Not home yet: ${answer.reason ?? ''}`, vesselIds: [], untilUpMs: null });
     return;
   }
@@ -651,8 +696,7 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
   const lead = ticksOf(t.jumpAlternativeLead);
   if (horizon.kind === 'tick' && horizon.tick <= toTick) return refuse('The jump would pass the atmosphere or the ground', Math.max(fromTick, horizon.tick - lead));
   if (chain.endTick < toTick) return refuse('Not computed this far ahead', Math.max(fromTick, chain.endTick));
-  const exempt = new Set<string>();
-  for (const a of accountIds) for (const p of partyOf(u, a)) exempt.add(p);
+  const exempt = new Set(accountIds);
   const clock = rec.clockId !== null ? u.clockOf(rec.clockId) ?? null : null;
   // U10: every encounter of the interval. The alternative is the latest tick the arrival rule below itself
   // accepts: `jumpAlternativeLead` before the first tick at which an arrival would be too close to it.
@@ -745,8 +789,7 @@ function jumpToTick(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Vess
     if (!rec.landed) {
       const t = u.rules.time;
       const jumping = new Set<string>([rec.id, ...staying.map((m) => m.vesselId)]);
-      const exempt = new Set<string>();
-      for (const a of staying) for (const p of partyOf(u, a.accountId)) exempt.add(p);
+      const exempt = new Set(staying.map((m) => m.accountId));
       const lookahead = ticksOf(t.jumpArrivalLookahead);
       const alternative = (hitTick: number): number => Math.max(tick, hitTick - lookahead - ticksOf(t.jumpAlternativeLead));
       // (Of what the clock leaves alone: its own vessels that do not jump, and THE COPIES ITS ISLANDS HAVE RESERVED,
@@ -828,8 +871,8 @@ function jumpToClock(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Ves
   // course: a jump arrived 1,504 m from an attended ship, closing at 150 m/s, ten seconds from it).
   if (!rec.landed) {
     const t = u.rules.time;
-    const exempt = new Set<string>();
-    for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
+    // (And of whoever is there: their things beside them are as solid as they are.)
+    const exempt = new Set([...u.pilotsAboard(rec.id).map((p) => p.accountId), ...[...to.members.values()].map((m) => m.accountId)]);
     const arrival = screenAgainstClock(u, rec, to, exempt, toTick, toTick + ticksOf(t.jumpArrivalLookahead), t.jumpArrivalClearance);
     if (arrival.hits[0]) return refuse(`The arrival would pass ${shipText(u, arrival.hits[0].id)} too closely`);
   }
@@ -1032,6 +1075,12 @@ function carryAgain(u: UniverseCore, ...accountIds: AccountId[]): void {
 export function completeLink(u: UniverseCore, a: AccountId, b: AccountId): TimeAnswer {
   u.account(a).links.add(b);
   u.account(b).links.add(a);
+  linkBegun(u, a, b);
+  return { ok: true };
+}
+
+/** Two accounts are linked from here on, by their own word or because they are in one crew now. */
+export function linkBegun(u: UniverseCore, a: AccountId, b: AccountId): void {
   carryAgain(u, a, b);
   const theirs = new Set(clocksOf(u, b));
   for (const clock of clocksOf(u, a)) {
@@ -1040,7 +1089,6 @@ export function completeLink(u: UniverseCore, a: AccountId, b: AccountId): TimeA
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
-  return { ok: true };
 }
 
 function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer {
@@ -1052,25 +1100,28 @@ function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer 
   const theirs = u.account(other);
   mine.links.delete(other);
   theirs.links.delete(pilot.accountId);
-  carryAgain(u, pilot.accountId, other);
+  linkEnded(u, pilot.accountId, other);
+  return { ok: true };
+}
+
+/** Two accounts are not linked any more, by their own word or because they are in no crew together now. */
+export function linkEnded(u: UniverseCore, a: AccountId, b: AccountId): void {
+  carryAgain(u, a, b);
   // Follow needs the link: it ends with it, both ways (and with it an acceptance that was given only by following).
-  if (mine.follow === other) {
-    for (const p of principalsOf(u, pilot.accountId)) unfollowed(u, p, null);
-    mine.follow = null;
-  }
-  if (theirs.follow === pilot.accountId) {
-    for (const p of principalsOf(u, other)) unfollowed(u, p, null);
-    theirs.follow = null;
+  for (const [who, other] of [[a, b], [b, a]] as const) {
+    const account = u.accountRec(who);
+    if (account?.follow !== other) continue;
+    for (const p of principalsOf(u, who)) unfollowed(u, p, null);
+    account.follow = null;
   }
   // (What the one parked ahead waited there for the other to come to: it does so no longer.)
-  sendHome(u, pilot.accountId);
-  sendHome(u, other);
-  for (const clock of clocksOf(u, pilot.accountId)) {
+  sendHome(u, a);
+  sendHome(u, b);
+  for (const clock of clocksOf(u, a)) {
     rebind(u, clock);
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
-  return { ok: true };
 }
 
 function askMeet(u: UniverseCore, pilot: PilotRec, clock: ClockRec, tick: number, other: AccountId, atTick: number): TimeAnswer {
@@ -1111,7 +1162,7 @@ export function checkMeet(u: UniverseCore, who: PrincipalId): void {
   completeLink(u, me.accountId, other.accountId);
   const rec = me.vesselId !== null ? u.vessel(me.vesselId) : null;
   // (A vehicle on its pad stays on the clock its pad's interval is of: the two are linked and meet when it has launched.)
-  if (mine !== theirs && rec && rec.pad === null && mayLeave(u, rec, meet.tick).ok) moveVesselToClock(u, rec, theirs, meet.tick, true);
+  if (mine !== theirs && rec && rec.pad === null && (theirs.kind === 'live' || staysInThePresent(rec) === null) && mayLeave(u, rec, meet.tick).ok) moveVesselToClock(u, rec, theirs, meet.tick, true);
   // Whoever waited at the meeting tick runs again, at 1x.
   for (const clock of new Set([u.clockOf(me.clockId ?? ''), u.clockOf(other.clockId ?? '')])) {
     if (!clock || clock.kind === 'live' || clock.kind === 'cohort') continue;

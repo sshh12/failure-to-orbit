@@ -8,7 +8,7 @@ import type { SimEvent } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { abort, assembleVessel, computeMassProps, fireNextStage, needsIntegration, nextLiveStage, stagingInfo, type Vessel } from '@/sim/vessel';
+import { abort, assembleVessel, computeMassProps, fireNextStage, needsIntegration, nextLiveStage, setRcsEnabled, setSasEnabled, stagingInfo, structureOf, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { executeAction } from '@/sim/vessel/staging';
 import type { StepContext } from '@/sim/vessel/types';
 import { controls, DT, earthAir, eventKey, loadLibrary, makeEnv, momentum, placeUpright, run, runAll, VEHICLE } from './helpers';
@@ -305,6 +305,44 @@ describe('momentum at every split', () => {
     executeAction(v, v.crafts[0]!, { kind: 'decouple', part: 'payload-adapter' }, 4, ctx);
     const after = angular([v, ...ctx.spawned]);
     expect(v3.dist(after, before) / v3.len(before)).toBeLessThan(1e-9);
+  });
+});
+
+describe('the switch of the thrusters', () => {
+  /** The stack in space with its first engines burnt out, before the first stage that has thrusters. */
+  const aloft = (): Vessel => {
+    const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 3 });
+    v.hold = null;
+    v.surface = 'none';
+    setSasEnabled(v, false);
+    return v;
+  };
+  const on = (v: Vessel): string[] => v.parts.filter((p) => p.modules.some((m) => m.type === 'rcs' && m.enabled)).map((p) => p.instanceId).sort();
+  const ofStage = (n: number): string[] => defs.vehicles[VEHICLE]!.stages[n]!.actions.flatMap((a) => (a.kind === 'enableRcs' ? a.parts : [])).sort();
+
+  it('turns the ship before a stage has set any off, with those of the next stage alone', () => {
+    const env = makeEnv();
+    const spun = (thrusters: boolean): number => {
+      const v = aloft();
+      v.r = { x: 0, y: env.radius + 300e3, z: 0 };
+      setRcsEnabled(v, thrusters);
+      run(v, env, 20, controls({ pitch: 1 }));
+      expect(on(v)).toEqual(thrusters ? ofStage(3) : []);
+      return Math.abs(v.w.x);
+    };
+    expect(spun(true)).toBeGreaterThan(5 * spun(false));
+  });
+
+  it('goes on to the next ones when their tanks are dry, and shows that it is off until then', () => {
+    const env = makeEnv();
+    const v = aloft();
+    setRcsEnabled(v, true);
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(true);
+    for (const r of structureOf(v).fitted.rcs) if (r.state.enabled) for (const t of r.tanks) v.parts[t.part]!.resources[t.res] = 0;
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(false);
+    setRcsEnabled(v, true);
+    expect(vesselReadouts(v, env).rcsEnabled).toBe(true);
+    expect(on(v)).toEqual([...ofStage(3), ...ofStage(4)].sort());
   });
 });
 

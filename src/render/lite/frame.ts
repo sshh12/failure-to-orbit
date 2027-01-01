@@ -24,6 +24,7 @@ for (const [name, rows] of FRAME_FIELDS) {
 }
 export const FRAME_FLOATS = floats;
 
+/** Side of the shadow map where nothing else is asked for, texels. */
 export const SHADOW_SIZE = 1024;
 /** Bodies whose air and ground are considered in a frame. */
 const FRAME_BODIES = 8;
@@ -55,6 +56,8 @@ export class LiteFrames {
   readonly eye = new Eye();
   /** The canvas's pixels to one of the display's: the panels' places are said in the display's. */
   canvasScale = 1;
+  /** The lamps that light the scene at once, of the most there is room for. */
+  lamps = LITE_LIGHTS;
   private lampLux = 0;
   private previous: { snapshot: SimSnapshot; camera: CameraState; viewProj: Mat4; key: string; altitude: number } | null = null;
   private readonly airs = new Map<string, Air>();
@@ -66,6 +69,7 @@ export class LiteFrames {
   constructor(
     private readonly defs: DefLibrary,
     private readonly frameGroup: GPUBindGroup | null,
+    private readonly shadowSize = SHADOW_SIZE,
   ) {}
 
   airOf(def: BodyDef): Air | null {
@@ -120,6 +124,7 @@ export class LiteFrames {
       },
       vesselPose: (id) => vesselById.get(id),
       sun,
+      sunShare: snapshot.starId ? sunVisibilityAt(camera.positionRoot, snapshot, this.defs, sun) : 1,
       exposure: this.light.exposure,
       ev100: this.eye.ev,
       cabinExposure: this.light.exposure,
@@ -253,8 +258,7 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
-    const sunSeen = frame.snapshot.starId ? sunVisibilityAt(camera.positionRoot, frame.snapshot, this.defs) : 1;
-    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, sunSeen], OFFSET.page);
+    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, frame.sunShare], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;
@@ -291,7 +295,7 @@ export class LiteFrames {
     const S = frame.sun.dirRoot;
     const X = v3.normalize(v3.cross(S, Math.abs(S.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }));
     const Y = v3.cross(S, X);
-    const step = (2 * radius) / SHADOW_SIZE;
+    const step = (2 * radius) / this.shadowSize;
     // The map moves by whole texels against the body the eye is at: neither the eye nor the body's own way makes it swim.
     const fixed = near ? v3.scale(near.pose.centerRelCam, -1) : { x: 0, y: 0, z: 0 };
     const snap = (axis: Vec3): number => {
@@ -314,7 +318,7 @@ export class LiteFrames {
     const F = this.data;
     const e = frame.exposure;
     const bright = (l: LocalLight): number => peak(l.intensity) / (v3.lenSq(l.posRelCam) + l.range * l.range * 0.02 + 1);
-    const chosen = [...frame.lights].filter((l) => v3.len(l.posRelCam) - l.range < 6000).sort((a, b) => bright(b) - bright(a)).slice(0, LITE_LIGHTS);
+    const chosen = [...frame.lights].filter((l) => v3.len(l.posRelCam) - l.range < 6000).sort((a, b) => bright(b) - bright(a)).slice(0, this.lamps);
     chosen.forEach((l, i) => {
       const o = OFFSET.lights + i * 12;
       const p = l.posRelCam;

@@ -3,20 +3,26 @@
  * and what it can do (`capabilitiesOf`, once per combination of parts). Burns come from the readout the player sees (`stagingInfo`): the
  * card and the staging panel cannot disagree.
  */
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, DockingPortModuleDef, PartDef, VehicleDef } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
-import type { Capabilities, PlanState } from '@/core/contracts/plan';
+import type { Capabilities, PlanState, SeenPort } from '@/core/contracts/plan';
+import type { LinkJoin } from '@/core/contracts/assembly';
 import { VACUUM, type VesselEnvironment } from '@/core/contracts/simInternal';
 import { G0 } from '@/core/math/scalar';
 import { hashU32 } from '@/core/math/hash';
+import { facesOf, type PartFace } from '@/core/defs/sockets';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { portFrame } from '@/sim/contact/capture';
 import { computeAuthority } from '@/sim/control/allocation';
-import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
+import { isAboard } from '@/sim/control/stations';
+import { aeroOut, evalAero, refreshAeroCoefficients } from '@/sim/dynamics/aero';
+import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, setRcsEnabled, shownRadarAltitude, stagingInfo, structureOf, switchedThrusters, thrustersAnswer, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
-import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
+import { portConditions, portModulesOf, portStateAt } from '@/sim/modules/dockingPortState';
+import { nameOfPart } from '@/sim/vessel/ids';
 import { applyStageInstant, nextLiveStage } from '@/sim/vessel/staging';
 
 type StageEntry = PlanState['stages'][number];
@@ -27,6 +33,8 @@ const SEA_LEVEL_DENSITY = 1.225;
 const STRAY_ANGLE = (5 * Math.PI) / 180;
 /** Share of the angle a standing craft tips at that a plan uses: the rest is for the feet that sink in and the push it lands with. */
 const SAFE_TILT = 0.5;
+/** Points of a craft within this of its lowest one meet level ground with it, m. */
+const LOWEST = 0.3;
 /** A share of its mass that is rounding, not a part or a drop of propellant. */
 const NOTHING = 1e-9;
 
@@ -120,34 +128,85 @@ function shellOf(vessel: Vessel, craft: number, engines: readonly number[]): num
   return flyingMass(vessel) - flyingMass(work);
 }
 
-/** Id of the craft joined to craft number `craft`, and whether that one carries it in a latch. */
-function joinedTo(vessel: Vessel, craft: number): { id: string; carries: boolean } | null {
-  for (const l of vessel.links) {
-    const a = vessel.parts[l.a]!;
-    const b = vessel.parts[l.b]!;
-    if (a.craft === b.craft || (a.craft !== craft && b.craft !== craft)) continue;
-    const other = a.craft === craft ? b : a;
-    return { id: vessel.crafts[other.craft]!.craftId, carries: other.def.modules.some((m) => m.type === 'latch') };
-  }
-  return null;
+/** What a craft is joined to. */
+interface Joints {
+  /** The one it hangs on, and whether that carries it in a latch. */
+  host: { id: string; carries: boolean } | null;
+  /** Its own load, what it can put down by itself before what it holds in a latch. */
+  loads: string[];
+  /** The joint it can undo by itself: between one of `of` and `from`. What is in its own latch only whoever takes it out does. */
+  opens: { of: readonly string[]; from: string } | null;
 }
 
-/** The craft with all that stays joined to it once it has let go of the one `joinedTo` names: the vessel an undocking makes of it. */
-function pieceApart(vessel: Vessel, craft: number, other: string): { piece: Vessel; craft: number } {
+interface Joint {
+  craft: number;
+  join: LinkJoin;
+  /** The other one is held by this one as its load. */
+  holds: boolean;
+}
+
+function jointsAt(vessel: Vessel, craft: number): Joint[] {
+  return vessel.links.flatMap(({ a, b, join }) => {
+    const [ca, cb] = [vessel.parts[a]!.craft, vessel.parts[b]!.craft];
+    if (ca === cb || (ca !== craft && cb !== craft)) return [];
+    return [{ craft: ca === craft ? cb : ca, join, holds: ca === craft && (join === 'latch' || join === 'stowed') }];
+  });
+}
+
+/**
+ * A load is what was put into a latch or a bay, with what it carries itself. A ship or a station that docked is none, wherever it docked,
+ * whosever it is and however light: it stays where it is when the craft goes. So a load on the nose that has docked to one is brought, and
+ * let go of; one in the latch cannot be, and lets go of the other itself.
+ */
+export function jointsOf(vessel: Vessel, craft: number): Joints {
+  const idOf = (c: number): string => vessel.crafts[c]!.craftId;
+  const joints = jointsAt(vessel, craft);
+  const on = joints.find((j) => !j.holds);
+  let host: Joints['host'] = on === undefined ? null : { id: idOf(on.craft), carries: on.join === 'latch' };
+  const stowed: string[] = [];
+  const latched: string[] = [];
+  for (const { craft: load, join } of joints.filter((j) => j.holds)) {
+    const all = [load];
+    let visitor: number | null = null;
+    for (const at of all) {
+      for (const j of jointsAt(vessel, at)) {
+        if (j.craft === craft || all.includes(j.craft)) continue;
+        if (j.holds) all.push(j.craft);
+        else visitor ??= j.craft;
+      }
+    }
+    if (join === 'latch') latched.push(...all.map(idOf));
+    else if (visitor === null) stowed.push(...all.map(idOf));
+    if (visitor !== null) host ??= { id: idOf(join === 'latch' ? visitor : load), carries: false };
+  }
+  const loads = [...new Set([...stowed, ...latched])];
+  const own = [idOf(craft)];
+  return { host, loads, opens: host !== null ? { of: [...own, ...loads], from: host.id } : stowed.length > 0 ? { of: own, from: stowed[0]! } : null };
+}
+
+/** The craft it hangs on, and which it leaves before it flies anywhere. Null: none, or only its own load, which comes along. */
+export const hostOf = ({ dockedTo, loads }: Pick<PlanState, 'dockedTo' | 'loads'>): string | null => (dockedTo === null || loads.includes(dockedTo) ? null : dockedTo);
+
+/** Whether `other` is one with the craft in that state: itself, its load, what it is still joined to. */
+export const isWith = (s: Pick<PlanState, 'craft' | 'dockedTo' | 'loads' | 'apart'>, other: string): boolean =>
+  other === s.craft || s.loads.includes(other) || (s.apart !== undefined && (s.dockedTo === null || s.dockedTo === other));
+
+/** The craft with all that stays joined to it once that joint is undone: the vessel an undocking makes of it. */
+function pieceApart(vessel: Vessel, craft: number, { of, from }: NonNullable<Joints['opens']>): { piece: Vessel; craft: number } {
   const id = vessel.crafts[craft]!.craftId;
   const work = cloneVessel(vessel);
-  const between = new Set([id, other]);
   const nameOf = (part: number): string => work.crafts[work.parts[part]!.craft]!.craftId;
-  work.links = work.links.filter((l) => nameOf(l.a) === nameOf(l.b) || !between.has(nameOf(l.a)) || !between.has(nameOf(l.b)));
+  const parts = (a: string, b: string): boolean => a === from && of.includes(b);
+  work.links = work.links.filter((l) => !parts(nameOf(l.a), nameOf(l.b)) && !parts(nameOf(l.b), nameOf(l.a)));
   const pieces = [work, ...separateVessel(work, [], [], { ut: 0, env: null, instant: true, events: [], spawned: [] })];
   const piece = pieces.find((v) => indexOfCraft(v, id) >= 0)!;
   computeMassProps(piece);
   return { piece, craft: indexOfCraft(piece, id) };
 }
 
-/** What the craft has of its own while it is joined to `other`; `whole`: the state of both. */
-function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, other: string, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
-  const { piece, craft: mine } = pieceApart(vessel, craft, other);
+/** What the craft has of its own once that joint is undone; `whole`: the state of everything joined. */
+function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, joint: NonNullable<Joints['opens']>, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
+  const { piece, craft: mine } = pieceApart(vessel, craft, joint);
   const s = planStateOf(piece, env, whole.tick, mine);
   const own = new Set(piece.crafts.map((c) => c.craftId));
   const share = drops.map(({ burn }) => {
@@ -157,6 +216,7 @@ function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft
   });
   return {
     dockedTo: s.dockedTo,
+    loads: s.loads,
     carried: s.configuration['carried']!,
     kg: s.kg,
     stages: s.stages,
@@ -181,7 +241,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     });
     chutes ||= p.modules.some((m) => m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full'));
   }
-  const joined = joinedTo(vessel, craft);
+  const { host, loads, opens } = jointsOf(vessel, craft);
   const com = vessel.mp.com;
   const drops = dropsOf(vessel, env, craft, kg);
   const state: PlanState = {
@@ -195,28 +255,36 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     w: v3.clone(vessel.w),
     alt: landed ? 0 : shownRadarAltitude(vessel, env),
     landed,
-    dockedTo: joined?.id ?? null,
+    dockedTo: host?.id ?? loads[0] ?? null,
+    loads,
     kg,
     stages: drops.map((d) => entryOf(vessel, d)),
     resources,
     configuration: {
       legs: legsDeployed(vessel, craft) === true,
-      rcs: vessel.rcsEnabled,
+      rcs: thrustersAnswer(vessel),
       chutes,
       clamped: vessel.hold === 'clamps',
-      carried: joined?.carries ?? false,
+      carried: host?.carries ?? false,
+      // (Whoever walks about in it is known to the host alone, and added there.)
+      manned: vessel.parts.some((p) => p.craft === craft && isAboard(p)),
+      loaded: vessel.links.some((l) => l.join === 'latch' && vessel.parts[l.a]!.craft === craft && vessel.parts[l.b]!.craft !== craft),
     },
   };
-  const burn = joined === null && state.stages[0]?.lit ? drops[0]!.burn : null;
+  const burn = state.stages[0]?.lit ? drops[0]!.burn : null;
   const shell = burn === null ? 0 : shellOf(vessel, craft, burn.engines);
   if (shell > 0) state.shell = shell;
-  return joined === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, joined.id, drops) };
+  return opens === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, opens, drops) };
 }
 
-/** The state once it has let go of the craft it is joined to: a leg that undocks it, or has it put down, ends in this. */
-export function letGo(state: PlanState): PlanState {
+/**
+ * The state once it has let go of `from`: a leg that undocks it, or has it put down, ends in this. One that puts down a load while it hangs
+ * on a host goes nowhere yet: what it weighs then is told by the craft itself.
+ */
+export function letGo(state: PlanState, from: string | null = state.dockedTo): PlanState {
+  if (from !== state.dockedTo) return { ...state, loads: state.loads.filter((id) => id !== from) };
   const { apart, ...whole } = state;
-  if (!apart) return { ...whole, dockedTo: null, configuration: { ...whole.configuration, carried: false } };
+  if (!apart) return { ...whole, dockedTo: null, loads: whole.loads.filter((id) => id !== whole.dockedTo), configuration: { ...whole.configuration, carried: false } };
   const { carried, share: _share, at, turned, ...own } = apart;
   return {
     ...whole,
@@ -282,6 +350,42 @@ export function digestOf(state: PlanState): string {
   const text = JSON.stringify(state);
   for (let i = 0; i < text.length; i++) h = hashU32(h ^ text.charCodeAt(i));
   return h.toString(16).padStart(8, '0');
+}
+
+// ------------------------------------------------------------------------------------------------ what others see of it
+
+const faceOf = (def: PartDef, module: DockingPortModuleDef): Pick<PartFace, 'cls' | 'mates' | 'up'> =>
+  facesOf(def).find((f) => f.port && f.node === module.node) ?? { cls: module.portType, mates: [], up: null };
+const typeOf = (def: PartDef, module: DockingPortModuleDef): Pick<PartFace, 'cls' | 'mates'> => {
+  const { cls, mates } = faceOf(def, module);
+  return { cls, mates };
+};
+
+/** The ports of one craft of a vessel, for whoever comes to them and for the craft itself. */
+export function portsSeen(vessel: Vessel, craft: number): SeenPort[] {
+  return vessel.parts.flatMap((part, i) => {
+    if (part.craft !== craft) return [];
+    return portModulesOf(part).map(({ module, index }): SeenPort => {
+      const { link, occupiedBy, armed, shielded, stowed } = portConditions(vessel, i, index);
+      const { pos, n, u } = portFrame(part, module);
+      const { cls, mates, up } = faceOf(part.def, module);
+      return {
+        key: nameOfPart(vessel, i),
+        cls,
+        mates,
+        free: link === null && occupiedBy === null,
+        armed,
+        covered: shielded || stowed,
+        soft: portStateAt(part, index).state === 'soft',
+        peer: link === null ? null : nameOfPart(vessel, link.a === i ? link.b : link.a),
+        at: v3.toTuple(v3.sub(pos, vessel.mp.com)),
+        out: v3.toTuple(n),
+        side: v3.toTuple(u),
+        up: up && v3.toTuple(v3.normalize(v3.reject(quat.rotate(part.rot, up), n))),
+        capture: module.capture,
+      };
+    });
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ what it can do
@@ -355,17 +459,25 @@ function legsOf(vessel: Vessel, parts: readonly PartRuntime[], below: number): S
   return { stance, slope: SAFE_TILT * Math.atan2(stance, below), sink, sideways: SAFE_TILT * sink * Math.min(1, stance / below) };
 }
 
-function chutesOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['chutes'] {
+function chutesOf(vessel: Vessel, craft: number, parts: readonly PartRuntime[]): Space['chutes'] {
   const mods = parts.flatMap((p) => p.def.modules.flatMap((m, k) => (m.type === 'parachute' && isWhole(p, k) ? [m] : [])));
   if (mods.length === 0) return null;
   const mains = mods.filter((m) => m.mode === 'main');
-  const first = mods.some((m) => m.mode === 'drogue') ? mods.filter((m) => m.mode === 'drogue') : mods;
   const area = (mains.length > 0 ? mains : mods).reduce((sum, m) => sum + m.count * m.cdAFull, 0);
-  return {
-    openBelowQ: Math.min(...first.map((m) => m.safe.maxQ)),
-    openAt: Math.min(...first.map((m) => m.safe.maxAlt ?? Infinity)),
-    sink: Math.sqrt((2 * vessel.mp.mass * G0) / (SEA_LEVEL_DENSITY * area)),
-  };
+  const { vehicle, nextStage } = vessel.crafts[craft]!;
+  const opens = vehicle.stages.flatMap(({ actions }, stage) => {
+    const safe = actions.flatMap((a) => (a.kind !== 'deployParachute' ? [] : parts.filter((p) => a.parts.includes(p.instanceId)).flatMap((p) => p.def.modules.flatMap((m, k) => (m.type === 'parachute' && m.mode === a.mode && isWhole(p, k) ? [m.safe] : [])))));
+    const least = (of: (x: (typeof safe)[number]) => number | undefined): number => Math.min(...safe.map((x) => of(x) ?? Infinity));
+    return stage < nextStage || safe.length === 0 ? [] : [{ stage, under: least((x) => x.maxAlt), q: least((x) => x.maxQ), speed: least((x) => x.maxSpeed), mach: least((x) => x.maxMach) }];
+  });
+  return { sink: Math.sqrt((2 * vessel.mp.mass * G0) / (SEA_LEVEL_DENSITY * area)), bears: bearsOf(vessel), opens };
+}
+
+/** m/s that what a craft comes down on takes from solid ground: the weakest of its lowest points. */
+function bearsOf(vessel: Vessel): number {
+  const points = vessel.parts.flatMap((p) => (p.def.contactPoints ?? []).map((c) => ({ y: partPoint(p, c.pos).y, takes: c.crashTolerance })));
+  const lowest = Math.min(...points.map(({ y }) => y));
+  return Math.min(...points.filter(({ y }) => y < lowest + LOWEST).map(({ takes }) => takes));
 }
 
 function isWhole(p: PartRuntime, module: number): boolean {
@@ -386,12 +498,55 @@ function shieldOf(parts: readonly PartRuntime[]): Space['shield'] {
   return best;
 }
 
+/** What stands before its shield by more than this covers it, m. */
+const COVERS = 0.1;
+/** The Mach numbers a fall through air is reckoned at, and how often it is let swing toward the angle it comes to by itself. */
+const MACHS = [0.3, 0.6, 0.8, 0.95, 1.1, 1.3, 1.7, 2.2, 3, 5, 8, 15, 30];
+const SWINGS = 80;
+/** Further from its shield than this it does not come to rest behind it, rad; and what is left then of the turning, as a share of area times width. */
+const BEHIND = (40 * Math.PI) / 180;
+const AT_REST = 1e-4;
+
+/** The angle to the air a craft comes to by itself with its shield ahead, and what the air then does to it. */
+function glideOf(vessel: Vessel, parts: readonly PartRuntime[]): Space['glide'] {
+  const bearer = parts.find((p) => p.def.modules.some((m) => m.type === 'heatShield'));
+  const area = bearer?.def.modules.reduce((most, m) => (m.type === 'heatShield' ? Math.max(most, m.area) : most), 0) ?? 0;
+  if (bearer === undefined || !(area > 0)) return null;
+  const ahead = partDir(bearer, [0, -1, 0]);
+  const reach = (p: PartRuntime): number => Math.max(...outline(p).map((c) => v3.dot(c, ahead)));
+  if (vessel.parts.some((p) => p !== bearer && !isGroundFixed(p) && reach(p) > reach(bearer) + COVERS)) return null;
+  const st = structureOf(vessel);
+  const width = 2 * Math.sqrt(area / Math.PI);
+  /** Force and turning in m^2 and m^3 when it moves toward `h`. */
+  const air = (h: Vec3): { force: Vec3; turning: Vec3 } => {
+    evalAero(vessel, st, 2, h.x, h.y, h.z, 0, 0, 0, aeroOut);
+    return { force: { x: aeroOut.fx, y: aeroOut.fy, z: aeroOut.fz }, turning: { x: aeroOut.tx, y: aeroOut.ty, z: aeroOut.tz } };
+  };
+  const [mach, drag, lift]: [number[], number[], number[]] = [[], [], []];
+  let h = ahead;
+  let rides: { into: Vec3Tuple; up: Vec3Tuple } | null = null;
+  // (From the fastest down: by then it rides where it will for most of the way.)
+  for (const m of [...MACHS].reverse()) {
+    refreshAeroCoefficients(st, m);
+    const swing = (): Vec3 => v3.reject(air(h).turning, h);
+    for (let i = 0; i < SWINGS; i++) h = v3.normalize(v3.sub(h, v3.scale(v3.cross(swing(), h), 1 / (area * width))));
+    if (v3.angle(h, ahead) > BEHIND || v3.len(swing()) > AT_REST * area * width) return null;
+    const { force } = air(h);
+    const side = v3.reject(force, h);
+    mach.unshift(m);
+    drag.unshift(-v3.dot(force, h));
+    lift.unshift(v3.len(side));
+    rides ??= { into: v3.toTuple(h), up: v3.toTuple(v3.len(side) > 0 ? v3.normalize(side) : v3.anyOrthogonal(h)) };
+  }
+  return { ...rides!, kg: vessel.mp.mass, mach, drag, lift };
+}
+
 /** Thrusters pushing along each axis: a thruster asked to push that way gives its share, as the simulation fires it. */
-function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
+function thrustersOf(thrusters: readonly Thruster[]): { rcs: Space['rcs']; exhaust: number } {
   const rcs: Space['rcs'] = [0, 0, 0, 0, 0, 0];
   let force = 0;
   let flow = 0;
-  for (const { def, force: dir } of structureOf(vessel).fitted.rcs) {
+  for (const { def, force: dir } of thrusters) {
     def.thrusters.forEach(({ thrust }, t) => {
       force += thrust;
       flow += thrust / (def.isp * G0);
@@ -404,10 +559,47 @@ function thrustersOf(vessel: Vessel): { rcs: Space['rcs']; exhaust: number } {
   return { rcs, exhaust: flow > 0 ? force / flow : 0 };
 }
 
+type Thruster = ReturnType<typeof switchedThrusters>[number];
+
+/** kg in the tanks they draw from. */
+function feedOf(vessel: Vessel, rcs: readonly Thruster[]): number {
+  const tanks = new Map(rcs.flatMap((r) => r.tanks.map((t) => [`${t.part} ${t.res}`, t] as const)));
+  return [...tanks.values()].reduce((kg, t) => kg + vessel.parts[t.part]!.resources[t.res]!, 0);
+}
+
+/**
+ * N along each way with the lever full and the stick that then keeps the craft from turning. Asked right after the simulation has
+ * reckoned what it turns with: what each thruster does about the centre of mass stands in its `arm`.
+ */
+function heldOf(rcs: readonly Thruster[]): Space['held'] {
+  const [most, turned] = [[0, 0, 0], [0, 0, 0]];
+  const each = (act: (level: (a: Vec3Tuple) => number, arm: Vec3Tuple, thrust: number) => void): void => {
+    for (const { def, force, arm } of rcs) {
+      def.thrusters.forEach(({ thrust }, t) => {
+        const at = (list: readonly number[]): Vec3Tuple => [list[3 * t]!, list[3 * t + 1]!, list[3 * t + 2]!];
+        const f = at(force);
+        act(([x, y, z]) => f[0] * x + f[1] * y + f[2] * z, at(arm), thrust);
+      });
+    }
+  };
+  each((_, arm) => arm.forEach((a, k) => void (most[k] = Math.max(most[k]!, Math.abs(a)))));
+  const share = (arm: Vec3Tuple, stick: readonly number[]): number => arm.reduce((sum, a, k) => (most[k]! > 0 ? sum + (a * stick[k]!) / most[k]! : sum), 0);
+  each((_, arm) => arm.forEach((a, k) => void (turned[k] = turned[k]! + (a > 0 && most[k]! > 0 ? (a * a) / most[k]! : 0))));
+  return [0, 1, 2, 3, 4, 5].map((i) => {
+    const way = [0, 0, 0].map((_, k) => (k === i >> 1 ? (i % 2 === 0 ? 1 : -1) : 0)) as Vec3Tuple;
+    const torque = [0, 0, 0];
+    each((along, arm) => arm.forEach((a, k) => void (torque[k] = torque[k]! + Math.max(0, along(way)) * a)));
+    const stick = torque.map((t, k) => (Math.abs(t) > NOTHING && turned[k]! > 0 ? Math.max(-1, Math.min(1, -t / turned[k]!)) : 0));
+    let force = 0;
+    each((along, arm, thrust) => void (force += Math.max(0, Math.min(1, along(way) + share(arm, stick))) * thrust * along(way)));
+    return Math.max(0, force);
+  }) as Space['held'];
+}
+
 /** rad/s^2 about each axis by the simulation's own reckoning, with the named engines at rest or at full thrust. Changes `vessel`. */
 function turning(vessel: Vessel, burning: ReadonlySet<string>): Vec3Tuple {
   const st = structureOf(vessel);
-  for (const r of st.fitted.rcs) r.state.enabled = true;
+  setRcsEnabled(vessel, true);
   for (const e of st.fitted.engine) {
     e.rt.lit = burning.has(vessel.parts[e.part]!.instanceId) && !e.def.fixedBurn;
     e.state.thrust = e.rt.lit ? e.def.thrustVac : 0;
@@ -500,13 +692,15 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
       // (A port a tower or a fairing stands on is free by the time anybody docks.)
       if (portConditions(vessel, i, index).link !== null) continue;
       const face = p.def.attachNodes.find((n) => n.id === module.node)!;
-      ports.push({ key: key(p), cls: module.portType, out: v3.toTuple(partDir(p, face.dir)), keyed: module.capture.rollStepDeg > 0, fuel: [...module.transfer.resources] });
+      ports.push({ key: key(p), ...typeOf(p.def, module), out: v3.toTuple(partDir(p, face.dir)), keyed: module.capture.rollStepDeg > 0, fuel: [...module.transfer.resources] });
     }
     for (const m of p.def.modules) if (m.type === 'latch') latches.push({ key: key(p), item: m.at, accepts: [m.cls], carries: m.load });
   });
   const has = (type: 'engine' | 'rcs'): boolean => parts.some((p) => p.def.modules.some((m) => m.type === type));
+  const thrusters = switchedThrusters(vessel);
   const turn = turning(vessel, new Set());
-  const { rcs, exhaust } = thrustersOf(vessel);
+  const held = heldOf(thrusters);
+  const { rcs, exhaust } = thrustersOf(thrusters);
   const qAlpha = Math.min(...parts.map((p) => (p.parent < 0 ? undefined : p.def.joint.maxQAlpha) ?? Infinity));
   return {
     vehicle: vehicleId,
@@ -518,14 +712,17 @@ function abilities(defs: DefLibrary, vessel: Vessel, craft: number, burning: Rea
       has('engine') || has('rcs')
         ? {
             rcs,
+            held,
             rcsExhaust: exhaust,
+            rcsKg: feedOf(vessel, thrusters),
             turn,
             turnBurning: turning(vessel, burning),
             qAlpha,
             q: qAlpha / STRAY_ANGLE,
             legs: legsOf(vessel, parts, size.below),
             shield: shieldOf(parts),
-            chutes: chutesOf(vessel, parts),
+            chutes: chutesOf(vessel, craft, parts),
+            glide: glideOf(vessel, parts),
           }
         : null,
     ...movesOf(parts, def.handling),
@@ -541,6 +738,8 @@ function drain(vessel: Vessel, burnt: ReadonlySet<string>): void {
 }
 
 const DROPS: ReadonlySet<string> = new Set(['decouple', 'jettisonLES', 'jettisonFairing', 'undock', 'releaseClamps']);
+/** (What goes when canopies open is still there for the whole way down to where they do.) */
+const dropsOnly = ({ actions }: VehicleDef['stages'][number]): boolean => actions.some((a) => DROPS.has(a.kind)) && !actions.some((a) => a.kind === 'deployParachute');
 
 /**
  * What the craft can do now, and in `next` what is left of it after each stage: legs under a lander are no use to the rocket below, and are
@@ -559,9 +758,9 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
   };
   const now = (mine: number, burning: ReadonlySet<string>): Capabilities => {
     const all = abilities(defs, cloneVessel(work), mine, burning);
-    const other = joinedTo(work, mine);
-    if (other === null) return all;
-    const own = pieceApart(work, mine, other.id);
+    const { opens } = jointsOf(work, mine);
+    if (opens === null) return all;
+    const own = pieceApart(work, mine, opens);
     return { ...all, apart: capabilitiesOf(defs, own.piece, own.craft) };
   };
   const chain = [now(craft, names[0] ?? new Set())];
@@ -569,7 +768,7 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
     drain(work, names[i]!);
     const after = drops[i + 1];
     if (after === undefined && !(drops[i]!.dry > 0)) break;
-    fireTo(after?.stage ?? stages.findLastIndex((s) => s.actions.some((a) => DROPS.has(a.kind))));
+    fireTo(after?.stage ?? stages.findLastIndex(dropsOnly));
     const mine = indexOfCraft(work, at);
     if (mine < 0) break;
     chain.push(now(mine, names[i + 1] ?? new Set()));

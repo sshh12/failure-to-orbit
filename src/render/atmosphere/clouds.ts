@@ -7,6 +7,7 @@
 import type { BodyDef } from '@/core/contracts/defs';
 import type { BodyPose, FrameContext, RenderContext } from '@/core/contracts/render';
 import { DEG, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
+import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { addFullscreenPipeline, cameraBasis, coreOf, f16ToF32, readTexturePixels, taaJitter, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, type PipelineSet, type Tracked } from '@/render/core';
 import { resolveCoverageMap, urlCoverageFiles, type CoverageFiles } from './coverageSource';
 import type { NoiseAnswer, NoiseVolume, NoiseVolumeRequest } from './noiseVolume';
@@ -218,6 +219,8 @@ export class CloudSystem {
   private warpNoise: GPUTextureView;
   private readonly field: CloudField;
   private noiseReady = false;
+  private noiseWorker: PageWorker | null = null;
+  private disposed = false;
   /** The noise volumes will never be there (their pass could not be built, or their generation failed: reported). No cloud is drawn, and nothing is on its way. */
   private noiseFailed = false;
   private noiseFade: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -551,13 +554,15 @@ export class CloudSystem {
     // soon as this one small pipeline exists, beside the compilation of the march's. A pass that cannot be built
     // ends this in an error.
     await this.core.shaders.warm([this.noisePipeline]);
+    if (this.disposed) return;
     const layout = this.noiseLayout;
     const pipeline = this.noisePipeline.get();
     const f16 = new Float32Array(65536);
     for (let i = 0; i < 65536; i++) f16[i] = f16ToF32(i);
     // What follows a volume's generation - the half floats decoded, the channels equalised, the mip levels,
     // their bytes - is done off the page's main thread (noiseVolume.ts: two tasks of about 90 ms were here).
-    const worker = new Worker(new URL('./noiseWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-noise` });
+    const worker = startWorker((Worker) => new Worker(new URL('./noiseWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-noise` }));
+    this.noiseWorker = worker;
     const finish = (raw: Uint16Array<ArrayBuffer>, size: number, equalised: number): Promise<NoiseVolume> =>
       new Promise((resolve, reject) => {
         worker.onmessage = (ev: MessageEvent<NoiseAnswer>): void => (ev.data.ok ? resolve(ev.data.volume) : reject(new Error(ev.data.error)));
@@ -1440,6 +1445,8 @@ export class CloudSystem {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.noiseWorker?.terminate();
     this.field.dispose();
     for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, this.motion, ...this.geoms, ...this.histories]) t.destroy();
     this.fineColor.destroy();

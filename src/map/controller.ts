@@ -393,6 +393,7 @@ export class MapController implements MapView {
   /** Hover tooltip of the last draw list (CSS px), for tests. */
   private tooltip: ScreenRect | null = null;
   private consumed = false;
+  private took = false;
   private lastDraw: DrawList | null = null;
   private readonly now: () => number;
   private readonly metrics: (pxScale: number) => TextMetricsLike;
@@ -463,6 +464,7 @@ export class MapController implements MapView {
 
   update(snapshot: SimSnapshot, camera: CameraState, commands: PlayerCommands, pointer: PointerState, displaySize: [number, number]): MapUpdateResult {
     this.commands = commands;
+    this.took = false;
     if (!this.active) return { consumed: false };
     this.sceneCssSize = [displaySize[0], displaySize[1]];
     const scene = this.sceneFor(snapshot, camera, displaySize);
@@ -482,7 +484,10 @@ export class MapController implements MapView {
     if (this.drag) {
       consumedNow = true;
       this.applyDrag(scene, pointer, px, py, tMs);
-      if (pointer.released || !primaryDown) this.drag = null;
+      if (pointer.released || !primaryDown) {
+        this.drag = null;
+        this.took = true;
+      }
     } else if (this.pending) {
       consumedNow = this.pending.type === 'node';
       this.advancePending(scene, pointer, px, py, tMs);
@@ -531,7 +536,7 @@ export class MapController implements MapView {
     this.hover = hover ? toHover(hover) : null;
     const hoverInteractive = hover !== null && (hover.type === 'handle' || hover.type === 'node');
     this.consumed = consumedNow || this.drag !== null || hoverInteractive || this.panelFocused || this.panelHovered || this.pending?.type === 'node';
-    return focus ? { consumed: this.consumed, focus } : { consumed: this.consumed };
+    return { consumed: this.consumed, ...(this.took ? { took: true } : {}), ...(focus ? { focus } : {}) };
   }
 
   describe(): MapElementInfo[] {
@@ -897,6 +902,7 @@ export class MapController implements MapView {
     if (!pointer.released && (pointer.buttons & 1) !== 0) return;
     this.pending = null;
     if (p.moved > slop || !this.commands) return; // that was a camera drag
+    this.took = p.type !== 'body' && p.type !== 'empty';
     const s = scene.snapshot;
     switch (p.type) {
       case 'line': {

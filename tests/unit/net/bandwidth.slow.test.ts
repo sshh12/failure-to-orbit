@@ -609,9 +609,10 @@ describe('the budget against real frames, per scenario', () => {
           expect(least(t.near, 0, SECONDS)).toBeGreaterThanOrEqual(FLOOR - 1);
           expect(t.closed).toBeNull();
           expect(t.maxWaitingBytes).toBeLessThan(members * one + 8192);
-          // (b) Every member has its turn: none is sent to the back by its own newer outcomes.
+          // (b) Every member has its turn: none is sent to the back by its own newer outcomes. (A turn is a whole outcome, and
+          // neither end of the burst waits for a round to be complete.)
           expect(counts.length).toBe(members);
-          expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+          expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(3);
           // (c) The final outcome of every member within the stated time, where the island leaves the outcomes their share.
           if (island === 0) expect(Math.max(...finalDelay)).toBeLessThanOrEqual(stated);
           // THE SUSTAINED LINE, with the structural loan in it ONCE: the worst ten seconds are the sustained rate and

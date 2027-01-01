@@ -51,7 +51,9 @@ import { layoutsOf } from '../modules';
 import { Flags, readFields, readFlagFields, readFlags, writeFields } from '../modules/fields';
 import { ruinPart } from './ruin';
 import { nameStations, readStationBytes, writeStationBytes } from './stationState';
-import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
+import type { Flow } from '@/core/contracts/assembly';
+import type { PartKey } from '@/core/contracts/ids';
+import { JOINS, type CarriedState, type CommandRuntime, type CraftRuntime, type HoldKind, type PartRuntime, type PendingAction, type SurfaceState, type Vessel } from './types';
 
 /**
  * The one layout this build writes and reads; raise it with any change of the bytes. A blob of another version is
@@ -64,8 +66,12 @@ import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime,
  * is not what its place says, and is written only when it states something. A count, then for each craft that states
  * (ascending index) its index and its solo id; a count, then for each part that states (ascending index) its index, one
  * byte (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count.
+ *
+ * The JOINS block (after CARRIED) holds how each link joins that is not two faces mated: a count, then for each its index
+ * (ascending), its join and its gap. It is written only when there is one. The FLOWS block (after JOINS) holds the pumps that run,
+ * and is written only when one does.
  */
-export const CODEC_VERSION = 9;
+export const CODEC_VERSION = 10;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -78,6 +84,10 @@ const BLOCK_PARTS = 5;
 const BLOCK_CARRIED = 6;
 /** Names of the vessel and of its craft: in the blob, not in the state hash. */
 const BLOCK_LABELS = 7;
+/** How links join that are not mated: in the state hash; absent when all are. */
+const BLOCK_JOINS = 8;
+/** The pumps that run: in the state hash; absent when none does. */
+const BLOCK_FLOWS = 10;
 /** The identity a vessel states (./ident.ts): in the state hash; absent when it states nothing. */
 const BLOCK_IDENT = 9;
 
@@ -812,6 +822,73 @@ function writeIdent(st: Strings, v: Vessel): Writer | null {
   return w;
 }
 
+function writeFlows(st: Strings, v: Vessel): Writer | null {
+  if (v.flows.length === 0) return null;
+  const w = new Writer();
+  w.uint(v.flows.length);
+  for (const f of v.flows) {
+    w.uint(f.id);
+    w.uint(st.ref(f.from));
+    w.uint(st.ref(f.to));
+    w.uint(f.mix.length);
+    for (const m of f.mix) {
+      w.uint(st.ref(m.resource));
+      w.num(m.share);
+    }
+    w.num(f.rate);
+    w.bool(f.left !== null);
+    if (f.left !== null) w.num(f.left);
+    w.num(f.settled);
+    w.uint(st.ref(f.by));
+    w.bool(f.line !== undefined);
+    if (f.line === undefined) continue;
+    for (const k of [f.line.own, f.line.host]) for (const s of [k.craft, k.part]) w.uint(st.ref(s));
+    w.num(f.line.rate);
+  }
+  return w;
+}
+
+function readFlows(r: Reader, strings: readonly string[], v: Vessel): void {
+  for (let n = r.uint(); n > 0; n--) {
+    const [id, from, to] = [r.uint(), str(strings, r.uint()), str(strings, r.uint())];
+    const mix: Flow['mix'] = [];
+    for (let k = r.uint(); k > 0; k--) mix.push({ resource: str(strings, r.uint()), share: r.num() });
+    const flow: Flow = { id, from, to, mix, rate: r.num(), left: r.bool() ? r.num() : null, settled: r.num(), by: str(strings, r.uint()) };
+    const key = (): PartKey => ({ craft: str(strings, r.uint()), part: str(strings, r.uint()) });
+    if (r.bool()) flow.line = { own: key(), host: key(), rate: r.num() };
+    v.flows.push(flow);
+  }
+  if (r.left !== 0) throw new VesselDecodeError('block', `the flows block has ${r.left} bytes this version does not read`);
+}
+
+/** How each link joins that is not two faces mated; null = all are. */
+function writeJoins(v: Vessel): Writer | null {
+  const other = [...v.links.entries()].filter(([, l]) => l.join !== 'mated' || l.gap !== 0);
+  if (other.length === 0) return null;
+  const w = new Writer();
+  w.uint(other.length);
+  for (const [i, l] of other) {
+    w.uint(i);
+    w.u8(JOINS.indexOf(l.join));
+    w.num(l.gap);
+  }
+  return w;
+}
+
+function readJoins(r: Reader, v: Vessel): void {
+  let last = -1;
+  for (let n = r.uint(); n > 0; n--) {
+    const i = r.uint();
+    const l = v.links[i];
+    const join = JOINS[r.u8()];
+    if (i <= last || l === undefined || join === undefined) throw new VesselDecodeError('format', `the joins block names link ${i} out of order, out of range or with an unknown join`);
+    l.join = join;
+    l.gap = r.num();
+    last = i;
+  }
+  if (r.left !== 0) throw new VesselDecodeError('block', `the joins block has ${r.left} bytes this version does not read`);
+}
+
 /**
  * The body of a blob (everything after the header). `labels`: with the LABELS block (a blob) or without it (what the
  * state hash is taken of).
@@ -838,6 +915,7 @@ function writeBody(vessel: Vessel, refs: VehicleRefSource, labels: boolean): Uin
   const carried = writeCarried(vessel.carried);
   // The identity, only when there is something to state: its strings come after every other block's in the table.
   const ident = identStated(vessel) ? writeIdent(st, vessel) : null;
+  const flows = writeFlows(st, vessel);
   const strings = new Writer();
   strings.uint(st.list.length);
   for (const s of st.list) {
@@ -856,6 +934,15 @@ function writeBody(vessel: Vessel, refs: VehicleRefSource, labels: boolean): Uin
   ] as const) {
     out.u8(tag);
     out.block(block);
+  }
+  const joins = writeJoins(vessel);
+  if (joins !== null) {
+    out.u8(BLOCK_JOINS);
+    out.block(joins);
+  }
+  if (flows !== null) {
+    out.u8(BLOCK_FLOWS);
+    out.block(flows);
   }
   if (ident !== null) {
     out.u8(BLOCK_IDENT);
@@ -950,7 +1037,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
     const tag = r.u8();
     if (tag === BLOCK_END) break;
     const block = r.block();
-    if ((tag >= BLOCK_STRINGS && tag <= BLOCK_LABELS) || tag === BLOCK_IDENT) blocks.set(tag, block);
+    if ((tag >= BLOCK_STRINGS && tag <= BLOCK_LABELS) || tag === BLOCK_JOINS || tag === BLOCK_FLOWS || tag === BLOCK_IDENT) blocks.set(tag, block);
     else report.unknownBlocks.push(tag);
   }
   const need = (tag: number, name: string): Reader => {
@@ -1023,7 +1110,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   // (The unused slot.)
   optStrIn(vr, strings);
   v.helm = { craft: vr.uint(), controlPart: vr.uint() };
-  for (let n = vr.uint(), i = 0; i < n; i++) v.links.push({ a: vr.uint(), b: vr.uint(), roll: vr.num() });
+  for (let n = vr.uint(), i = 0; i < n; i++) v.links.push({ a: vr.uint(), b: vr.uint(), roll: vr.num(), join: 'mated', gap: 0 });
   v.r = vecIn(vr);
   v.v = vecIn(vr);
   v.q = quatIn(vr);
@@ -1155,6 +1242,10 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   // Carried state.
   const kr = need(BLOCK_CARRIED, 'carried');
   v.carried = readCarried(kr);
+  const jr = blocks.get(BLOCK_JOINS);
+  if (jr) readJoins(jr, v);
+  const fr = blocks.get(BLOCK_FLOWS);
+  if (fr) readFlows(fr, strings, v);
   const ir = blocks.get(BLOCK_IDENT);
   if (ir) readIdent(ir, strings, v);
   v.struct = null;

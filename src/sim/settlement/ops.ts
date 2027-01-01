@@ -84,6 +84,7 @@ export interface Facts {
   /** A goal acts for the account that gave it. */
   accountOf(by: PrincipalId): AccountId;
   people: readonly Someone[];
+  /** For `anchor` and `lift`: whatever is where the module stands. */
   bystanders: readonly Bystander[];
   /** Ships held at a port of the settlement, on any clock. */
   berths: readonly { host: PartKey; name: string; ahead: number }[];
@@ -554,6 +555,12 @@ function shutIn(doc: SettlementDoc, cut: readonly LinkDoc[], facts: Facts): Some
 
 // ------------------------------------------------------------------------------------------------------------ lift
 
+/** Whatever would sink into something if it were let down a little stands on it. `at` and `up` are in the axes of what bears. */
+export function bears(s: Solid, other: Solid, at: Pose, up: Vec3): boolean {
+  const hit = overlap(s, other, v3.addScaled(at.p, up, -2 * SETTLEMENT_RULES.overlap), at.q);
+  return hit !== null && hit.depth > SETTLEMENT_RULES.overlap / 2 && v3.dot(hit.way, up) > 0.7;
+}
+
 function lift(doc: SettlementDoc, op: Order<'lift'>, facts: Facts): Verdict {
   const m = moduleIn(doc, op.craft);
   if (m === undefined) return `It does not stand in ${doc.name}`;
@@ -565,13 +572,12 @@ function lift(doc: SettlementDoc, op: Order<'lift'>, facts: Facts): Verdict {
   const guest = facts.berths.find((b) => b.host.craft === m.craft);
   if (guest) return `${guest.name} is docked to it${later(guest.ahead)}`;
   const s = standing(m, facts.make);
-  const up = quat.rotateInv(quat.fromTuple(m.q), v3.normalize(v3.fromTuple(m.p)));
-  for (const other of doc.modules) {
-    if (other === m) continue;
-    // Whatever would sink into it if it were let down a little stands on it.
-    const at = relative(m, other);
-    const hit = overlap(s, standing(other, facts.make), v3.addScaled(at.p, up, -2 * SETTLEMENT_RULES.overlap), at.q);
-    if (hit !== null && hit.depth > SETTLEMENT_RULES.overlap / 2 && v3.dot(hit.way, up) > 0.7) return `${other.name} stands on it`;
+  const turn = quat.conj(quat.fromTuple(m.q));
+  const up = quat.rotate(turn, v3.normalize(v3.fromTuple(m.p)));
+  for (const other of doc.modules) if (other !== m && bears(s, standing(other, facts.make), relative(m, other), up)) return `${other.name} stands on it`;
+  for (const b of facts.bystanders) {
+    const at = { p: quat.rotate(turn, v3.sub(b.p, v3.fromTuple(m.p))), q: quat.mul(turn, b.q) };
+    if (bears(s, b.solid, at, up)) return `${b.name} stands on it${later(b.ahead)}`;
   }
   const cut = doc.links.filter((l) => l.a.craft === m.craft || l.b.craft === m.craft);
   return notCut(doc, cut, `Shut the doors of ${m.name} first`, facts) ?? change(doc, { remove: [m.craft] });

@@ -37,6 +37,11 @@ export const test = base.extend<{ pageLog: PageLog }>({
       if (m.type() === 'error' || m.type() === 'warning') log.messages.push(`${m.type()}: ${m.text()}`);
     });
     page.on('pageerror', (e) => log.messages.push(`pageerror: ${e.message}`));
+    // What the network refused is not the game's doing: the output tells the two apart.
+    page.on('requestfailed', (r) => {
+      const why = r.failure()?.errorText ?? 'unknown';
+      if (why !== 'net::ERR_ABORTED') console.log(`not fetched (${why}): ${r.url()}`);
+    });
     await use(log);
   },
 });
@@ -136,23 +141,25 @@ export function assertRealImage(stats: PngStats, label: string, opts: { minNonBl
   if (stats.distinctColorBuckets < minBuckets) throw new Error(`${label}: too few colours (${stats.distinctColorBuckets})`);
 }
 
-/** Max / mean absolute per-channel difference between two PNG buffers of equal size. */
-export function pngDiff(a: Buffer, b: Buffer): { maxAbsDiff: number; meanAbsDiff: number; differingFraction: number } {
+/** Max / mean absolute per-channel difference between two PNG buffers of equal size, and the first pixels that differ. */
+export function pngDiff(a: Buffer, b: Buffer): { maxAbsDiff: number; meanAbsDiff: number; differingFraction: number; at: string[] } {
   const A = PNG.sync.read(a);
   const B = PNG.sync.read(b);
   if (A.width !== B.width || A.height !== B.height) throw new Error('pngDiff: size mismatch');
   let max = 0;
   let sum = 0;
   let differing = 0;
+  const at = new Set<string>();
   for (let i = 0; i < A.data.length; i++) {
     const d = Math.abs(A.data[i]! - B.data[i]!);
     if (d) {
       differing++;
+      if (at.size < 24) at.add(`${(i >> 2) % A.width},${Math.floor((i >> 2) / A.width)}`);
       sum += d;
       if (d > max) max = d;
     }
   }
-  return { maxAbsDiff: max, meanAbsDiff: sum / A.data.length, differingFraction: differing / A.data.length };
+  return { maxAbsDiff: max, meanAbsDiff: sum / A.data.length, differingFraction: differing / A.data.length, at: [...at] };
 }
 
 /** Take a screenshot, store it under out/screens/<pkg>/<name>.png and return its statistics. */

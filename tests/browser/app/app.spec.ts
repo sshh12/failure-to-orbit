@@ -754,7 +754,8 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
 /**
  * The frozen start for reference captures: `?deterministic=1&paused=1`, as the lab pages have it.
  * The simulation never leaves the scenario's first instant, the camera stands in its final pose from the first
- * frame, and a frame-exact capture is the same picture on a second load, to the bit.
+ * frame, and a frame-exact capture is the same picture on a second load, to the bit. (Without the instruments: they
+ * are the page's, and the browser rounds an edge of a gauge one way or the other.)
  */
 test('frozen start (?deterministic=1&paused=1): the simulation stands at its first instant, the camera is at rest, a second load gives the same picture', async ({ page, pageLog }) => {
   test.setTimeout(15 * 60_000);
@@ -765,7 +766,7 @@ test('frozen start (?deterministic=1&paused=1): the simulation stands at its fir
     });
   const firstInstant: number[] = [];
   for (const view of ['chase', 'cockpit'] as const) {
-    const url = `/?scenario=lunar-direct${view === 'cockpit' ? '&view=cockpit' : ''}&governor=off&mute=1&capturepill=0&deterministic=1&paused=1`;
+    const url = `/?scenario=lunar-direct${view === 'cockpit' ? '&view=cockpit' : ''}&governor=off&mute=1&capturepill=0&hud=0&deterministic=1&paused=1`;
     const shots: Buffer[] = [];
     // The pad twice (the same picture on another load); the cockpit once (its first capture against its second).
     for (let load = 1; load <= (view === 'chase' ? 2 : 1); load++) {
@@ -790,7 +791,8 @@ test('frozen start (?deterministic=1&paused=1): the simulation stands at its fir
     if (shots.length === 2) {
       const across = pngDiff(shots[0]!, shots[1]!);
       console.log(`frozen start, ${view}: load 1 against load 2: max ${across.maxAbsDiff} of 255, ${(across.differingFraction * 100).toFixed(3)} % of the values differ`);
-      expect(across.maxAbsDiff, `${view}: the same picture on a second load`).toBe(0);
+      if (across.maxAbsDiff > 0) shots.forEach((shot, i) => fs.writeFileSync(`out/screens/app/frozen-load-${i + 1}.png`, shot));
+      expect(across.maxAbsDiff, `${view}: the same picture on a second load (differs at ${across.at.join(' ')})`).toBe(0);
     }
   }
   expect(new Set(firstInstant).size, 'the same first instant on every load').toBe(1);

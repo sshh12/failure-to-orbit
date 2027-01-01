@@ -235,7 +235,7 @@ export function detach(island: IslandImpl, rec: Rec, gone: boolean): void {
   island.policy.drop(`vessel:${id}`);
   island.policy.drop(`impact:${id}`);
   island.impactHints.delete(id);
-  if (island.recs.length === 0) dropGround(island);
+  if (island.recs.length === 0 && island.persons.length === 0) dropGround(island);
   for (const [account, seat] of island.seats) if (seat.vesselId === id) island.seats.delete(account);
   island.nascentPairs = island.nascentPairs.filter((p) => p.a !== id && p.b !== id);
   island.clearingPairs = island.clearingPairs.filter((p) => p.a !== id && p.b !== id);

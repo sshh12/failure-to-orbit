@@ -72,7 +72,8 @@ test('a tap on the title opens the menu, whole on the phone\'s screen', async ({
   await page.getByTestId('begin').waitFor({ state: 'visible', timeout: 60_000 });
   // (The words let a tap through to the page behind them: anywhere will do.)
   await page.getByTestId('begin').tap({ force: true });
-  await page.waitForFunction(() => (window.__menu!.hooks() as { state?: string }).state !== 'title', undefined, { timeout: 20_000 });
+  // (The menu is there before the program, and the program's hooks with it.)
+  await page.waitForFunction(() => window.__menu !== undefined && (window.__menu.hooks() as { state?: string }).state !== 'title', undefined, { timeout: 60_000 });
   await heroSettled(page);
   await saveScreenshot(page, 'lite', 'menu');
   expect((await hooks(page)).modal).toBeNull();

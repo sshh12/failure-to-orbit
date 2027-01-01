@@ -1,0 +1,17 @@
+{
+  "vehicle": "solstice-egret",
+  "title": "Solstice / Egret",
+  "tagline": "Three to orbit, and on to the Moon",
+  "description": "The Egret with room for 52 t of propellant and 16 t of it aboard: enough to meet a tanker in low orbit. Filled there, it flies to the Moon and lands, one way: to come back up it has to be fuelled again on the ground. A door in the fairing lets the crew in; a ladder takes them down to the ground.",
+  "role": "crew lander",
+  "tags": [
+    "crewed",
+    "medium",
+    "moon",
+    "landing",
+    "docking",
+    "refuelling"
+  ],
+  "difficulty": "advanced",
+  "firstOffer": false
+}

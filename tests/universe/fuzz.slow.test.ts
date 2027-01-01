@@ -15,9 +15,11 @@
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
+import type { PersonDoc } from '@/core/contracts/person';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { pileOf } from '@/universe/footprint';
 import { padsOf } from '@/universe/pads';
-import type { VehicleFacts } from '@/universe/records';
+import type { Effect, VehicleFacts } from '@/universe/records';
 import type { TimeRequest } from '@/core/contracts/net';
 import { carryLimit, mayInteract, solidWindow } from '@/universe/solid';
 import { encodeDoc } from '@/universe/stored';
@@ -29,6 +31,8 @@ import { lookAtPads, padFaults, padWatch, padWatchReset, type PadWatch } from '.
 const SEQUENCES = Number(process.env.FUZZ_SEQUENCES ?? 10_000);
 /** The pad crowd (below): sequences that are almost all pad operations, on pad rules of seconds. */
 const PAD_SEQUENCES = Number(process.env.FUZZ_PAD_SEQUENCES ?? 1_000);
+/** Sequences of piles on the ground with people in them. */
+const PILE_SEQUENCES = Number(process.env.FUZZ_PILE_SEQUENCES ?? 1_000);
 /** Sequences of each lane that are run a second time with the directory killed and restored every few operations (the gate runs 1,000). */
 const RESTORE_SEQUENCES = Number(process.env.FUZZ_RESTORE_SEQUENCES ?? 60);
 /** The first seed (a failing seed is re-run alone with FUZZ_FROM=<seed> FUZZ_SEQUENCES=1). */
@@ -51,8 +55,9 @@ interface Model {
   next: () => number;
   log: string[];
   heads: Map<string, number>;
-  /** The live tick of the last look at them. */
+  /** The live tick of the last look at them, and what the directory had told by then. */
   live: number;
+  told: { effects: Effect[]; count: number };
   ever: Set<string>;
   n: number;
   reqId: number;
@@ -396,6 +401,25 @@ const HOME_OPERATIONS: typeof OPERATIONS = [...OPERATIONS, ['home', 6, (m) => {
   m.log.push(`home ${account} -> ${came ? 'ok' : a.ok ? 'proposed' : a.reason}`);
 }]];
 
+/** Piles on the ground, some of them days ahead, with people in them: who sits, who rides, who comes home with whom. */
+const PILE_OPERATIONS: typeof OPERATIONS = [...HOME_OPERATIONS, ['pile', 9, (m) => {
+  const { u } = m.rg;
+  const tick = u.liveTick() + Math.round((m.next() - 0.3) * 4000) * TPS;
+  const lat = 0.2 + Math.floor(m.next() * 4) * 2e-5;
+  let under: string | null = null;
+  for (let i = 0; i <= Math.floor(m.next() * 3); i++) {
+    const owner = pickOf(m, ACCOUNTS)!;
+    const id = `g${m.n++}`;
+    u.addPassive({ id, kind: 'ship', crafts: [craft(id, owner)], tick, bodyId: m.rg.moon, radius: 4, massKg: 1000, landed: true, r: { x: lat, y: 1, z: 3 * i + 1.5 }, v: v3.zero(), foot: { reach: new Array<number>(8).fill(2), on: under ? [under] : [], by: [] } });
+    if (m.next() < 0.5) {
+      const doc = { format: 1, id: `p-${id}`, account: pickOf(m, ACCOUNTS)!, name: id, frame: { kind: 'part', craft: id, part: 'cabin' }, clockId: null, tick, upMs: u.up } as unknown as PersonDoc;
+      u.persons.set(doc.id, { doc, island: null, goneUpMs: u.up });
+    }
+    m.log.push(`pile ${id} of ${owner} on ${under ?? 'the ground'} at ${tick - u.liveTick()}`);
+    under = id;
+  }
+}]];
+
 /**
  * THE PAD CROWD (review 1, finding 20 (a): "four accounts and 120 operations a sequence make two clocks on one
  * pad rare"). Eight accounts on three pads, live and cohort slots mixed, sessions that fly to their craft and
@@ -465,11 +489,26 @@ function invariants(m: Model): void {
   };
   let passive = 0;
   const live = u.liveTick();
+  // Who came home since the last look: all of a pile and whoever is aboard, or none of them.
+  const news = u.effects.slice(m.told.effects === u.effects ? m.told.count : 0);
+  m.told = { effects: u.effects, count: u.effects.length };
+  const home = new Set<string>();
+  // (And with one that docked ahead, the rows its craft had before.)
+  const cameHome = (id: string): boolean => home.has(id) || (u.vessels.get(id)!.status === 'tombstone' && [...home].some((h) => u.vessel(id)?.id === h || u.vessels.get(h)!.crafts.some((c) => c.craftId === id)));
+  for (const e of news) {
+    if (e.kind !== 'home') continue;
+    for (const id of e.vesselIds) home.add(id);
+    for (const id of e.vesselIds) {
+      const rec = u.vessels.get(id)!;
+      for (const other of rec.landed ? pileOf(u, rec) : []) if (other.status === 'passive' && other.headTick > live) fail(`${id} came home and ${other.id}, of the same pile, did not`);
+      for (const { doc } of u.persons.values()) if (doc.frame.kind === 'part' && rec.crafts.some((c) => doc.frame.kind === 'part' && c.craftId === doc.frame.craft) && (doc.clockId !== 'live' || !e.personIds.includes(doc.id))) fail(`${id} came home without ${doc.id}, who is aboard`);
+    }
+  }
   for (const [id, rec] of u.vessels) {
     if (rec.id !== id) fail(`row ${id} carries the id ${rec.id}`);
-    // Heads never decrease, but from ahead of the live clock to where it stood since the last look.
+    // Heads never decrease, but from ahead of the live clock to where it stood since the last look, by a home-coming that names them.
     const before = m.heads.get(id);
-    if (before !== undefined && rec.headTick < before && (before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
+    if (before !== undefined && rec.headTick < before && (!cameHome(id) || before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
     m.heads.set(id, rec.headTick);
     m.ever.add(id);
     if (!u.issuedIds.has(id)) fail(`${id} lives without having been issued`);
@@ -589,7 +628,7 @@ interface RestoreLane {
 
 function sequence(seed: number, rg: Rig, pads: PadWatch, operations: [string, number, (m: Model) => void][] = OPERATIONS, count = OPS, lane: RestoreLane | null = null): Model {
   padWatchReset(pads);
-  const m: Model = { rg, next: rng(seed), log: [], heads: new Map(), live: rg.u.liveTick(), ever: new Set(), n: 0, reqId: 1, arrivals: [], pads, seed, ordered: lane !== null };
+  const m: Model = { rg, next: rng(seed), log: [], heads: new Map(), live: rg.u.liveTick(), told: { effects: rg.u.effects, count: rg.u.effects.length }, ever: new Set(), n: 0, reqId: 1, arrivals: [], pads, seed, ordered: lane !== null };
   const total = operations.reduce((n, o) => n + o[1], 0);
   let batches = rg.storage.batches.length;
   for (let i = 0; i < count; i++) {
@@ -702,6 +741,26 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
     }
     expect(faults).toEqual([]);
   });
+});
+
+describe('piles on the ground and people in them', () => {
+  it(`${PILE_SEQUENCES} random sequences hold every invariant: a pile and who is in it comes home whole or stays`, async () => {
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
+    let home = 0;
+    let together = 0;
+    for (let seed = FROM; seed < FROM + PILE_SEQUENCES; seed++) {
+      const rg = await rig(rules);
+      sequence(seed, rg, padWatch(), PILE_OPERATIONS);
+      for (const e of rg.u.drainEffects()) {
+        if (e.kind !== 'home') continue;
+        home++;
+        if (e.vesselIds.length > 1 && e.personIds.length > 0) together++;
+      }
+    }
+    console.log(`fuzz, piles: ${PILE_SEQUENCES} sequences, ${home} home-comings, ${together} of several vessels with people aboard`);
+    expect(home).toBeGreaterThan(PILE_SEQUENCES);
+    expect(together).toBeGreaterThan(PILE_SEQUENCES / 20);
+  }, 600_000);
 });
 
 describe('home-comings that found a fault', () => {

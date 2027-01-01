@@ -6,6 +6,7 @@
  * A kind that starts from the vehicle's file (`ModuleKind.place`: the crew in their seats) says all it keeps. What it has as
  * new is not what the reader's part has, and people who got out would be aboard again.
  */
+import type { PartDef } from '@/core/contracts/defs';
 import type { StateBlock } from '@/core/contracts/settlement';
 import type { PartRuntime } from '../vessel/types';
 import { FLAG, FLAGS, homeOf, NUMBER, NUMBERS, putValue, VECTOR, WORD, type Slot } from './fields';
@@ -44,6 +45,44 @@ export function moduleBlocks(p: PartRuntime): Record<string, StateBlock> {
   });
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------- as others see it
+
+const measured = ({ field }: Slot): boolean => field.as === 'f32' || field.as === 'f64';
+const isShown = (s: Slot): boolean => s.field.save && (s.field.shown ?? !measured(s));
+const atEnd = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : 0.5);
+/** A value as others are told it: of what is measured only which end it is at, so it is the same whenever somebody looks. */
+const roughly = (s: Slot, x: Said): Said => (!measured(s) ? x : Array.isArray(x) ? x.map(atEnd) : atEnd(x as number));
+
+/** What of the blocks of a part others are told (`FieldDef.shown`). */
+export function shownBlocks(def: PartDef, blocks: Readonly<Record<string, StateBlock>>): Record<string, StateBlock> {
+  const out: Record<string, StateBlock> = {};
+  const ids = moduleIdsOf(def);
+  layoutsOf(def).forEach((layout, m) => {
+    const block = blocks[ids[m]!];
+    if (block === undefined) return;
+    const told: StateBlock = {};
+    for (const s of layout) if (isShown(s) && Object.hasOwn(block, s.field.name)) told[s.field.name] = roughly(s, block[s.field.name]!);
+    if (Object.keys(told).length > 0) out[ids[m]!] = told;
+  });
+  return out;
+}
+
+const shownSlots = new WeakMap<PartDef, readonly (readonly [m: number, slot: Slot])[]>();
+
+/** The same of a part in flight, to compare with what it was: it is asked for often, and nothing is written down. */
+export function shownValues(p: PartRuntime): string {
+  let slots = shownSlots.get(p.def);
+  if (slots === undefined) shownSlots.set(p.def, (slots = layoutsOf(p.def).flatMap((layout, m) => layout.filter(isShown).map((s) => [m, s] as const))));
+  let out = '';
+  for (const [m, s] of slots) {
+    const x = said(s, p.modules[m]!, p.rt[m]!);
+    out += `${x === undefined ? '' : roughly(s, x)};`;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------------- reading
 
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 

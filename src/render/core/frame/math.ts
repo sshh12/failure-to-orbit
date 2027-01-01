@@ -2,13 +2,15 @@
  * Float64 frame mathematics of the render core: TAA jitter, camera-relative poses, the star as seen from
  * the camera, eclipse geometry and planetshine. Pure functions (no GPU, no DOM): unit-tested in vitest.
  */
+import type { PlanShine } from '../shadows/cascadeMath';
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { BodyPose, CameraState, VesselPose } from '@/core/contracts/render';
 import { NEAR_PLANE } from '@/core/contracts/render';
 import type { BodySnapshot, SimSnapshot } from '@/core/contracts/sim';
-import { mat4, quat, v3, type Mat4, type Vec3, type Vec3Tuple } from '@/core/math';
+import { clamp, mat4, quat, smoothstep, v3, type Mat4, type Vec3, type Vec3Tuple } from '@/core/math';
 import { MAX_BODIES, SHINE_RECEIVERS } from './limits';
 import { focusSystem } from './bodies';
+import type { RestTracker } from './rest';
 
 /** Radical inverse of `index` (1-based) in `base`. */
 export function halton(index: number, base: number): number {
@@ -141,6 +143,27 @@ export function buildVesselPoses(snapshot: SimSnapshot, prevSnapshot: SimSnapsho
   });
 }
 
+/**
+ * Where the things that stand about are. In the picture before, each was where it was on its body, and the body where it was then:
+ * so what stands on the ground moves with the ground to the last bit. `rest` has seen the snapshot.
+ */
+export function buildStandingPoses(snapshot: SimSnapshot, prevSnapshot: SimSnapshot, camera: CameraState, prevCamera: CameraState, rest: RestTracker, resting: ReadonlySet<string>): VesselPose[] {
+  return (snapshot.standing ?? []).map(({ craft, body, poseRoot }) => {
+    const originRelCam = v3.sub(poseRoot.p, camera.positionRoot);
+    const was = rest.before(craft);
+    const then = prevSnapshot.bodies.find((b) => b.id === body);
+    const now = snapshot.bodies.find((b) => b.id === body);
+    const pose: VesselPose = { id: craft, originRelCam, q: poseRoot.q, prevOriginRelCam: originRelCam, prevQ: poseRoot.q, atRest: resting.has(craft), moved: rest.moved(craft) };
+    if (!then || !now) return pose;
+    // (One that was not there stood where it stands.)
+    const r = was?.bodyId === body ? was!.r : quat.rotateInv(now.qFixedToRoot, v3.sub(poseRoot.p, now.rRoot));
+    const q = was?.bodyId === body ? was!.q : quat.mul(quat.conj(now.qFixedToRoot), poseRoot.q);
+    pose.prevOriginRelCam = v3.sub(v3.add(then.rRoot, quat.rotate(then.qFixedToRoot, r)), prevCamera.positionRoot);
+    pose.prevQ = quat.mul(then.qFixedToRoot, q);
+    return pose;
+  });
+}
+
 export interface SunInfo {
   dirRoot: Vec3;
   illuminance: number;
@@ -250,7 +273,7 @@ export function ringTransmittanceOf(def: BodyDef, body: BodySnapshot, point: Vec
  * `bodyToSphere` of the frame chunk): scaled by R / a across the spin axis and by R / c along it, so that the
  * ellipsoid of `BodyDef.shape` is the sphere of `BodyDef.radius`. The vector itself for a body without a shape.
  */
-export function bodyToSphere(def: BodyDef, body: BodySnapshot, v: Vec3): Vec3 {
+export function bodyToSphere(def: BodyDef, body: Pick<BodySnapshot, 'qFixedToRoot'>, v: Vec3): Vec3 {
   const s = def.shape;
   if (!s) return v;
   const z = quat.rotate(body.qFixedToRoot, { x: 0, y: 0, z: 1 });
@@ -353,22 +376,26 @@ function shineVisibleAmong(system: ReadonlySet<string>, point: Vec3, shiningId: 
   const sdef = defs.bodies[shiningId];
   if (!shining || !sdef) return 1;
   const toS = v3.sub(shining.rRoot, point);
-  const ds = v3.len(toS);
-  const rs = Math.asin(Math.min(1, sdef.radius / Math.max(ds, 1e-3)));
+  const ds = Math.max(v3.len(toS), 1e-3);
+  return discVisibleBeside(system, point, shiningId, v3.scale(toS, 1 / ds), Math.asin(Math.min(1, sdef.radius / ds)), snapshot, defs);
+}
+
+/** The same of a disc that stands in the unit direction `dir` with the angular radius `rs`. */
+function discVisibleBeside(system: ReadonlySet<string>, point: Vec3, shiningId: string, dir: Vec3, rs: number, snapshot: SimSnapshot, defs: DefLibrary): number {
   let vis = 1;
   for (const b of snapshot.bodies) {
     if (b.id === snapshot.starId || b.id === shiningId || !system.has(b.id)) continue;
     const def = defs.bodies[b.id];
     if (!def) continue;
     if (def.shape) {
-      vis *= shapedOccluderVisible(def, b, point, v3.scale(toS, 1 / Math.max(ds, 1e-3)), rs);
+      vis *= shapedOccluderVisible(def, b, point, dir, rs);
       if (vis === 0) return 0;
       continue;
     }
     const to = v3.sub(b.rRoot, point);
     const dist = v3.len(to);
     const ro = Math.asin(Math.min(1, def.radius / Math.max(dist, 1e-3)));
-    vis *= discVisibleFraction(rs, ro, v3.angle(to, toS));
+    vis *= discVisibleFraction(rs, ro, v3.angle(to, dir));
     if (vis === 0) return 0;
   }
   return vis;
@@ -433,6 +460,41 @@ export function frameShine(frameIds: readonly string[], snapshot: SimSnapshot, d
   // Free space at the camera: every body that is far enough for the far-field formula (others fade out).
   shine.push(planetshineAt(cameraRoot, near && near.altitude < 0.5 * near.def.radius ? near.body.id : null, snapshot, defs));
   return shine;
+}
+
+/**
+ * The lights of `frameShine` that the shading gives to what is near the camera, each with the part of its disc the other
+ * bodies leave there (by the light's one direction for the whole receiver, as `shineVisibility()` has it), the strongest
+ * first: what the shadow maps can be given to by night (shadows/cascadeMath.ts). A map is drawn along one direction, to the
+ * middle of what is up of the disc: along that to the middle of a disc half set the ground would shade every wall, and every
+ * craft in orbit, that the rest still shines on.
+ */
+export function shineAtCamera(shine: readonly ShineLight[][], frameIds: readonly string[], snapshot: SimSnapshot, defs: DefLibrary, cameraRoot: Vec3): PlanShine[] {
+  const near = nearestBody(cameraRoot, snapshot, defs);
+  const receiver = near && near.altitude < 0.5 * near.def.radius ? frameIds.indexOf(near.body.id) : -1;
+  const system = focusSystem(snapshot, defs);
+  const up = near ? v3.sub(cameraRoot, near.body.rRoot) : v3.zero();
+  const upS = near ? bodyToSphere(near.def, near.body, up) : up;
+  const ground = near ? v3.addScaled(near.body.rRoot, up, near.def.radius / Math.max(v3.len(upS), 1)) : cameraRoot;
+  // Up for the ground, while its walls can be told from the camera; from higher up for the camera, which looks under the horizon.
+  const low = near ? 1 - smoothstep(2000, 10000, near.altitude) : 0;
+  const dip = near ? Math.acos(Math.min(1, near.def.radius / Math.max(v3.len(upS), 1))) : 0;
+  return (shine[receiver < 0 ? SHINE_RECEIVERS - 1 : receiver] ?? [])
+    .map((l) => {
+      const angularRadius = l.angularRadius ?? 0;
+      const visible = discVisibleBeside(system, cameraRoot, l.bodyId, l.dir, angularRadius, snapshot, defs);
+      const illuminance = luma(l.illuminance) * visible;
+      if (!near || near.body.id === l.bodyId || visible <= 0) return { body: frameIds.indexOf(l.bodyId), dirRoot: l.dir, angularRadius, illuminance, visible, below: visible };
+      const elevation = Math.PI / 2 - v3.angle(upS, bodyToSphere(near.def, near.body, l.dir));
+      const set = (e: number): number => 0.5 * clamp(angularRadius - e, 0, 2 * angularRadius);
+      const lift = low * set(elevation) + (1 - low) * set(elevation + dip);
+      const raised = v3.normalize(v3.addScaled(up, l.dir, -v3.dot(up, l.dir)));
+      const dirRoot = lift > 0 ? v3.addScaled(v3.scale(l.dir, Math.cos(lift)), raised, Math.sin(lift)) : l.dir;
+      const below = visible + low * (discVisibleBeside(system, ground, l.bodyId, l.dir, angularRadius, snapshot, defs) - visible);
+      return { body: frameIds.indexOf(l.bodyId), dirRoot, angularRadius, illuminance, visible, below };
+    })
+    .filter((l) => l.body >= 0)
+    .sort((a, b) => b.illuminance - a.illuminance);
 }
 
 /** Body of the snapshot whose surface is nearest to a ROOT-frame point (stars excluded). */

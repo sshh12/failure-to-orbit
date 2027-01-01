@@ -1,0 +1,23 @@
+{
+  "id": "heavy-lander",
+  "name": "Meridian / Straddle cargo lander",
+  "kind": "launcher",
+  "uses": [
+    { "assembly": "meridian-core", "prefix": "core", "parent": "us-interstage", "parentNode": "bottom", "node": "top" },
+    { "assembly": "payload-nose-cap-9m", "prefix": "cap", "parent": "sc-frame", "parentNode": "fairing", "node": "bottom" },
+    { "assembly": "meridian-m3-stage", "prefix": "us", "parent": "sc-adapter", "parentNode": "top", "node": "top" },
+    { "assembly": "straddle-lander", "prefix": "sc", "parent": null }
+  ],
+  "bays": [
+    { "id": "hoist", "port": "sc-frame", "join": "latch", "takes": { "slotClass": null, "maxKg": 15000, "box": { "min": [-2.45, -4.75, -3.4], "max": [2.45, 0.25, 3.4] } } }
+  ],
+  "padInterface": { "class": "heavy", "umbilicals": [{ "y": -8, "radius": 3.3 }, { "y": -30, "radius": 4.5 }, { "y": -60, "radius": 4.5 }] },
+  "parts": [],
+  "stageGroups": [],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cockpit": null,
+  "cameras": { "chase": { "defaultDistance": 140, "minDistance": 10, "maxDistance": 3000 } }
+}

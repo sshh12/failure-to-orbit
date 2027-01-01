@@ -72,6 +72,11 @@ export interface Strip {
   readonly nx: number;
   readonly ny: number;
   readonly nz: number;
+  /** Along the span, unit, square to the way the wing flies; m2: by how much the square of its chord is above that of the strip next to it, on the side this points to and on the other. */
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+  readonly wider: readonly [number, number];
   /** Velocity of the air here per unit circulation of each wing ahead (`Airframe.wings[from]`). */
   readonly wash: readonly { readonly from: number; readonly x: number; readonly y: number; readonly z: number }[];
   /** Share of the slipstream of each disc that blows over the strip, along the disc's axis. */
@@ -126,6 +131,8 @@ export interface Airframe {
   /** Front to back: what a wing does to the air is known before the strips behind it are asked. */
   readonly wings: readonly Wing[];
   readonly pods: readonly Pod[];
+  /** A wing without the body that states what an aircraft takes from the side: it is asked for it itself. */
+  readonly loose: boolean;
   /** What the caller fills `controls` and `slip` of an evaluation by, in this order. */
   readonly channels: readonly AirChannel[];
   readonly discs: readonly AirDisc[];
@@ -138,6 +145,8 @@ export interface Airframe {
 
 /** A surface that reaches this share of the span it states is whole; the rest is dihedral and what the hull hides. */
 const WHOLE = 0.9;
+/** Ends of two pieces this near to each other, as a share of the chord, make one wing. */
+const TOUCHING = 0.25;
 /** Pieces of a wing lie along one line up to its dihedral: below the 36 degrees between the lines of five fins in a ring. */
 const ONE_LINE = Math.cos(35 * DEG);
 /** The two sides of a surface that stand up have no line in common below this share of their area: each side's own is taken. */
@@ -243,6 +252,10 @@ export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
           nx: p.normal.x,
           ny: p.normal.y,
           nz: p.normal.z,
+          sx: p.line.x,
+          sy: p.line.y,
+          sz: p.line.z,
+          wider: widerOf(d.panels, p, k),
           // (Only of wings that are asked before this one: an evaluation may not see the wake of the one before it.)
           wash: drafts.slice(0, i).flatMap((w, from) => (w.wakes && v3.dot(at, w.fore) < w.front - w.chord / 2 ? [{ from, ...washOf(w, at) }] : [])),
           slip: discs.flatMap((disc, n) => {
@@ -257,7 +270,7 @@ export function buildAirframe(parts: readonly AirPart[]): Airframe | null {
   });
 
   const largest = wings.reduce<Wing | null>((a, w) => (a === null || w.area > a.area ? w : a), null);
-  return { wings, pods, channels, discs: discs.map(({ part, mod }) => ({ part, mod })), strips, refArea: largest?.area ?? 0, refSpan: largest?.span ?? 0 };
+  return { wings, pods, loose: !pods.some((p) => p.def.vol || p.def.ld), channels, discs: discs.map(({ part, mod }) => ({ part, mod })), strips, refArea: largest?.area ?? 0, refSpan: largest?.span ?? 0 };
 }
 
 function pointOf(p: AirPart, t: Readonly<Vec3Tuple>): Vec3 {
@@ -402,6 +415,26 @@ function draftOf(wing: Surface[]): Draft {
     chord: inner.def.cr,
     wakes: def.downwash !== false,
   };
+}
+
+/** `Strip.wider` of strip `k` of a panel. */
+function widerOf(panels: readonly Panel[], p: Panel, k: number): [number, number] {
+  const chordAt = (o: Panel, i: number): number => o.def.cr + ((o.def.ct - o.def.cr) * (i + 0.5)) / o.def.n;
+  const own = chordAt(p, k);
+  // The chord next to it across an end of the panel: 0 where the wing ends.
+  const beyond = (end: Vec3): number => {
+    let chord = 0;
+    for (const o of panels) {
+      if (o === p) continue;
+      if (v3.dist(o.root, end) < TOUCHING * own) chord = Math.max(chord, chordAt(o, 0));
+      if (v3.dist(o.tip, end) < TOUCHING * own) chord = Math.max(chord, chordAt(o, o.def.n - 1));
+    }
+    return chord;
+  };
+  const above = (chord: number): number => Math.max(0, own * own - chord * chord);
+  const out = above(k + 1 < p.def.n ? chordAt(p, k + 1) : beyond(p.tip));
+  const back = above(k > 0 ? chordAt(p, k - 1) : beyond(p.root));
+  return v3.dot(v3.sub(p.tip, p.root), p.line) > 0 ? [out, back] : [back, out];
 }
 
 /** Most profiles are cambered and carry less upside down; a fin has no upside. */

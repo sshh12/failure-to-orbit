@@ -2,8 +2,9 @@
  * The trajectory guard at the level of the vessel dynamics: the six fixtures of fixtures.ts are flown again and must
  * equal their recordings: every vessel's position, velocity, attitude, body rate and mass at every sample, and every
  * event at its step. Bit for bit where they were recorded, on Windows. The transcendental functions of another platform's
- * Node differ in the last bit, so elsewhere the four vectors may differ by ELSEWHERE; everything else is exact.
- * The recordings are never re-recorded; see fixtures.ts for what may be adapted when the vessel model changes.
+ * Node differ in the last bit, so elsewhere the four vectors and the mass, of which the heat of an entry burns some away,
+ * may differ by ELSEWHERE; everything else is exact.
+ * See fixtures.ts for when they are recorded again.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ beforeAll(async () => {
 });
 
 const EXACT = process.platform === 'win32';
-/** Bound of a component on another platform, SI units. Measured on Linux: 2.3e-10 m at the end of the entry. */
+/** Bound of a component on another platform, SI units. Measured on Linux: 2.3e-10 m at the end of the entry, 1e-12 kg where the mass first differs. */
 const ELSEWHERE = 1e-7;
 const sameComponent = (a: string, b: string, exact: boolean): boolean => a === b || (!exact && Math.abs(fromBits(a) - fromBits(b)) <= ELSEWHERE);
 
@@ -48,7 +49,7 @@ function firstDifference(recorded: FixtureRecording, flown: FixtureRecording, ex
             if (!sameComponent(va[f][c]!, vb[f][c]!, exact)) return `${where}, step ${sa.step}, vessel ${n}: ${f}[${c}] = ${fromBits(vb[f][c]!)} (${vb[f][c]}), recorded ${fromBits(va[f][c]!)} (${va[f][c]}); difference ${fromBits(vb[f][c]!) - fromBits(va[f][c]!)}`;
           }
         }
-        if (va.mass !== vb.mass) return `${where}, step ${sa.step}, vessel ${n}: mass ${fromBits(vb.mass)}, recorded ${fromBits(va.mass)}`;
+        if (!sameComponent(va.mass, vb.mass, exact)) return `${where}, step ${sa.step}, vessel ${n}: mass ${fromBits(vb.mass)}, recorded ${fromBits(va.mass)}`;
         if (va.parts !== vb.parts || va.hold !== vb.hold || va.destroyed !== vb.destroyed) return `${where}, step ${sa.step}, vessel ${n}: ${vb.parts} parts, hold ${vb.hold}, destroyed ${vb.destroyed}; recorded ${va.parts}, ${va.hold}, ${va.destroyed}`;
       }
     }

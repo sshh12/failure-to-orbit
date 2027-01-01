@@ -228,7 +228,7 @@ export function fatesGoOn(u: UniverseCore): void {
       }
       u.discardChain(rec);
       u.setState(rec, live, rec.bodyId, false, r, v);
-      u.effect({ kind: 'home', vesselId: id, fromTick: from, tick: live, ...(coasts ? {} : { turned: true }) });
+      u.effect({ kind: 'home', vesselIds: [id], personIds: [], from, to: live, ...(coasts ? {} : { turned: true }) });
       u.effect({ kind: 'census', vesselId: id });
       u.writeRow(rec);
     }

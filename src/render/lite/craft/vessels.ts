@@ -14,7 +14,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { engineMounts } from '../../vehicle/mounts';
 import { PartHistory } from '../../vehicle/partHistory';
-import { posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
+import { channelsAlike, posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
 import { departedVessels, fairingPanelOf } from '../../vehicle/vesselFeature';
 import type { LookStore } from '../../shared/looks';
 import { GLOWS_FROM } from '../meshes';
@@ -178,10 +178,10 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       e.glows = !e.glows;
       moved(drawn, now);
     }
-    const channels = Array.from(part.channels?.values ?? []);
-    if (e.posedFrom && posedAlike(e.posedFrom.modules, part.modules) && alike(e.posedFrom.anim, anim) && channels.every((c, i) => Math.abs(c - (e.posedFrom!.channels[i] ?? NaN)) < 1e-4)) return;
-    e.posedFrom = { modules: part.modules, anim: { ...anim }, channels };
+    if (e.posedFrom && posedAlike(e.posedFrom.modules, part.modules) && alike(e.posedFrom.anim, anim) && channelsAlike(e.posedFrom.channels, part.channels)) return;
+    e.posedFrom = { modules: part.modules, anim: { ...anim }, channels: Array.from(part.channels?.values ?? []) };
     input.modules = part.modules;
+    input.channels = part.channels ?? null;
     const posed: Posed[] = [];
     if (e.visual) {
       e.visual.pose(input, (joint, p, q, o = {}) =>
@@ -225,7 +225,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
   return {
     id: 'vehicle',
     stats,
-    init: () => undefined,
+    init: () => generated.finish(),
 
     async askTextures(vehicleId) {
       const wanted = presentableVehicles(defs).filter((v) => vehicleId === undefined || v.id === vehicleId);

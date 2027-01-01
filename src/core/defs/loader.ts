@@ -60,6 +60,7 @@ import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../co
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
 import { checkControls, checkPersonRules } from './controls';
 import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
+import { enterRules } from './enter';
 import { materialLibrary, MATERIALS_DIR } from './materials';
 import { moduleProblem } from './moduleKinds';
 import { checkPlans } from './plans';
@@ -132,8 +133,9 @@ export async function resolveRefs(value: unknown, file: string, source: DefSourc
  * the declaration: a table that is not listed here is taken for a definition and fails loudly.
  *   bodies/radii.json    mean, equatorial and polar radius of every body (the bodies generator's cross-check)
  *   rules/persons.json   no rules document: the part about people that every one of them gets (`UniverseRules.person`)
+ *   rules/enter.json     the same of how people come in (`UniverseRules.enter`)
  */
-export const TABLE_FILES: readonly string[] = ['bodies/radii.json', 'rules/persons.json'];
+export const TABLE_FILES: readonly string[] = ['bodies/radii.json', 'rules/persons.json', 'rules/enter.json'];
 
 /** Directories of a second root that overlayDefSource lays over the first by default. */
 export const OVERLAY_DIRS: readonly string[] = ['bodies'];
@@ -398,7 +400,7 @@ export function validateRules(doc: UniverseRules, file: string): void {
         else walk(value[k], model[k], path(k));
       }
       for (const k of Object.keys(value)) {
-        if (k in model || path(k) === 'person') continue;
+        if (k in model || path(k) === 'person' || path(k) === 'enter') continue;
         const own = RULE_FIELD_CHECKS[path(k)];
         if (!own) throw new DefError(file, `"${path(k)}" is not a field of UniverseRules`);
         own(value[k], file, path(k));
@@ -768,5 +770,12 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   lib.world = worldDefs({ routes, rosters, places }, lib, (file, what) => {
     throw new DefError(file, what);
   });
+  const entry = await source.read('rules/enter.json');
+  if (entry !== undefined) {
+    const enter = enterRules(entry, places, lib.world, (what) => {
+      throw new DefError('rules/enter.json', what);
+    });
+    for (const doc of Object.values(rules)) doc.enter = enter;
+  }
   return lib;
 }

@@ -89,7 +89,7 @@ describe('review 1, finding 7: the census build is bounded', () => {
       now: () => now,
       source: () => source,
       state: () => 'open',
-      lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b', defsHash: 'h', tiles: {}, softCap: 20, timeModelSummary: '' }),
+      lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b', defsHash: 'h', tiles: {}, softCap: 20, busy: false, timeModelSummary: '' }),
       liveSession: () => false,
       encodeCensus: (document) => (encoded++, encodeDocument(document)),
       sent: () => undefined,
@@ -149,7 +149,7 @@ describe('review 1, findings 10 and 11: the door', () => {
     expect(settingsFromEnv({ ...ENV, RAILWAY_ENVIRONMENT_NAME: 'production', TRUSTED_PROXIES: 'edge', OPS_TOKEN: '0123456789abcdef' }).operatorSwitch).toBe(false);
     // (Finding 15: what was a number in server/ is a setting of the deployment, with the value it had.)
     const s = settingsFromEnv({ ...ENV });
-    expect([s.shipsEveryS, s.padGroundMarginM, s.admissionQueue.retryMs, s.socketsBeforeWelcome, s.socketsBeforeWelcomePerAddress, s.isolateSilenceMs, s.drainMaxS]).toEqual([10, 600, 5000, 256, 16, 5000, 40]);
+    expect([s.shipsEveryS, s.padGroundMarginM, s.admissionQueue.retryMs, s.socketsBeforeWelcome, s.socketsBeforeWelcomePerAddress, s.isolateSilenceMs, s.freezeMaxS, s.drainMaxS]).toEqual([10, 600, 5000, 256, 16, 5000, 40, 600]);
   });
 });
 

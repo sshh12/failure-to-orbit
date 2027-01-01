@@ -13,6 +13,7 @@
  *    without an answer are sent again; a refused resume starts a new session;
  *  - takenOver: another session of the account attached; this one stops sending and does not reconnect;
  *  - subscriptions, merged, sent at most `limits.subscriptionsPerSecond` times a second;
+ *  - the view, the newest one alone, `VIEW_EVERY_MS` after the last, and said again when the server let one go;
  *  - inputs: numbered, repeated until acknowledged within `inputRepeatMs` (InputWindow);
  *  - declared loss: a ping every `disconnect.pingInterval` when idle; no frame for `disconnect.lossTimeout`
  *    closes the socket; then attempts 0.5, 1 and 2 s apart while the seat is held, up to 15 s apart after it, with jitter;
@@ -26,10 +27,10 @@ import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
 import type { LaunchQueueEntry } from '@/core/contracts/session';
 import type { EnterRequest } from '@/core/contracts/things';
 import type { SessionRates, View } from '@/core/contracts/view';
-import { WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
+import { WATCHER_MESSAGES, WIRE_PROTOCOL_VERSION, type ClientMessage, type EnterQueuedMessage, type GoalMessage, type InputMessage, type ManageMessage, type ServerMessage, type SubscribeMessage, type WantMessage } from '@/core/contracts/wire';
 import type { DecodeError } from '../codec/bytes';
 import { encodeMessage } from '../codec/framing';
-import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
+import { addSample, estimateClock, rttOf, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { InputWindow } from './inputs';
@@ -83,10 +84,19 @@ interface PendingRequest {
   sent: boolean;
 }
 
-/** Time sync: a burst of probes after the welcome (one every `SYNC_BURST_GAP_MS`), then one every 10 ping intervals. */
+/**
+ * Time sync: a burst of probes after the welcome (one every `SYNC_BURST_GAP_MS`), then one every ping interval, so that a full line
+ * is noticed; one every 10 while the page is not looked at.
+ */
 const SYNC_BURST = 4;
 const SYNC_BURST_GAP_MS = 250;
-const SYNC_EVERY_PINGS = 10;
+const SYNC_AWAY_PINGS = 10;
+/** The clock's best sample is of the last few minutes: a line that is full for a while does not move the clock. */
+const CLOCK_SAMPLES = 160;
+/** The line's floor is the shortest round trip of so long, ms. */
+const LINE_FLOOR_MS = 60_000;
+/** Between two views, ms: one a second fewer than the server admits, so that two that come closer together on the way are both let through. */
+const VIEW_EVERY_MS = 1000 / (PER_SECOND.view - 1);
 /** Longest wait a server may ask for before a retry, ms. */
 const MAX_RETRY_AFTER_MS = 10 * 60_000;
 
@@ -127,8 +137,14 @@ export class ClientSession {
   private subscriptions: SubscribeMessage['change'] = {};
   private subscriptionsDirty = false;
   private isAway = false;
+  /** The round trips of the last minute, and what the newest says of the line. */
+  private lineRtts: { at: number; ms: number }[] = [];
+  private line: { floorMs: number; excessMs: number } | null = null;
   private lastView: View | null = null;
   private viewSeq = 0;
+  /** The server does not know the last view, or not surely; and when it may be said. */
+  private viewDue = false;
+  private viewFrom = -Infinity;
   private subscriptionRate: RateWindow;
   private pending = new Map<number, PendingRequest>();
   private nextId = 1;
@@ -183,6 +199,7 @@ export class ClientSession {
       d.push(this.lastSentAt + this.pingMs());
     }
     if (this.phase === 'online' && this.subscriptionsDirty) d.push(this.subscriptionRate.nextFreeAt(this.now));
+    if (this.phase === 'online' && this.viewDue) d.push(this.viewFrom);
     if (this.phase === 'online') d.push(this.nextSyncAt);
     // (What a resume still has to send again goes a message a flush: the next one at once.)
     if (this.phase === 'online' && this.resend.length > 0) d.push(this.now);
@@ -208,19 +225,21 @@ export class ClientSession {
     // Time-sync probes run on their own timer, whatever else is sent (a pilot at 30 Hz still syncs).
     if (this.phase === 'online' && nowMs >= this.nextSyncAt) {
       this.sendTimeSync();
-      this.nextSyncAt = nowMs + (this.syncCount < SYNC_BURST ? SYNC_BURST_GAP_MS : SYNC_EVERY_PINGS * this.pingMs());
+      this.nextSyncAt = nowMs + (this.syncCount < SYNC_BURST ? SYNC_BURST_GAP_MS : (this.isAway ? SYNC_AWAY_PINGS : 1) * this.pingMs());
     }
     if (nowMs >= this.lastSentAt + this.pingMs()) this.send({ type: 'ping', seq: ++this.pingSeq });
     if (this.phase === 'online') this.flushSubscriptions();
+    this.flushView();
     if (this.phase === 'online') this.sendResend();
     else this.resend = [];
   }
 
   // ------------------------------------------------------------------------------------- app entry points
 
-  /** Start (or restart after a refusal) the session. */
+  /** Start (or restart after a refusal) the session. Who only looks on waits until the page is shown. */
   connect(): void {
     if (this.phase !== 'idle' && this.phase !== 'refused' && this.phase !== 'closed') return;
+    if (this.asked.kind === 'watch' && this.isAway) return;
     this.attempt = 0;
     this.refusal = null;
     this.open();
@@ -256,10 +275,11 @@ export class ClientSession {
     return this.request((cmdId) => ({ type: 'goal', cmdId, ask }));
   }
 
-  /** What to look at. Kept, and said again after every welcome. */
+  /** What to look at, as often as it changes: the newest is what the server is told. Kept, and said again after every welcome. */
   view(view: View): void {
     this.lastView = view;
-    if (this.phase === 'online') this.send({ type: 'view', seq: ++this.viewSeq, view });
+    this.viewDue = true;
+    this.flushView();
   }
 
   /** Ask for documents this client does not have, in messages of as many as one may name. */
@@ -268,10 +288,11 @@ export class ClientSession {
     for (let i = 0; i < docs.length; i += MAX_WANTED) this.send({ type: 'want', docs: docs.slice(i, i + MAX_WANTED) });
   }
 
-  /** The page is hidden or back. */
+  /** The page is hidden or back. Who only looks on leaves meanwhile, and comes again when there is somebody to look. */
   away(on: boolean): void {
     if (this.isAway === on) return;
     this.isAway = on;
+    if (this.asked.kind === 'watch') return on ? this.leave('nobody is looking') : this.connect();
     if (this.phase === 'online') this.send({ type: 'away', on });
   }
 
@@ -408,6 +429,14 @@ export class ClientSession {
 
   // ------------------------------------------------------------------------------------- internals
 
+  private measureLine(ms: number): void {
+    if (!(ms >= 0)) return;
+    this.lineRtts = this.lineRtts.filter((r) => r.at > this.now - LINE_FLOOR_MS);
+    this.lineRtts.push({ at: this.now, ms });
+    const floorMs = Math.min(...this.lineRtts.map((r) => r.ms));
+    this.line = { floorMs, excessMs: ms - floorMs };
+  }
+
   private onMessage(m: ServerMessage): void {
     switch (m.type) {
       case 'ping':
@@ -420,6 +449,7 @@ export class ClientSession {
         if (sent === undefined) return;
         this.syncSent.delete(m.seq);
         const sample = { clientSendMs: sent, serverRecvMs: m.serverRecvMs, serverSendMs: m.serverSendMs, clientRecvMs: this.now, upMs: m.upMs };
+        this.measureLine(rttOf(sample));
         if (upAnchorMoved(this.samples, sample)) {
           // The directory's up-time stood against the server's wall clock (a freeze the socket lives through,
           // 15.4): the estimate takes the new anchor from this sample, and the probes go as after a welcome until
@@ -427,7 +457,7 @@ export class ClientSession {
           this.syncCount = 0;
           this.nextSyncAt = Math.min(this.nextSyncAt, this.now + SYNC_BURST_GAP_MS);
         }
-        this.samples = addSample(this.samples, sample);
+        this.samples = addSample(this.samples, sample, CLOCK_SAMPLES);
         this.clock = estimateClock(this.samples);
         this.status();
         return;
@@ -510,6 +540,8 @@ export class ClientSession {
     // probes follow at once.
     this.samples = [];
     this.syncSent.clear();
+    this.lineRtts = [];
+    this.line = null;
     this.clock = null;
     this.syncCount = 0;
     this.nextSyncAt = this.now;
@@ -518,7 +550,9 @@ export class ClientSession {
     this.flushSubscriptions();
     // (These two are the socket's: a new one knows neither.)
     if (this.isAway) this.send({ type: 'away', on: true });
-    if (this.lastView) this.send({ type: 'view', seq: ++this.viewSeq, view: this.lastView });
+    this.viewDue = this.lastView !== null;
+    this.viewFrom = this.now;
+    this.flushView();
     // A launch-queue cancel made while reconnecting goes now.
     for (const reqId of this.pendingCancels) this.send({ type: 'enterCancel', reqId });
     this.pendingCancels.clear();
@@ -564,6 +598,12 @@ export class ClientSession {
           if (!p) continue;
           this.pending.delete(id);
           this.deliverRefusal(p, `Too many requests: wait ${Math.ceil(m.retryAfterMs / 1000)} s.`);
+        }
+        // (Views that queued on a line that stood arrive together. Which of them were let go is not said: it may be the last.)
+        if (m.what === 'view' && this.lastView !== null) {
+          this.viewDue = true;
+          this.viewFrom = Math.max(this.viewFrom, this.now + m.retryAfterMs);
+          this.flushView();
         }
         break;
       case 'commandResult':
@@ -718,6 +758,10 @@ export class ClientSession {
       this.deliverRefusal({ id, message, sent: false }, `The request is invalid: ${(e as Error).message}`);
       return id;
     }
+    if (this.asked.kind === 'watch') {
+      this.deliverRefusal({ id, message, sent: false }, 'You are only watching.');
+      return id;
+    }
     const admitted = message.type === 'time' ? this.pace.time.admit(message.request, this.now) : this.pace[message.type === 'act' || message.type === 'manage' || message.type === 'goal' ? message.type : 'enter'].admit(this.now);
     if (!admitted) {
       this.deliverRefusal({ id, message, sent: false }, 'Too many requests: wait a moment.');
@@ -768,6 +812,13 @@ export class ClientSession {
     this.send({ type: 'subscribe', change: { ...this.subscriptions } });
   }
 
+  private flushView(): void {
+    if (!this.viewDue || this.lastView === null || this.phase !== 'online' || this.now < this.viewFrom) return;
+    this.viewDue = false;
+    this.viewFrom = this.now + VIEW_EVERY_MS;
+    this.send({ type: 'view', seq: ++this.viewSeq, view: this.lastView });
+  }
+
   private sendTimeSync(): void {
     this.syncCount++;
     const seq = ++this.syncSeq;
@@ -777,6 +828,8 @@ export class ClientSession {
   }
 
   private send(message: ClientMessage): void {
+    // (What only a player may say is not said: the server would end the session for it.)
+    if (this.phase === 'online' && this.asked.kind === 'watch' && !WATCHER_MESSAGES.includes(message.type)) return;
     this.lastSentAt = this.now;
     this.out({ kind: 'send', message });
   }
@@ -822,6 +875,7 @@ export class ClientSession {
     return {
       state,
       rttMs: this.clock ? this.clock.rttMs : null,
+      line: state === 'online' ? this.line : null,
       inputMarginMs: this.inputMarginMs,
       graceRemaining: grace,
       queuePosition: state === 'queued' ? (this.admissionQueue?.position ?? null) : null,

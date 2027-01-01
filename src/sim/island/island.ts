@@ -15,12 +15,14 @@
  *   report.ts       the report under way                             links.ts       reach and connectivity
  *   carriers.ts     what moves under others, and its load            fixtures.ts    settlements near the island
  *   persons.ts      people, stepped after the vessels                rewind.ts      a late input at its stamp
- *   watch.ts        who is close to an outcome of the server's
+ *   watch.ts        who is close to an outcome of the server's       walks.ts       people's last steps, to be taken again
  * beside armed.ts, docking.ts, far.ts, ops.ts, codec.ts and state.ts.
  *
  * Nothing here reads a clock, a socket or storage. Time moves only through `step` and `advanceTo`.
  */
+import type { Offer } from '@/core/contracts/control';
 import type { IslandOpChecksum } from '@/core/contracts/net';
+import type { Person } from '@/core/contracts/person';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -28,12 +30,14 @@ import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import { makePairPass, type PairPass } from '../contact/pass';
 import { type ContactTuning, contactTuning, type DebrisOutcomeTolerance, debrisOutcomeTolerance } from '../contact/tuning';
 import type { Orbit } from '../orbit/kepler';
+import type { Fixture } from '../settlement/types';
 import { isControllable, type Vessel } from '../vessel';
 import { advanceTo, nextCutTick, nextEvent } from './advance';
 import type { AddOptions, AdvanceReport, AppliedOp, CaptureConstraint, ClearingPair, HeldStepCounters, InputCounters, InputReceipt, IntegrationCause, Island, IslandCounters, IslandDeps, IslandEvent, IslandInit, IslandInput, IslandMember, IslandOp, IslandShape, IslandState, MemberTier, NascentOrigin, NascentPair, PairHook, PairRef, PairWorkCounters, Reach, ReferenceOrbit, StepMode, ThresholdOutcome } from './api';
 import { ArmedTier } from './armed';
 import { encodeIsland, encodeMember, islandHash } from './codec';
 import { BodyFrames } from './frames';
+import type { Ground } from './fixtures';
 import { bodySlot, dispose, hasGround, hintImpact, terrainFinalUnder, terrainHeld, terrainPending, terrainRefusal } from './ground';
 import { applyInput, queued } from './inputs';
 import { integrationCause, mustIntegrate } from './integration';
@@ -45,7 +49,13 @@ import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
 import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
+import { type Somebody, putPeople, somebody } from './persons';
+import { everybodyRests } from './walks';
 import type { Seat } from './seats';
+import { offersFor, pressOf } from './uses';
+import type { Doorway } from './doorways';
+import type { Shown } from '../person/offers';
+import type { Surroundings } from './surroundings';
 import { inputOfWord, type SeatWord, type StationWord, wordOf } from './wire';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
 import { step } from './step';
@@ -53,6 +63,7 @@ import { TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 import { Supports } from './supports';
 import type { Shadow } from './twins';
 import { thresholdWatch } from './watch';
+import { Walks } from './walks';
 import { weldable } from './welds';
 
 /** What is not in `Island` is for the files of this directory: nobody else names this class (`createIsland`). */
@@ -83,6 +94,19 @@ export class IslandImpl implements Island {
   nascentPairs: NascentPair[] = [];
   clearingPairs: ClearingPair[] = [];
   captures: CaptureConstraint[] = [];
+  /** The settlements near it, by id. The list is replaced, never written into: a saved state holds it. */
+  fixtures: readonly Fixture[] = [];
+  /** By their accounts. The list is replaced when somebody comes or goes. */
+  persons: readonly Somebody[] = [];
+  /** What they move among (./surroundings.ts), made when somebody first comes. Not state. */
+  around: Surroundings | null = null;
+  /** Their last steps (./walks.ts). Not state. */
+  readonly walks = new Walks();
+  /** The doors that shut behind people (./doorways.ts). Not state: after a restart one stands open until somebody comes by. */
+  readonly doorways = new Map<string, Doorway>();
+  replays = false;
+  /** Where they stand in the tick under way (./fixtures.ts). Not state. */
+  standing: Ground | null = null;
   /** A rails advance is under way since the last step: attitudes were frozen or set to track once. */
   railsWarp = false;
   /** The pair pass (src/sim/contact): the island's hook unless a test replaces it. What it keeps between ticks is the island's state (./state.ts, ./codec.ts). */
@@ -217,6 +241,27 @@ export class IslandImpl implements Island {
 
   rec(vesselId: string): Rec | null {
     return this.byVesselId.get(vesselId) ?? null;
+  }
+
+  person(accountId: string): Somebody | null {
+    return somebody(this, accountId);
+  }
+
+  everybodyRests(): boolean {
+    return everybodyRests(this);
+  }
+
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean {
+    return pressOf(this, act) !== null;
+  }
+
+  putPeople(records: Iterable<Omit<Person, 'values'>>): void {
+    this.replays = false;
+    putPeople(this, records);
+  }
+
+  offers(accountId: string, shown: Shown | null = null): Offer[] {
+    return offersFor(this, accountId, shown);
   }
 
   seatOf(accountId: string): Seat | null {

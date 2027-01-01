@@ -24,6 +24,7 @@
  * each, with no cast. The objectives are the universe's observer
  * (`ObjectivesObserver` of src/universe/objectives.ts), attached to the craft the pilot flies.
  */
+import type { ActionArg, ControlProfile, Controls } from '@/core/contracts/control';
 import type { CommandResult, ControlInputs, PlayerCommands } from '@/core/contracts/controls';
 import { MAX_PHYSICS_WARP_INDEX, PHYSICS_DT, WARP_LEVELS, type DefLibrary, type LaunchSiteDef, type ScenarioDef, type VehicleDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type PadState, type PresenceSummary, type Prompt, type RosterEntry, type ShipRecord, type TimeOffer, type UniverseRules } from '@/core/contracts/net';
@@ -37,8 +38,9 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { ceilTick, nearestTick, tickOfInstant, utOfTick } from '@/sim/clock';
+import { controlProfiles, handsAt } from '@/sim/control/stations';
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
-import { refusalText, type AdvanceReport, type BodyFrames, type FarSet, type Island, type IslandCounters, type TerrainPolicy, type TerrainRefusal } from '@/sim/island';
+import { refusalText, type AdvanceReport, type BodyFrames, type FarSet, type InputReceipt, type Island, type IslandCounters, type IslandInput, type TerrainPolicy, type TerrainRefusal } from '@/sim/island';
 import { buildSurfaceTargets } from '@/sim/nav/surfaceTargets';
 import { makeOrbit } from '@/sim/orbit';
 import { warpFactor } from '@/sim/orbit/warp';
@@ -737,8 +739,58 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     if (this.disposed) throw new Error(DISPOSED);
     // (A session without a seat has nothing to steer: it left its craft, or follows a piece nobody can be seated in.
     // Nor has one whose craft has not entered its island yet: the levers given meanwhile are dropped, `seatWaits`.)
-    if (this.noSeat || this.seatWaits) return;
+    if (this.noSeat || this.seatWaits || this.sayHands()) return;
     this.seat.setControls(inputs);
+  }
+
+  /** What was last said with `setHands`. */
+  private hands: Controls | null = null;
+
+  setHands(hands: Controls | null): void {
+    if (this.disposed) throw new Error(DISPOSED);
+    this.hands = hands && { profile: hands.profile, values: [...hands.values] };
+    this.sayHands();
+  }
+
+  /** The hands to the station there is. False: they are of none, or of another. */
+  private sayHands(): boolean {
+    const { hands } = this;
+    const at = hands === null ? null : this.station();
+    if (hands === null || at === null || at.number !== hands.profile || hands.values.length !== at.profile.channels.length) return false;
+    if (hands.values.every((x, i) => x === at.said[i])) return true;
+    if (hands.values.some((x) => x !== 0)) this.liveInput();
+    this.toStation({ kind: 'controls', controls: { profile: hands.profile, values: [...hands.values] } });
+    return true;
+  }
+
+  act(action: string, arg: ActionArg = { kind: 'none' }): CommandResult {
+    if (this.disposed) throw new Error(DISPOSED);
+    const at = this.station();
+    if (at === null) return refused('You sit nowhere');
+    const index = at.profile.actions.findIndex((a) => a.id === action);
+    if (index < 0) return refused('There is no such button here');
+    if (this.ladder.index > MAX_PHYSICS_WARP_INDEX) return refused('Not at this time warp');
+    const receipt = this.toStation({ kind: 'act', action: index, arg });
+    return receipt.accepted ? OK : refused(receipt.reason ?? 'That could not be done');
+  }
+
+  /** The station the pilot sits at, and what the hands there have said. */
+  private station(): { profile: ControlProfile; number: number; said: readonly number[] } | null {
+    const seat = this.noSeat || this.seatWaits || !this.view.present ? null : this.island.seatOf(PILOT_ACCOUNT);
+    if (seat === null || seat.station === null || seat.profile === null) return null;
+    const { profile, station } = seat;
+    const known = controlProfiles(this.defs).get(profile.id)!;
+    return { profile, number: known.number, said: handsAt(station, known) };
+  }
+
+  private toStation(what: Pick<Extract<IslandInput, { kind: 'controls' }>, 'kind' | 'controls'> | Pick<Extract<IslandInput, { kind: 'act' }>, 'kind' | 'action' | 'arg'>): InputReceipt {
+    const seat = this.island.seatOf(PILOT_ACCOUNT)!;
+    const receipt = this.inputs.applyInput({ ...what, accountId: PILOT_ACCOUNT, station: seat.number, tick: this.tick, seq: 0 });
+    if (receipt.report) this.absorb(receipt.report, this.ut);
+    this.plan.stageInfoDirty = this.plan.patchesDirty = true;
+    this.relimit();
+    this.touch();
+    return receipt;
   }
 
   /** A live control input ends rails warp and a hold, and is the session's flying to a craft it was seated in on a pad. */
@@ -1883,6 +1935,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         // ground is the pilot's, and the clock says that it waits: `heldFor`); a refusal is the directory's, in its words.
         return Promise.resolve(this.seatedIn() === vesselId ? { ok: true, vesselId, clockId: this.directory.pilots.get(PILOT_ACCOUNT)?.clockId ?? live } : no(this.seatRefusal ?? 'The seat could not be taken'));
       },
+      enter: () => Promise.resolve({ ok: false, reason: 'In practice there is nobody on foot', instead: null }),
       detach: () => {
         const seated = this.seatedIn();
         if (seated === null) return Promise.resolve(refused('The session has no seat'));
@@ -1959,6 +2012,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       },
       // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
       prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),
+      crew: () => Promise.resolve(refused('Crews are for the shared universe: in Practice you are alone')),
+      give: () => Promise.resolve(refused('In Practice everything is yours')),
       // (Nobody else is here to hear it.)
       quick: () => undefined,
     };

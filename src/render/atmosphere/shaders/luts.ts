@@ -297,9 +297,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let cover = atmoCloudCover(c);
     let muS = dot(upC, sunDir);
     passed = atmoCloudFarLight(cover, max(muS, 0.05)).y;
-    if (below && mu > 0.0) {
+    // (Inside the layer the base fades with the cloud left above the eye.)
+    let above = 1.0 - smoothstep(0.0, atmo.cloudLow.x, h0 - atmo.cloudShell.z);
+    if (above > 0.0 && mu > 0.0) {
       split = tc;
-      share = 1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2));
+      share = (1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, upC), 0.2))) * above;
       // What the column passes of the sun's light, and half the sky's from its sides.
       let tau = atmo.cloudLow.y * 0.6 * atmo.cloudLow.x * mix(0.45, 1.0, cover);
       let rc = rb + atmo.cloudShell.z;

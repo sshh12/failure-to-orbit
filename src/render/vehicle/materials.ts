@@ -9,25 +9,31 @@
  * so brushed and foil materials use a NEGATIVE anisotropy (the render core stretches the highlight along
  * the tangent for positive values).
  */
-import type { MaterialDef } from '@/core/contracts/defs';
+import type { MaterialDef, PaintDef } from '@/core/contracts/defs';
 import type { PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
 import base from '../../../data/defs/render/materials/base.json';
+import paints from '../../../data/defs/render/materials/paints.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
+import { PAINTED } from '../shared/paint';
 
 const T = (name: string): string => `vehicle/${name}.png`;
 
 /** The library by name. A renderer needs it before the definitions are there and in its worker, so it is part of the program; the loader reads the same files. */
 const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([...(rockets as unknown as MaterialDef[]), ...(base as unknown as MaterialDef[])].map((m) => [m.id, m]));
 
-/** Name of a material of the library, or `@slot`: a face in the colour its owner chose. */
+/** Name of a material of the library; `@slot`: a face in the colour its owner chooses; or `paint/<colour>`: a face that has it. */
 export type MatId = string;
 
-/** What a paint slot is drawn with, under the slot's own name: its colour is the instance's. */
+/** What a paint slot is drawn with: white, times a colour of paints.json. */
 const SLOT_MATERIAL = 'paint';
+const COLOURS: ReadonlyMap<string, MaterialDef> = new Map((paints as unknown as PaintDef[]).map((p) => [`${PAINTED}${p.id}`, { ...LIBRARY.get(SLOT_MATERIAL)!, id: `${PAINTED}${p.id}`, color: p.color }]));
+
+/** Glass one looks through. A renderer that cannot show what is behind it draws it as a dark mirror, and not at all to an eye inside. */
+export const isPane = (id: MatId): boolean => id === 'glass-clear' || id === 'glass-tint';
 
 function specOf(id: MatId): MaterialDef {
-  const spec = LIBRARY.get(id.startsWith('@') ? SLOT_MATERIAL : id);
+  const spec = LIBRARY.get(id.startsWith('@') ? SLOT_MATERIAL : id) ?? COLOURS.get(id);
   if (!spec) throw new Error(`vehicle materials: unknown material "${id}"`);
   return spec;
 }
@@ -145,8 +151,8 @@ export const MAP_MEANS: Readonly<Record<string, Vec3Tuple>> = {
   asphalt_orm: [0.956, 0.918, 1],
   deck_albedo: [0.1, 0.101, 0.104],
   deck_orm: [0.983, 0.778, 1],
-  nonskid_albedo: [0.05, 0.05, 0.052],
-  nonskid_orm: [0.992, 0.912, 1],
+  nonskid_albedo: [0.05, 0.051, 0.053],
+  nonskid_orm: [0.996, 0.912, 1],
   floor_albedo: [0.213, 0.22, 0.224],
   floor_orm: [0.997, 0.926, 1],
   solar_albedo: [0.094, 0.099, 0.122],

@@ -66,6 +66,22 @@ export function limited(res: http.ServerResponse, egress: EgressMeter, headers: 
   return true;
 }
 
+/**
+ * Admission of an answer that its role meters itself; null: refused. `sent` counts its body bytes. What it did not send, and
+ * its place, go back when its connection ends, WHATEVER THE CODE IS WAITING FOR BY THEN: a client may leave while its file is
+ * still being fetched, so after each wait the role looks at `res.destroyed`.
+ */
+export function admitAnswer(egress: EgressMeter, route: string, bytes: number, req: http.IncomingMessage, res: http.ServerResponse): { sent: number } | null {
+  const admission = egress.admit(route, bytes, clientAddress(req));
+  if (!admission) return null;
+  const count = { sent: 0 };
+  const settle = (): void => admission.settle(count.sent);
+  // (A connection that has ended already says so no second time.)
+  if (res.destroyed) settle();
+  else res.on('close', settle);
+  return count;
+}
+
 /** The route of every response no role meters itself (deploy/roles/egress.ts `public`). */
 export const PUBLIC_ROUTE = 'public';
 /** Reserved per public response at admission; settled with the body bytes it actually sent. */

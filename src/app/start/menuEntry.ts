@@ -1,0 +1,429 @@
+/**
+ * THE MENU BEFORE THE GAME: the shell on the page and the link to the shared universe, from their own small chunks and
+ * the menu's file of ships and places. A player signs in, sees their ships, chooses and launches here while the program,
+ * the definitions and the ground are still on their way, and on a device that will never draw a picture.
+ *
+ * WHAT THE SHELL ASKS OF ITS HOST BELONGS TO THIS FILE UNTIL THE SCENE'S FIRST FRAME. A launch holds its pad and a ship
+ * taken up again its seat at once, over the link; the camera's part of either is handed to the scene then (`enter`). In
+ * between the program has arrived (`join`): it is told which ship and pad to load, and has the keys.
+ */
+import type { UniverseRules } from '@/core/contracts/net';
+import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { flyableShips } from '@/core/crews';
+import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel } from '@/input/bindings';
+import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
+import { createShell, loadShellFonts, pageStorage, type BootStep, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
+import type { MenuFacts } from '@/shell/facts';
+import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
+import type { ComeBack, FlightBefore } from '../comeBack';
+import { createCrewDesk, type CrewDesk } from '../crews';
+import { joinLink } from '../joinLink';
+import { createPendingSession, type PendingSession } from '../pendingSession';
+import { leaveSeat } from '../seatLeaving';
+import { createSoundSettings, type SoundSettings } from '../sound';
+import type { UniverseLink, UniversePlatform } from '../universeLink';
+import { createWakeLock } from '../wakeLock';
+import { firstRunCard } from './firstRun';
+
+/** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
+const SHIP_SOUGHT_S = 20;
+/** The longest step the shell is told of in one frame, s. */
+const LONGEST_STEP = 0.1;
+/** The menu waits this long for its type faces, then stands in the browser's own, ms. */
+const TYPE_MS = 800;
+
+export type FrameIntent = Extract<ShellIntent, { kind: 'frame' }>;
+
+/** A launch chosen before the scene is there: its pad is asked for, its flight down waits for the first frame. */
+export interface AskedLaunch {
+  request: SpawnRequest;
+  practice: boolean;
+  startView: 'chase' | 'cockpit';
+  /** The craft, once the server has put it on its pad. */
+  vesselId: string | null;
+  autopilot: boolean;
+}
+
+/** A ship taken up again: its seat, asked for already. */
+export interface AskedShip {
+  vesselId: string;
+  name: string | null;
+  seat: Promise<SeatResult>;
+  /** The server has given it. */
+  seated: boolean;
+}
+
+/** What the program does for the menu from the moment it is there. */
+export interface MenuProgram {
+  setContext(context: InputContextName): void;
+  capture(on: boolean): void;
+  captured(): boolean;
+  /** The craft and the pad the player is looking at: their data is asked for now. */
+  focusMoved(vehicleId: string | null, siteId: string | null, padId: string | null): void;
+  /** The player has the seat of this craft of the shared universe. */
+  takeSeat(vesselId: string, name: string): void;
+  leaveSeat(): void;
+  capabilities: ShellDeps['capabilities'];
+}
+
+/** The scene, from its first frame. */
+export interface MenuStage {
+  snapshot(): SimSnapshot | null;
+  heroShown(): HeroShown;
+  project: NonNullable<ShellDeps['project']>;
+  projectGeo: NonNullable<ShellDeps['projectGeo']>;
+  publishScrim(rects: readonly ScrimRect[]): void;
+  intent(i: ShellIntent): void;
+}
+
+/** What the player did before the scene was there. */
+export interface Meanwhile {
+  reduced: boolean;
+  frame: FrameIntent | null;
+  scrim: readonly ScrimRect[];
+  launch: AskedLaunch | null;
+  ship: AskedShip | null;
+}
+
+export interface MenuEntry {
+  readonly shell: Shell;
+  readonly facts: MenuFacts;
+  /** The link to the shared universe; null on a page without a game server. */
+  readonly link: UniverseLink | null;
+  readonly lobby: ShellSession;
+  readonly practice: PendingSession;
+  readonly settings: SettingsHost;
+  readonly sound: SoundSettings;
+  /** Null on a page without a game server. */
+  readonly crews: CrewDesk | null;
+  /** The menu's type faces are in, or given up. */
+  readonly type: Promise<void>;
+  /** The page is on its way to a newer version of itself: the browser's question before leaving is not asked. */
+  readonly leaving: boolean;
+  /** A launch or a ship taken up waits for the scene. */
+  readonly waiting: 'launch' | 'ship' | null;
+  join(program: MenuProgram): void;
+  enter(stage: MenuStage): Meanwhile;
+  /** The shell's own step of a frame. From `join` on the program calls it. */
+  update(realDt: number): void;
+  /** The device turns out to draw no picture: the menu says why, and lives on. False once the program has it (`join`). */
+  cannotDraw(why: string): boolean;
+  dispose(): void;
+}
+
+export interface MenuOptions {
+  canvas: HTMLElement;
+  uiRoot: HTMLElement;
+  facts: MenuFacts;
+  /** The link's chunk. */
+  link: Pick<typeof import('./linkEntry'), 'createUniverseLink' | 'noUniverse'>;
+  /** Null on a page without a game server: the menu offers Practice. */
+  platform: ((reload: () => void) => UniversePlatform) | null;
+  /** The callsign of the friend whose link opened the page. */
+  invitedBy: string | null;
+  /** How far the program and the picture have come, for the title's status line. */
+  progress(): { steps: readonly BootStep[]; pictureFinal: boolean };
+  /** Why this device draws no picture; null: it does. */
+  trouble: string | null;
+  /** What the game waits for before it loads at all, in the player's words; null: it is on its way. */
+  waiting(): string | null;
+  /** Leave for the newer version of the page. */
+  loadAnew(): void;
+  comeBack: ComeBack;
+  silent: boolean;
+  /** The first paint's boot screen goes. */
+  mounting(): void;
+  reportError(message: string): void;
+  reducedMotion: boolean | null;
+  uiScale: number | null;
+}
+
+/** The cards' pictures, as the page's list names them: `id -> URL`. */
+async function loadCards(into: Record<string, string>): Promise<void> {
+  const res = await fetch('/assets/ui/cards/cards.json');
+  if (!res.ok) return;
+  for (const c of ((await res.json()) as { cards: { id: string; file: string }[] }).cards) into[c.id] = `/assets/ui/cards/${c.file}`;
+}
+
+export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
+  const { facts } = o;
+  let { trouble } = o;
+  let leaving = false;
+  let made: Shell | null = null;
+  // The link first: a server that is asked for now has answered by the time the player has read the title.
+  const link = o.platform
+    ? o.link.createUniverseLink({
+        defs: { hash: facts.defsHash, rules: facts.library.rules },
+        platform: o.platform(() => {
+          leaving = true;
+          o.loadAnew();
+        }),
+        reportError: o.reportError,
+        onFlightEnd: (end) => made?.flightEnded(end),
+      })
+    : null;
+  const hidden = (): void => link?.setHidden(document.hidden);
+  document.addEventListener('visibilitychange', hidden);
+
+  const practice = createPendingSession(facts.library);
+  /** On a device that draws nothing no seat is taken: a ship nobody can see is not flown. */
+  const seatsOf = (s: ShellSession): ShellSession => {
+    const { universe } = s;
+    return {
+      stores: s.stores,
+      universe: {
+        ...universe,
+        spawn: (...asked) => (trouble === null ? universe.spawn(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
+        attach: (...asked) => (trouble === null ? universe.attach(...asked) : Promise.resolve({ ok: false, reason: trouble, alternative: null })),
+        prepare: (...asked) => (trouble === null ? universe.prepare(...asked) : Promise.resolve({ ok: false, reason: trouble })),
+      },
+    };
+  };
+  const shared = link ?? o.link.noUniverse();
+  const lobby = seatsOf(shared);
+
+  const cards: Record<string, string> = {};
+  loadCards(cards).catch((e: unknown) => console.info(`[app] no card pictures on this page: ${e instanceof Error ? e.message : String(e)}`));
+  const type = loadShellFonts('/assets/ui/fonts/', o.reportError);
+  await Promise.race([type, new Promise((resolve) => setTimeout(resolve, TYPE_MS))]);
+
+  const sound = createSoundSettings(pageStorage(), o.silent);
+  const settings: SettingsHost = { graphics: null, sound };
+
+  let program: MenuProgram | null = null;
+  let stage: MenuStage | null = null;
+  let context: InputContextName = 'menu';
+  const keepLit = createWakeLock();
+  const meanwhile: Meanwhile = { reduced: o.reducedMotion ?? false, frame: null, scrim: [], launch: null, ship: null };
+  const { capabilities } = facts;
+  const report = (m: string): void => o.reportError(`menu: ${m}`);
+  const universeOf = (l: AskedLaunch): UniverseCommands => (l.practice ? practice.universe : lobby.universe);
+
+  const focusMoved = (vehicleId: string | null, siteId: string | null, padId: string | null): void => program?.focusMoved(vehicleId !== null && facts.library.shown.includes(vehicleId) ? vehicleId : null, siteId, padId);
+  /** (The link asks for the seat again by itself when the server comes back as another: it is told whose it is at once.) */
+  const takeSeat = (vesselId: string, name: string): void => (program ? program.takeSeat(vesselId, name) : link?.fly({ vesselId, name }));
+  const letGo = (): void => (program ? program.leaveSeat() : link?.fly(null));
+
+  const takeUp = (vesselId: string): void => {
+    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const ship: AskedShip = { vesselId, name, seat: lobby.universe.attach(vesselId), seated: false };
+    meanwhile.ship = ship;
+    const refused = (reason: string): void => {
+      if (stage || meanwhile.ship !== ship) return;
+      meanwhile.ship = null;
+      shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
+    };
+    ship.seat.then(
+      (r) => {
+        if (stage || meanwhile.ship !== ship) return;
+        if (r.ok) {
+          ship.seated = true;
+          takeSeat(vesselId, name ?? 'Your ship');
+        } else refused(r.reason);
+      },
+      (e: unknown) => refused(e instanceof Error ? e.message : String(e)),
+    );
+  };
+  const turnBack = (): void => {
+    const { launch, ship } = meanwhile;
+    if (!launch && !ship) return;
+    meanwhile.launch = null;
+    meanwhile.ship = null;
+    letGo();
+    if (launch && launch.vesselId !== null) void leaveSeat(universeOf(launch), report);
+  };
+
+  const intent = (i: ShellIntent): void => {
+    if (i.kind === 'context') {
+      context = i.context;
+      keepLit(context === 'flight');
+      program?.setContext(i.context);
+      return;
+    }
+    if (i.kind === 'capture') {
+      if (program) program.capture(i.on);
+      else if (i.on) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+      else void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    if (stage) {
+      stage.intent(i);
+      return;
+    }
+    const { launch } = meanwhile;
+    switch (i.kind) {
+      case 'frame':
+        if (launch) return;
+        meanwhile.frame = i;
+        focusMoved(i.vehicleId, i.siteId, i.padId);
+        return;
+      case 'transit':
+        meanwhile.launch = { request: i.request, practice: i.practice, startView: i.startView, vesselId: null, autopilot: false };
+        focusMoved(i.request.vehicleId, i.request.site, i.request.pad);
+        return;
+      case 'spawnAcknowledged':
+        if (!launch) return;
+        launch.vesselId = i.vesselId;
+        if (!launch.practice) takeSeat(i.vesselId, launch.request.name);
+        return;
+      case 'riseBack':
+        if (i.reason !== 'skip') turnBack();
+        return;
+      case 'autopilot':
+        if (launch) launch.autopilot = !launch.autopilot;
+        return;
+      case 'resume':
+        takeUp(i.vesselId);
+        return;
+      case 'motion':
+        meanwhile.reduced = i.reduced;
+        return;
+      default:
+        // (The turntable and the way back from a flight are the scene's: there is neither yet.)
+        return;
+    }
+  };
+
+  const crews = link ? createCrewDesk({ host: o.uiRoot, stores: link.stores, universe: link.universe, defs: facts.library, callsign: () => link.identity.callsign() }) : null;
+  const nothing = { vehicleId: null, siteId: null, padId: null };
+  const shell: Shell = createShell({
+    root: o.uiRoot,
+    canvas: o.canvas,
+    defs: facts.library,
+    format: { number: formatNumber, apsis: formatApsis, duration: formatDuration, deltaV: formatDeltaV, mass: formatMass },
+    keys: {
+      menu: MENU_BINDINGS,
+      transit: TRANSIT_BINDINGS,
+      flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
+      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
+      label: keyLabel,
+      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
+    },
+    lobby,
+    practice: seatsOf(practice),
+    ...(link ? { friends: { join: o.invitedBy, link: (name: string) => joinLink(location, name), copy: (text: string) => navigator.clipboard.writeText(text) } } : {}),
+    ...(crews ? { crews } : {}),
+    publishScrim(rects) {
+      if (stage) stage.publishScrim(rects);
+      else meanwhile.scrim = rects;
+    },
+    boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble: trouble ?? o.waiting() }),
+    snapshot: () => stage?.snapshot() ?? null,
+    padLimitTolerance: facts.padLimitTolerance,
+    capabilities: (vehicle, rules: UniverseRules): VehicleCapabilities => program?.capabilities(vehicle, rules) ?? capabilities[vehicle.id]!,
+    settings,
+    identity: link?.identity ?? null,
+    takeBack: () => link?.takeBack(),
+    capacityReport: () => null,
+    wallNow: () => Date.now(),
+    captured: () => program?.captured() ?? document.fullscreenElement !== null,
+    // What is drawn now: the shell offers a hero's keys and cards only while it is, and says what is arriving meanwhile.
+    heroShown: () => stage?.heroShown() ?? (meanwhile.launch ? { subject: 'flight', ...nothing, arriving: null } : { subject: 'earth', ...nothing, arriving: trouble === null ? { unit: 'pieces', done: 0, total: null } : null }),
+    project: (siteId, padId) => stage?.project(siteId, padId) ?? null,
+    projectGeo: (siteId, latDeg, lonDeg) => stage?.projectGeo(siteId, latDeg, lonDeg) ?? null,
+    reportError: o.reportError,
+    cards,
+    intent,
+    ...(o.reducedMotion !== null ? { reducedMotion: o.reducedMotion } : {}),
+    ...(o.uiScale !== null ? { uiScale: o.uiScale } : {}),
+  });
+  made = shell;
+  if (link) {
+    const greet = (): void => shell.ask(firstRunCard(link, shell.showNewCode));
+    link.arrival.subscribe(greet);
+    greet();
+  }
+  o.mounting();
+  // Every screen behind the title is the page's own: its key is there at once.
+  shell.booted();
+  shell.gatePassed();
+
+  let soughtFor = 0;
+  /** (Once: what the player begins comes first, and a ship the server does not list any more is not waited for.) */
+  const takeUpAgain = (flight: NonNullable<FlightBefore>, realDt: number): void => {
+    const main = shell.machine.state().main;
+    if (flight === 'practice') {
+      o.comeBack.taken();
+      shell.flightEnded({ cause: 'practiceLost', craftName: null, reason: null });
+    } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) o.comeBack.taken();
+    else if (lobby.stores.link.get().state === 'online') {
+      soughtFor += realDt;
+      if (flyableShips(lobby.stores).some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
+    }
+  };
+  const update = (realDt: number): void => {
+    const { launch, ship } = meanwhile;
+    if (!stage && (launch || ship)) {
+      const words = ship ? 'Joining your ship' : launch!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
+      shell.transitStatus(launch?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
+    }
+    shell.update(realDt);
+    const { main } = shell.machine.state();
+    crews?.update(main === 'hub' || main === 'deploy' ? 'menu' : main === 'flight' || main === 'flightMenu' ? 'flight' : 'elsewhere');
+    if (o.comeBack.flight !== null && trouble === null) takeUpAgain(o.comeBack.flight, realDt);
+  };
+
+  let disposed = false;
+  let last = performance.now();
+  const tick = (now: number): void => {
+    if (disposed || program) return;
+    update(Math.min(LONGEST_STEP, Math.max(0, (now - last) / 1000)));
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  return {
+    shell,
+    facts,
+    link,
+    lobby,
+    practice,
+    settings,
+    sound,
+    crews,
+    type,
+    get leaving() {
+      return leaving;
+    },
+    get waiting() {
+      return stage ? null : meanwhile.launch ? 'launch' : meanwhile.ship ? 'ship' : null;
+    },
+    join(p) {
+      program = p;
+      p.setContext(context);
+      const { launch, ship, frame } = meanwhile;
+      if (launch) {
+        focusMoved(launch.request.vehicleId, launch.request.site, launch.request.pad);
+        if (launch.vesselId !== null && !launch.practice) p.takeSeat(launch.vesselId, launch.request.name);
+      } else if (frame) focusMoved(frame.vehicleId, frame.siteId, frame.padId);
+      if (ship?.seated) p.takeSeat(ship.vesselId, ship.name ?? 'Your ship');
+    },
+    enter(s) {
+      stage = s;
+      return meanwhile;
+    },
+    update,
+    cannotDraw(why) {
+      if (program) return false;
+      trouble = why;
+      const { launch, ship } = meanwhile;
+      if (launch || ship) {
+        const craftName = ship?.name ?? launch?.request.name ?? null;
+        // (No session will come to answer it.)
+        if (launch?.practice) void practice.universe.cancelSpawn();
+        turnBack();
+        shell.flightEnded({ cause: 'resumeRefused', craftName, reason: why });
+      }
+      return true;
+    },
+    dispose() {
+      disposed = true;
+      document.removeEventListener('visibilitychange', hidden);
+      crews?.dispose();
+      shell.dispose();
+    },
+  };
+}

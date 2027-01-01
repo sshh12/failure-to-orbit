@@ -82,11 +82,28 @@ export function packLooks(open: (of: string) => Promise<Pack | null>, here: () =
   };
 }
 
+/** A source knows a look and cannot give it now. `coming`: what it needs for it is on its way. */
+export class NotNow extends Error {
+  constructor(
+    message: string,
+    readonly coming: Promise<unknown> | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** What could not be had is asked for again when it is here, and what is not even coming after so many frames, and then ever less often. */
+const AGAIN = 120;
+const AGAIN_MOST = 600;
+
 interface Kept {
   mesh: LookMesh | null;
   coming: Promise<LookMesh | null>;
-  /** 'none': no source knows it. */
+  /** 'none': no source has it, or none could give it when it was asked last. */
   state: 'asked' | 'in' | 'none';
+  /** The frame it is asked for again in, and how many frames later once more. */
+  againAt: number;
+  again: number;
   usedAt: number;
 }
 
@@ -109,7 +126,7 @@ export class LookStore {
     private readonly mostBytes = MOST_BYTES,
   ) {}
 
-  /** Levels on their way. */
+  /** Levels on their way. (Not those that could not be had when they were asked for: nobody waits for them.) */
   get pending(): number {
     return this.asked;
   }
@@ -145,7 +162,7 @@ export class LookStore {
     return null;
   }
 
-  /** There is no such look, or it cannot be had. */
+  /** There is no such look, or it cannot be had for now. */
   missing(look: string, level: Level): boolean {
     return this.kept.get(look)?.[level]?.state === 'none';
   }
@@ -155,29 +172,44 @@ export class LookStore {
     if (!levels) this.kept.set(look, (levels = []));
     let k = levels[level];
     if (!k) {
-      const made: Kept = (k = levels[level] = { mesh: null, coming: Promise.resolve(null), state: 'asked', usedAt: this.now });
+      k = levels[level] = { mesh: null, coming: Promise.resolve(null), state: 'asked', againAt: Infinity, again: AGAIN, usedAt: this.now };
       this.asked++;
-      made.coming = this.fetch(look, level).then((mesh) => {
-        this.asked--;
-        made.mesh = mesh;
-        made.state = mesh ? 'in' : 'none';
-        if (mesh) this.bytes += bytesOf(mesh);
-        return mesh;
-      });
-    }
+      this.fetch(k, look, level);
+    } else if (this.now >= k.againAt) this.fetch(k, look, level);
     k.usedAt = this.now;
     return k;
   }
 
-  private async fetch(look: string, level: Level): Promise<LookMesh | null> {
-    for (const source of this.sources) {
-      try {
-        const mesh = await source.ask(look, level);
-        if (mesh) return mesh;
-      } catch (e) {
-        this.report(`the look of "${look}": ${e instanceof Error ? e.message : String(e)}`);
+  private fetch(k: Kept, look: string, level: Level): void {
+    const first = k.state === 'asked';
+    let refused: NotNow | null = null;
+    const from = async (): Promise<LookMesh | null> => {
+      for (const source of this.sources) {
+        try {
+          const mesh = await source.ask(look, level);
+          if (mesh) return mesh;
+        } catch (e) {
+          if (e instanceof NotNow) refused = e;
+          if (first) this.report(`the look of "${look}": ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
-    }
-    return null;
+      return null;
+    };
+    k.againAt = Infinity;
+    k.coming = from().then((mesh) => {
+      if (first) this.asked--;
+      k.mesh = mesh;
+      k.state = mesh ? 'in' : 'none';
+      if (mesh) this.bytes += bytesOf(mesh);
+      else if (refused) {
+        const later = (): void => {
+          k.againAt = this.now + k.again;
+          k.again = Math.min(AGAIN_MOST, k.again * 2);
+        };
+        if (refused.coming) refused.coming.then(() => (k.againAt = this.now), later);
+        else later();
+      }
+      return mesh;
+    });
   }
 }

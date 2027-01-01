@@ -41,6 +41,8 @@ const input = (frame: number, bodies: PlanBody[], vessels: PlanVessel[] = [], in
   renderHeight: 1440,
   mapSize: MAP,
   sunDirRoot: sun,
+  sunAngularRadius: 0.00465,
+  shine: [],
 });
 
 describe('cascade capture and per-frame matrix re-derivation (float64)', () => {

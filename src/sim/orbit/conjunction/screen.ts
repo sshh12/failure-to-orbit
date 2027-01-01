@@ -2,23 +2,25 @@
  * Conjunction screening of coasting trajectories (docs/ARCHITECTURE.md U8, U10): every approach of one
  * forecast chain to others below a threshold, over an interval of ticks, without stepping anything.
  *
- * Four filters, cheapest first, none of which can lose an approach:
+ * Four filters, cheapest first, made to lose no approach:
  *   1. SHELL       two patches whose radial bands [rp, ra] are further apart than the threshold never meet.
  *   2. PATH        the minimum distance between the two conics (`conicMinima`): vessels come close only
  *                  where their curves do.
  *   3. TIME        at a crossing of the curves both vessels must be there at once. The passage times of
  *                  each are an arithmetic progression, so the revolutions on which they coincide are
  *                  found by modular arithmetic, a revolution at a time only where they do: a year of
- *                  low orbit against 10,000 objects is not 58 million propagations.
+ *                  low orbit against 10,000 objects is not 58 million propagations. Of a row of revolutions
+ *                  on which they meet, the first and the closest are reported.
  *   4. REFINE      the closest approach in time around each coincidence, on the exact propagation.
  * An interval shorter than two revolutions, an open or near-radial conic, and two patches about different
- * bodies are sampled in time directly (the distance of two coasting vessels is convex between samples a
+ * bodies are sampled in time directly, an open path only while the other can reach it (the distance of two coasting vessels is convex between samples a
  * small fraction of a revolution apart, so the sampled minimum brackets the true one).
  */
+import { conicPosition, conicRadius, conicVelocity, type ConicElements } from '../../../core/math/conic';
 import { v3, type Vec3 } from '../../../core/math/vec3';
 import type { BodySystem } from '../../bodies/bodySystem';
 import { TICKS_PER_SECOND } from '../../../core/contracts/net';
-import { timeOfTrueAnomaly } from '../events';
+import { nextRadiusCrossing, timeOfTrueAnomaly } from '../events';
 import { propagateInto, type Orbit } from '../kepler';
 import { chainStateAt, patchBand, rootPosition, rootVelocity, type ChainPatch, type ForecastChain } from './chain';
 import { conicMinima } from './moid';
@@ -138,10 +140,51 @@ function centred(x: number, m: number): number {
   return y;
 }
 
-const speedAt = (o: Orbit, nu: number): number => {
-  const r = o.conic.p / (1 + o.conic.e * Math.cos(nu));
-  return Math.sqrt(Math.max(o.mu * (2 / r - o.alpha), 1e-12));
+/** The step of a search in time, s, where a vessel is `r` from the body at `v`: a fortieth of r / v, a 250th of a revolution on a circle. */
+const stepAt = (r: number, v: number): number => {
+  const step = (0.025 * r) / v;
+  return step > 0.25 ? step : 0.25;
 };
+
+/**
+ * From `t` on (`way` 1) or back (-1), a step of the search beyond the first moment at which an open path is outside `radius`.
+ * The time of the crossing itself comes from the elements, which have few digits left for a path that falls straight.
+ */
+function beyond(o: Orbit, radius: number, t: number, way: 1 | -1): number {
+  for (;;) {
+    propagateInto(o, t, ra, va);
+    const r = v3.len(ra);
+    t += way * stepAt(r, v3.len(va));
+    if (!(r < radius)) return t;
+  }
+}
+
+/**
+ * The part of [t0, t1] an open path spends within `radius` of the body, null when there is none: it falls in
+ * once and climbs out once, and the days before and after need no search.
+ */
+function timeWithin(o: Orbit, radius: number, t0: number, t1: number): { from: number; to: number } | null {
+  if (o.conic.p / (1 + o.conic.e) > radius) return null;
+  propagateInto(o, t0, ra, va);
+  let from = t0;
+  if (v3.len(ra) > radius) {
+    if (v3.dot(ra, va) >= 0) return null;
+    from = Math.max(t0, beyond(o, radius, nextRadiusCrossing(o, radius, -1, t0) ?? t0, -1));
+  }
+  if (from > t1) return null;
+  const out = nextRadiusCrossing(o, radius, 1, from) ?? t1;
+  return { from, to: out < t1 ? Math.min(t1, beyond(o, radius, out, 1)) : t1 };
+}
+
+/** How a path bends at true anomaly `nu`, where its velocity is `u` of size `speed`: toward the inside, 1/m. */
+function bendAt(c: ConicElements, nu: number, u: Vec3, speed: number): Vec3 {
+  const r = conicPosition(c, nu);
+  const down = v3.scale(r, -c.mu / v3.len(r) ** 3);
+  return v3.scale(v3.reject(down, v3.scale(u, 1 / speed)), 1 / (speed * speed));
+}
+
+/** The greatest distance of a closed orbit from its body, m. */
+const apoapsisRadius = (o: Orbit): number => (1 + o.conic.e) / o.alpha;
 
 /**
  * Closest approaches below `threshold` (m) of two orbits about ONE body between the times `t0` and `t1` (s),
@@ -177,21 +220,30 @@ export function orbitApproaches(a: Orbit, b: Orbit, t0: number, t1: number, thre
     }
   };
   if (direct) {
+    // A closed orbit meets an open path only while the path is within reach of its apoapsis.
+    let from = t0;
+    let to = t1;
+    if ((pa === null) !== (pb === null)) {
+      const within = pa === null ? timeWithin(a, apoapsisRadius(b) + threshold, t0, t1) : timeWithin(b, apoapsisRadius(a) + threshold, t0, t1);
+      if (within === null) return;
+      ({ from, to } = within);
+    }
     if (counters) counters.pathPassed++;
-    // Sampled at a step that follows the dynamics: a fortieth of r / v of the faster, lower vessel (about a
-    // 250th of a revolution on a circle), so a pass through a periapsis is sampled as finely as it is
-    // fast and a coast far out costs few samples, whatever the kind of conic.
+    // Sampled at a step that follows the dynamics of the faster, lower vessel, so a pass through a periapsis is sampled as finely as
+    // it is fast and a coast far out costs few samples, whatever the kind of conic.
     const ts: number[] = [];
     const ds: number[] = [];
-    const longest = Math.max((t1 - t0) / 8, 0.25);
-    let t = t0;
+    const longest = Math.max((to - from) / 8, 0.25);
+    let t = from;
     for (let guard = 0; guard < 4_000_000; guard++) {
       ts.push(t);
       ds.push(f(t));
-      if (t >= t1) break;
+      if (t >= to) break;
       const r = Math.min(Math.hypot(ra.x, ra.y, ra.z), Math.hypot(rb.x, rb.y, rb.z));
       const v = Math.max(Math.hypot(va.x, va.y, va.z), Math.hypot(vb.x, vb.y, vb.z), 1e-9);
-      t = Math.min(t1, t + Math.min(Math.max((0.025 * r) / v, 0.25), longest));
+      const step = Math.min(stepAt(r, v), longest);
+      // (No sliver is left for a last step of its own: across one the rounding of the distance can pass for a minimum.)
+      t = to - t < 1.01 * step ? to : t + step;
     }
     const n = ts.length - 1;
     for (let i = 0; i <= n; i++) {
@@ -214,10 +266,39 @@ export function orbitApproaches(a: Orbit, b: Orbit, t0: number, t1: number, thre
     const tA = timeOfTrueAnomaly(a, m.nuA, t0);
     const tB = timeOfTrueAnomaly(b, m.nuB, t0);
     if (tA === null || tB === null) continue;
-    // Both within `pass` of the crossing: each within pass / speed of its passage.
-    const w = pass * (1 / speedAt(a, m.nuA) + 1 / speedAt(b, m.nuB)) + 0.05;
+    // Of two that come within `pass` of each other the one passes the crossing at most this long after the other. Paths that make a
+    // small angle are near each other for a long way, until the angle or their bends part them, and the two meet anywhere on it. Where
+    // nothing parts them half round the body, every lag counts: at the top of a long orbit a small way behind is a long time.
+    const ua = conicVelocity(a.conic, m.nuA);
+    const ub = conicVelocity(b.conic, m.nuB);
+    const sa = v3.len(ua);
+    const sb = v3.len(ub);
+    const angle = v3.len(v3.cross(ua, ub)) / (sa * sb);
+    const bends = v3.dist(bendAt(a.conic, m.nuA, ua, sa), bendAt(b.conic, m.nuB, ub, sb));
+    const round = Math.PI * conicRadius(a.conic, m.nuA);
+    const way = Math.min(pass / angle, (4 * pass) / (Math.sqrt(angle * angle + 2 * bends * pass) - angle), round);
+    const near = Math.min(Math.max(pass * (1 / sa + 1 / sb), (way * v3.dist(ua, ub)) / (sa * sb)) + 0.05, 0.5 * pb);
+    const w = way < round ? near : 0.5 * pb;
     const drift = centred(pa, pb);
+    // The passages in the interval, and the one before and the one after it: two craft that move along together pass the crossing one
+    // right after the other, and may meet long before or long after that.
     const last = Math.floor((t1 - tA) / pa) + 1;
+    const closestOn = (rev: number): { t: number; value: number } => {
+      if (counters) counters.refinements++;
+      const tc = tA + rev * pa;
+      const lo = Math.min(t1, Math.max(t0, tc - 0.5 * pa));
+      const hi = Math.max(t0, Math.min(t1, tc + 0.5 * pa));
+      const close = sampledMinimum(f, Math.min(hi, Math.max(lo, tc - 8 * near)), Math.max(lo, Math.min(hi, tc + 8 * near)), 16);
+      // Within half a revolution of this crossing there may be others, and meetings there: they count too, but not for this one. (Two
+      // that go opposite ways round one path pass each other twice, and only one of the two may be near enough.)
+      let wide = close;
+      if (hi > lo)
+        sampledApproaches(f, lo, hi, (hi - lo) / 64, threshold, (t, value) => {
+          push(t, value);
+          if (value < wide.value) wide = { t, value };
+        });
+      return close.value < threshold ? close : wide;
+    };
     let k = -1;
     while (k <= last) {
       const lag = centred(tA + k * pa - tB, pb);
@@ -230,15 +311,30 @@ export function orbitApproaches(a: Orbit, b: Orbit, t0: number, t1: number, thre
           if (best < k) best = k;
           if (best > last) best = last;
         }
-        const tc = tA + best * pa;
-        const lo = Math.max(t0, tc - 0.5 * pa);
-        const hi = Math.min(t1, tc + 0.5 * pa);
-        if (hi >= lo) {
-          if (counters) counters.refinements++;
-          const near = sampledMinimum(f, Math.max(lo, tc - 8 * w), Math.min(hi, tc + 8 * w), 16);
-          const wide = sampledMinimum(f, lo, hi, 64);
-          const pick = wide.value < near.value ? wide : near;
-          if (pick.value < threshold) push(pick.t, pick.value);
+        let closest = closestOn(best);
+        // (Of a passage outside the interval only a part is seen: the next one inside may be closer.)
+        const inside = best < 0 ? 0 : best === last ? last - 1 : best;
+        if (inside !== best && inside >= k && inside <= last) {
+          const there = closestOn(inside);
+          if (there.value < closest.value) {
+            if (closest.value < threshold) push(closest.t, closest.value);
+            closest = there;
+            best = inside;
+          }
+        }
+        if (closest.value < threshold) {
+          push(closest.t, closest.value);
+          // The lag shrinks from one revolution to the next until then, and the distance with it: halving finds the first below.
+          let first = closest;
+          for (let above = k - 1, below = best; below - above > 1; ) {
+            const mid = (above + below) >> 1;
+            const there = closestOn(mid);
+            if (there.value < threshold) {
+              below = mid;
+              first = there;
+            } else above = mid;
+          }
+          if (first !== closest) push(first.t, first.value);
         }
         if (drift === 0) break;
         // Past the end of the episode: the first revolution on which the lag has left the window.

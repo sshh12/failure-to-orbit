@@ -1,6 +1,6 @@
 /**
  * Bake of the planet-fixed roughness field of brdf_water (WATER_FIELD_WGSL) into an r16float texture over the
- * near field, for the forward pass: evaluated per pixel there it cost 0.15 ms at 1440p, the texture costs one
+ * near field, for the forward pass: evaluated per pixel there it costs 0.15 ms at 1440p, the texture costs one
  * filtered sample. A fullscreen pass over the texture (core fullscreenPipeline, group 0 = frame): texel uv maps
  * to the plane offset centre + (uv - 0.5) x extent from this frame's reference point, and that point's wind-chart
  * position is formed from the reference point (the chart's origin) and oceanSphereOffset(plane) (the precise
@@ -16,7 +16,7 @@ export const FIELD_MIPS = 10;
 export const FIELD_BAKE_WGSL = /* wgsl */ `
 struct OceanFieldBake {
   area: vec4f,   // xy = plane offset of the texture centre from the reference point (m), z = extent (m), w = texel (m)
-  wind: vec4f,   // xy = sin / cos of the compass direction the wind blows toward, z = 1 / mean of the raw field
+  wind: vec4f,   // xy = sin / cos of the compass direction the wind blows toward, z = 1 / mean of the raw field, w = the sea's wind speed U10 (m/s)
   q: vec4f,      // wind variability, slick strength, gust variability, filament strength
 }
 @group(1) @binding(0) var<uniform> oceanU: OceanUniforms;
@@ -32,7 +32,7 @@ ${WATER_FIELD_WGSL}
   let c = oceanU.cHat.xyz * oceanU.cHat.w;
   let dlt = oceanSphereOffset(plane);
   let ch = waterChartOf(c, dlt, oceanU.cHat.w, bake.wind.xy, 0.0);
-  return vec4f(waterField(ch, c, dlt, oceanU.cHat.w, bake.wind.xy, bake.q, bake.wind.z, vec2f(bake.area.w), vec2f(1.0, 0.0)), 0.0, 0.0, 1.0);
+  return vec4f(waterField(ch, c, dlt, oceanU.cHat.w, bake.wind.xy, bake.q, bake.wind.w, bake.wind.z, vec2f(bake.area.w), vec2f(1.0, 0.0)), 0.0, 0.0, 1.0);
 }
 `;
 

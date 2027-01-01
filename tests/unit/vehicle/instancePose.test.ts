@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { quat, v3, type Quat, type Vec3 } from '@/core/math';
-import { composeItem, newItemPose, type PosePair } from '@/render/vehicle/instancePose';
+import { composeItem, newItemPose, newItemState, stoodBefore, type PosePair } from '@/render/vehicle/instancePose';
 
 /** A small generator with a seed (no Math.random: the cases are the same every run). */
 function rng(seed: number): () => number {
@@ -75,5 +75,28 @@ describe('the pose of an item, composed without garbage', () => {
     expect(out.q).toBe(q);
     expect(out.q).not.toBe(parent.q);
     expect([out.originRelCam, out.prevOriginRelCam, out.q]).toEqual([{ x: 11, y: 2, z: 3 }, { x: 14, y: 5, z: 6 }, { x: 0, y: 0, z: 0, w: 1 }]);
+  });
+});
+
+describe('where an item stood a picture ago', () => {
+  const at = (x: number): Float64Array => Float64Array.of(1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0);
+  const x = (rows: Float64Array): number => rows[3]!;
+
+  it('is where it was drawn in that picture, also when it is asked twice in one (two levels fading into each other)', () => {
+    const s = newItemState();
+    stoodBefore(s, 7, 'arm', at(1));
+    expect(x(stoodBefore(s, 8, 'arm', at(2)))).toBe(1);
+    expect(x(stoodBefore(s, 8, 'arm', at(2)))).toBe(1);
+    expect(x(stoodBefore(s, 9, 'arm', at(4)))).toBe(2);
+  });
+
+  it('is where it stands now for one that was not drawn then, or whose place in the list was another model\'s: no streak across the picture', () => {
+    const s = newItemState();
+    expect(x(stoodBefore(s, 7, 'arm', at(1)))).toBe(1);
+    expect(x(stoodBefore(s, 20, 'arm', at(5)))).toBe(5);
+    expect(x(stoodBefore(s, 21, 'hose', at(9)))).toBe(9);
+    expect(x(stoodBefore(s, 22, 'hose', at(10)))).toBe(9);
+    // The first of two broken legs breaks last: its place in the list was the other leg's, metres away.
+    expect(x(stoodBefore(s, 23, 'hose', at(20)))).toBe(20);
   });
 });

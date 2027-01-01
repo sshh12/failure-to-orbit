@@ -5,8 +5,16 @@
 import type { PartDef } from '@/core/contracts/defs';
 import type { TensorInertia } from '@/core/contracts/form';
 import { mat3, type Mat3 } from '@/core/math/mat';
+import type { Vec3 } from '@/core/math/vec3';
 import type { MassProps, PartRuntime, Vessel } from './types';
 import { panelCentroid } from './structure';
+
+/** I w for the symmetric tensor [xx, yy, zz, xy, xz, yz]. */
+export const applyTensor = (i: readonly number[], w: Vec3): Vec3 => ({
+  x: i[0]! * w.x + i[3]! * w.y + i[4]! * w.z,
+  y: i[3]! * w.x + i[1]! * w.y + i[5]! * w.z,
+  z: i[4]! * w.x + i[5]! * w.y + i[2]! * w.z,
+});
 
 /** Principal moments (about the shape's own CoM) per unit mass: [Ixx, Iyy (axial), Izz]. */
 export function unitInertia(shape: Exclude<PartDef['inertiaShape'], TensorInertia>): [number, number, number] {
@@ -157,6 +165,13 @@ function partRot(p: PartRuntime): RotCache {
 
 /** Recompute vessel.mp from the parts. Unreleased launch clamps are ground structure and carry no flight mass. */
 export function computeMassProps(vessel: Vessel): void {
+  sumDry(vessel);
+  sumPropellant(vessel);
+  settle(vessel);
+}
+
+/** The sums begun with the parts themselves, their tanks empty. */
+function sumDry(vessel: Vessel): void {
   sm = sx = sy = sz = ixx = iyy = izz = ixy = ixz = iyz = 0;
   const parts = vessel.parts;
   for (let i = 0; i < parts.length; i++) {
@@ -188,9 +203,21 @@ export function computeMassProps(vessel: Vessel): void {
       cz = p.pos.z + R[6] * ox + R[7] * oy + R[8] * oz;
     }
     if (dry > 0) addBody(dry, cx, cy, cz, rc.unit[0], rc.unit[1], rc.unit[2], rc.im);
+  }
+}
+
+/** What is in the tanks, added to the sums. */
+function sumPropellant(vessel: Vessel): void {
+  const parts = vessel.parts;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    const def = p.def;
     const res = def.resources;
     if (res) {
-      const rad = (def.inertiaShape.kind === 'tensor' ? undefined : def.inertiaShape.r) ?? def.bounds.radius;
+      if (vessel.hold === 'clamps' && isGroundFixed(p)) continue;
+      const rc = partRot(p);
+      const R = rc.rm;
+      const shape = def.inertiaShape;
       for (let k = 0; k < res.length; k++) {
         const amount = p.resources[k]!;
         if (amount <= 0) continue;
@@ -207,11 +234,21 @@ export function computeMassProps(vessel: Vessel): void {
           ty = p.pos.y + R[4] * y;
           tz = p.pos.z + R[7] * y;
         }
+        if (shape.kind === 'tensor' || shape.r === undefined) {
+          // Nothing says how wide its tanks are: the fuel is spread as the part is.
+          addBody(amount, tx, ty, tz, rc.unit[0], rc.unit[1], rc.unit[2], rc.im);
+          continue;
+        }
+        const rad = shape.r;
         const t = (3 * rad * rad + hf * hf) / 12;
         addBody(amount, tx, ty, tz, t, (rad * rad) / 2, t, R);
       }
     }
   }
+}
+
+/** The mass, the centre of mass and the tensor about it, from the sums. */
+function settle(vessel: Vessel): void {
   const mp = vessel.mp;
   if (sm <= 0) {
     mp.mass = 0;
@@ -267,6 +304,8 @@ interface MassCache {
   /** The amounts of every part's resources, in part order, and what `computeMassProps` made of them. */
   amounts: Float64Array;
   clamped: boolean;
+  /** The sums of the parts themselves: a burn changes only what is in the tanks. */
+  dry: Float64Array;
   made: MassProps;
 }
 const massCache = new WeakMap<object, MassCache>();
@@ -278,18 +317,20 @@ const sameMassProps = (a: MassProps, b: MassProps): boolean => {
 };
 
 /**
- * `computeMassProps`, left out while the tanks hold what they held when it last ran: the same numbers to the bit. `st` is
- * the vessel's structure cache, which every other change of its mass (its parts and where they are) replaces.
+ * `computeMassProps`, left out while the tanks hold what they held when it last ran, and of what they are in only once: the
+ * same numbers to the bit. `st` is the vessel's structure cache, which every other change of its mass (its parts and where
+ * they are) replaces.
  */
 export function keepMassProps(vessel: Vessel, st: object): void {
   const parts = vessel.parts;
   const clamped = vessel.hold === 'clamps';
   let c = massCache.get(st);
-  let same = c !== undefined && c.clamped === clamped && sameMassProps(c.made, vessel.mp);
+  const dryKept = c !== undefined && c.clamped === clamped;
+  let same = c !== undefined && dryKept && sameMassProps(c.made, vessel.mp);
   if (c === undefined) {
     let n = 0;
     for (let i = 0; i < parts.length; i++) n += parts[i]!.resources.length;
-    c = { amounts: new Float64Array(n), clamped, made: { mass: NaN, com: { x: 0, y: 0, z: 0 }, i: [0, 0, 0, 0, 0, 0], inv: [0, 0, 0, 0, 0, 0] } };
+    c = { amounts: new Float64Array(n), clamped, dry: new Float64Array(10), made: { mass: NaN, com: { x: 0, y: 0, z: 0 }, i: [0, 0, 0, 0, 0, 0], inv: [0, 0, 0, 0, 0, 0] } };
     massCache.set(st, c);
   }
   const a = c.amounts;
@@ -302,7 +343,24 @@ export function keepMassProps(vessel: Vessel, st: object): void {
     }
   }
   if (same) return;
-  computeMassProps(vessel);
+  const d = c.dry;
+  if (dryKept) {
+    sm = d[0]!;
+    sx = d[1]!;
+    sy = d[2]!;
+    sz = d[3]!;
+    ixx = d[4]!;
+    iyy = d[5]!;
+    izz = d[6]!;
+    ixy = d[7]!;
+    ixz = d[8]!;
+    iyz = d[9]!;
+  } else {
+    sumDry(vessel);
+    d.set([sm, sx, sy, sz, ixx, iyy, izz, ixy, ixz, iyz]);
+  }
+  sumPropellant(vessel);
+  settle(vessel);
   const mp = vessel.mp;
   c.clamped = clamped;
   c.made.mass = mp.mass;

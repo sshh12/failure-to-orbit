@@ -575,6 +575,7 @@ const TOLERANCES: readonly Row[] = [
   { at: ['navball.qVesselToHorizon'], scenes: ['pad', 'lunarSurface'], check: rotation(0.5), why: 'standing nose up, the ventral side east, against the local horizon: the same' },
   { at: ['vessels[].q', 'navball.qVesselToHorizon'], check: rotation(), why: ATTITUDE },
   { at: ['vessels[].w'], check: vector(within(0, 1)), why: 'rad/s: the fake turns by the inputs alone; standing it does not turn with its body, and it does not swing under a parachute' },
+  { at: ['vessels[].sunVisibility'], scenes: ['reentry', 'chutes'], check: { is: 'among', values: [0, 1] }, why: 'the fake states full sun in every scene; the flight comes home before sunrise' },
   { at: ['vessels[].situation'], scenes: ['reentry'], check: { is: 'among', values: ['flying', 'suborbital'] }, why: 'the fake is in the air at peak heating (flying); the session still above it (suborbital)' },
   { at: ['vessels[].translationMode'], scenes: ['reentry'], check: { is: 'among', values: ['integrated', 'rails'] }, why: 'for the same reason: integrated in the air, on rails above it' },
 
@@ -1025,7 +1026,7 @@ describe('conformance: the comparison finds a wrong value', () => {
 
   const cases: [string, FakeScene, (s: SimSnapshot) => void, RegExp][] = [
     ['the mass times ten', 'lowOrbit', (s) => (vesselOf(s).mass *= 10), /^vessels\[active\]\.mass: /],
-    ['the mass of the read-outs at 50 t', 'lowOrbit', (s) => (s.readouts.mass = 50000), /^readouts\.mass: 50000 against 154093/],
+    ['the mass of the read-outs at 50 t', 'lowOrbit', (s) => (s.readouts.mass = 50000), /^readouts\.mass: 50000 against 154098/],
     ['a bounding radius of 55 m', 'lowOrbit', (s) => (vesselOf(s).boundingRadius = 55), /^vessels\[active\]\.boundingRadius: 55 against 21\.4/],
     ['the centre of mass at the origin', 'lowOrbit', (s) => (vesselOf(s).comLocal = v3.zero()), /^vessels\[active\]\.comLocal: /],
     ['a stage list of four', 'lowOrbit', (s) => (s.staging.stages.length = 4), /^staging\.stages: 4 elements against 10$/],

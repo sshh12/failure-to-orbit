@@ -180,11 +180,7 @@
     {
       "type": "fairing",
       "panels": 2,
-      "impulse": 500,
-      "shields": [
-        "pathfinder-bus",
-        "lyra-k"
-      ]
+      "impulse": 500
     }
   ],
   "visual": {

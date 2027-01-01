@@ -160,6 +160,9 @@ function downFrom<R extends Row>(u: Rows<R>, rec: R, names: (rec: Row) => readon
   return out;
 }
 
+/** All that bears the weight of a vessel at rest, down to the ground. */
+export const below = <R extends Row>(u: Rows<R>, rec: R): R[] => [...downFrom(u, rec, bearersOf)].filter((r) => r !== rec);
+
 /** True for a vessel at rest whose support is not there any more, or hangs itself. (What stands on its pad is held by the pad.) */
 export const hangs = <R extends Row>(u: Rows<R>, rec: R): boolean => rec.landed && rec.pad === null && [...downFrom(u, rec, heldBy)].some((r) => r.pad === null && heldBy(r).some((id) => carrier(u, r, id) === null));
 

@@ -32,6 +32,7 @@ export {
   VEL_FINE,
   fromSupported,
   NEAR_ACC_MAX,
+  NEAR_TURN_MAX,
   ofAttitude15,
   ofByte,
   supportedPose,

@@ -625,8 +625,9 @@ export function loadVfxData(defs: DefLibrary): VfxData {
   const data = validateVfxData(getSection<unknown>(defs, VFX_SECTION));
   for (const part of Object.values(defs.parts)) {
     part.modules.forEach((m: ModuleDef, i: number) => {
-      if (m.type === 'engine' && !(m.plume in data.plumes)) {
-        throw new DefError(`parts/${part.id}.json`, `modules[${i}].plume "${m.plume}" has no entry in ${FILE} ($.plumes)`);
+      const [field, look] = m.type === 'engine' ? ['plume', m.plume] : m.type === 'airEngine' ? ['nozzle.look', m.nozzle?.look] : [];
+      if (look !== undefined && !(look in data.plumes)) {
+        throw new DefError(`parts/${part.id}.json`, `modules[${i}].${field} "${look}" has no entry in ${FILE} ($.plumes)`);
       }
     });
   }

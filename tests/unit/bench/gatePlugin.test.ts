@@ -1,8 +1,8 @@
 /**
  * tools/server/gatePlugin.ts (review findings 1, 2 and 15): the gate compiled into one small classic script
  * that an old browser can read, put into the page through a function replacement, and the BUILT page (made in
- * memory, nothing written): the gate inline, no script or preload that would be requested before the gate has
- * decided, the program an entry chunk that only the meta element names, and the hashes a
+ * memory, nothing written): the gate inline, the menu and the first type faces asked for by the page itself and nothing
+ * else before the gate has decided, and the hashes a
  * Content-Security-Policy must allow.
  */
 import { createHash } from 'node:crypto';
@@ -12,8 +12,9 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GATE_CSS } from '@/gate/page';
-import { bundleGate, earlyRequests, GATE_CSP_FILE, gateCsp, inlineGate, mainOf, setMain } from '../../../tools/server/gatePlugin';
-import { buildClientInMemory, type BuiltClient } from '../../browser/gate/builtPage';
+import { earlyRequests } from '../../../tools/server/earlyRequests';
+import { bundleGate, GATE_CSP_FILE, gateCsp, inlineGate, mainOf, setMain } from '../../../tools/server/gatePlugin';
+import { buildClientInMemory, earlyOf, type BuiltClient } from '../../browser/gate/builtPage';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..');
 const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
@@ -96,23 +97,26 @@ describe('the built page (an in-memory production build; nothing is written)', (
   beforeAll(async () => {
     built = await buildClientInMemory(repoRoot);
   }, 240_000);
-  it('carries the gate inline and starts the checks with no request', () => {
+  it('carries the gate inline, and asks by itself for the menu and the first type faces only', () => {
     const scripts = [...built.html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
     expect(scripts).toHaveLength(1);
     expect(scripts[0]![1]).toBe(' data-fto-gate');
     expect(scripts[0]![2]!.length).toBeGreaterThan(4000);
-    expect(earlyRequests(built.html)).toEqual([]);
-    expect(built.html).not.toMatch(/modulepreload|crossorigin/);
+    const early = earlyOf(built.html);
+    expect(earlyRequests(built.html, new Set(early))).toEqual([]);
+    const sources = early.map((url) => built.files.get(url.slice(1))?.chunk?.facadeModuleId?.replace(/\\/g, '/') ?? url);
+    for (const wanted of ['/src/app/start/menuEntry.ts', '/src/app/start/linkEntry.ts', '/assets/menu-facts-', '/assets/ui/fonts/']) expect(sources.some((s) => s.includes(wanted)), wanted).toBe(true);
+    // Neither the game nor what it draws with: a visitor whom the gate turns away does not fetch them.
+    for (const heavy of [/\/app\/boot\.ts/, /\/litePicture\.ts/, /\/fullPicture\.ts/, /\/defs-[^/]+\.json/]) expect(sources.filter((s) => heavy.test(s))).toEqual([]);
     expect(Buffer.byteLength(built.html)).toBeLessThan(32 * 1024);
     console.log(`[gate build] ${built.seconds.toFixed(1)} s; index.html ${Buffer.byteLength(built.html)} B (gzip ${zlib.gzipSync(built.html).length}), the inline gate ${scripts[0]![2]!.length} B (gzip ${zlib.gzipSync(scripts[0]![2]!).length})`);
   });
-  it('names the program only in the meta element: an entry chunk that no other file of the build imports', () => {
+  it('names the program in the meta element: an entry chunk, and no script of the page', () => {
     const main = mainOf(built.html)!;
     expect(main).toMatch(/^\/assets\/main-[\w-]+\.js$/);
     const file = built.files.get(main.slice(1));
     expect(file?.chunk?.isEntry).toBe(true);
     expect(file!.chunk!.facadeModuleId!.replace(/\\/g, '/')).toMatch(/src\/app\/main\.ts$/);
-    expect(built.html.split(main).length - 1).toBe(1);
     // The gate is no chunk of the build: its code is in the page and nowhere else.
     const chunks = [...built.files.entries()].filter(([, f]) => f.chunk !== null);
     expect(chunks.filter(([, f]) => (f.chunk!.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/gate/'))).toEqual([]);

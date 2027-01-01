@@ -5,7 +5,7 @@
  * stage fired and `cheatCounter` 0 counts as a mission proof).
  *
  * TWO PATHS. Without `?scenario=` the page is THE GAME: the gate, the title, the menu over the live scene, and a
- * flight where the transit hands it over (the menu path; menu.ts). With `?scenario=<id>`, or with `&pilot=1`
+ * flight where the transit hands it over (the menu path; menuScene.ts). With `?scenario=<id>`, or with `&pilot=1`
  * alone, it is THE DIRECT PATH the tests, the reference images and the browser mission fly: that scenario at
  * once, behind the loading screen (`isDirectPath`).
  *

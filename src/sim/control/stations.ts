@@ -93,6 +93,9 @@ export function placesOf(def: PartDef): readonly Place[] {
   return known;
 }
 
+/** Somebody sits in the part itself: who flies a craft without a seat does it from elsewhere. */
+export const isAboard = (part: PartRuntime): boolean => part.stations?.some((s) => s.manned && s.station !== REMOTE) === true;
+
 /** The profile a station is flown by; null for a passenger's place, or none of that name. */
 export function profileAt(part: PartRuntime, item: string, profiles: Profiles): Profile | null {
   const id = placesOf(part.def).find((p) => p.item === item)?.profile ?? null;
@@ -237,8 +240,9 @@ export function handsOff(s: StationRuntime, profile: Profile, rest: 'spring' | '
   });
 }
 
-/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). */
+/** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). What the assist was to keep is of whoever flew it: it goes with them. */
 export function engage(s: StationRuntime, profile: Profile, goal: string | null, groups: number, confirm: boolean): void {
+  if (s.goal !== goal) s.setPoints = [];
   s.goal = goal;
   s.confirm = goal !== null && confirm;
   s.warned = 0;

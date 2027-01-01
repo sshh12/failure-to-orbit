@@ -7,7 +7,7 @@ export const hull: KindOf<'hull'> = {
   fields: () => [
     fast('moor', 'text', { words: ['none', 'berth', 'anchor'], save: true }),
     slow('swing', 'f32', { length: 6, quantum: 1e-3, save: true }),
-    slow('swingAt', 'f64', SAVED),
+    slow('swingAt', 'f64', { dated: true, save: true }),
     fast('assist', 'f32', { length: 2, quantum: 1 / 127 }),
   ],
 };

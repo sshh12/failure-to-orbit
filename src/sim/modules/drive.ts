@@ -8,7 +8,7 @@ export const drive: KindOf<'drive'> = {
     fast('from', 'f64', { quantum: 1e-3, save: true }),
     fast('to', 'f64', { quantum: 1e-3, save: true }),
     fast('rate', 'f64', { quantum: 1e-3, save: true }),
-    fast('since', 'f64', SAVED),
+    fast('since', 'f64', { dated: true, save: true }),
     fast('blocked', 'bool', SAVED),
     fast('waiting', 'bool', SAVED),
   ],

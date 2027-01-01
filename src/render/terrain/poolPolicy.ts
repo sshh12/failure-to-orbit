@@ -75,3 +75,15 @@ export function pickEviction(nodes: Iterable<TileNode>, frame: number, keep: Til
   }
   return best;
 }
+
+/** Tiles of a body in the levels 0..`level`. */
+export const tilesTo = (level: number): number => 2 * (4 ** (level + 1) - 1);
+
+/**
+ * The pools and the workers' memory at `share` of their size, for a page that has to hold less. Never fewer layers than the tiles
+ * that are always resident (`pinned`) and as many again for what a view needs, nor more than there were.
+ */
+export function fitPools<P extends { tileLayers: number; imageLayers: number; nightLayers: number; workerCacheBytes: number }>(pools: P, share: number, pinned: number): P {
+  const fit = (layers: number): number => Math.max(Math.min(layers, 2 * pinned), Math.round(layers * share));
+  return { ...pools, tileLayers: fit(pools.tileLayers), imageLayers: fit(pools.imageLayers), nightLayers: fit(pools.nightLayers), workerCacheBytes: Math.round(pools.workerCacheBytes * share) };
+}

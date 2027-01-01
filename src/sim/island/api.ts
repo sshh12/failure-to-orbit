@@ -27,14 +27,15 @@
  * that arrives when the island already stands at its tick is applied at once, so two such inputs in the order
  * of the two calls; operations in the order they are given.
  */
-import type { Flow } from '@/core/contracts/assembly';
-import type { ActionArg, ControlProfile, Controls } from '@/core/contracts/control';
+import type { FlowAsk } from '../assembly/flow';
+import type { Access } from '@/core/contracts/assembly';
+import type { ActionArg, ControlProfile, Controls, Offer } from '@/core/contracts/control';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
+import type { AccountId, CraftId, GoalId, PartKey, SettlementId } from '@/core/contracts/ids';
 import type { IslandOpBody, IslandOpChecksum, UniverseRules } from '@/core/contracts/net';
-import type { PersonOp } from '@/core/contracts/person';
-import type { SettlementState } from '@/core/contracts/settlement';
+import type { Person, PersonOp } from '@/core/contracts/person';
+import type { SettlementDeed, SettlementReport, SettlementState } from '@/core/contracts/settlement';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { TerrainProvider } from '@/core/contracts/terrain';
@@ -43,8 +44,10 @@ import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { PairGroup } from '../contact/pass';
 import type { Orbit } from '../orbit/kepler';
+import type { Fixture, SettlementBody } from '../settlement/types';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { StationRuntime } from '../vessel/types';
+import type { Homes } from '../world/homes';
 import type { GroundOptions } from './frames';
 import type { RailsEvent } from './rails';
 import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
@@ -95,6 +98,15 @@ export interface IslandDeps {
   policy?: TerrainPolicy;
   /** What the host knows of the ground beyond the library (`GroundOptions`: the bound of a body's real ground above its stable surface). */
   ground?: GroundOptions;
+  /**
+   * A settlement as something to run into, by its id and revision; null = its document is not there yet (the island asks again).
+   * The same object for the same revision: the solids are kept with it. Absent = nothing is known of any.
+   */
+  settlements?: (id: SettlementId, revision: number) => SettlementBody | null;
+  /** The world's things at home, for people to walk on. Absent = nothing is known of any. */
+  homes?: Homes;
+  /** Whether an account may do so with a craft, or with a module of a settlement. Absent = everybody may do everything. */
+  rights?: (account: AccountId, craft: CraftId, act: keyof Access) => boolean;
 }
 
 /** The reference orbit of an island in the Sun's sphere of influence (frame ISL): an exact Kepler orbit about `bodyId`. */
@@ -284,10 +296,12 @@ export type IslandInput =
   | (InputBase & { kind: 'jump'; toTick: number })
   /** A settlement near the island stands in this revision from here on; null = it is near no more. */
   | (InputBase & { kind: 'fixture'; id: SettlementId; revision: number | null })
-  /** What moved in it, without another revision: a door, a lift. */
-  | (InputBase & { kind: 'fixtureState'; id: SettlementId; seq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
+  /** What moved in it, without another revision: a door, a lift. `stateSeq` is the settlement's (`SettlementState.seq`), `seq` the input's own as ever. */
+  | (InputBase & { kind: 'fixtureState'; id: SettlementId; stateSeq: number; patch: Partial<Omit<SettlementState, 'id' | 'seq'>> })
   /** A pump between two craft begins, or ends. */
-  | (InputBase & { kind: 'flow'; start: Omit<Flow, 'settled'> } | (InputBase & { kind: 'flow'; stop: number }))
+  | (InputBase & { kind: 'flow'; start: FlowAsk } | (InputBase & { kind: 'flow'; stop: number }))
+  /** One that went to or from a settlement is booked there, or there is nothing left to book: it is forgotten. */
+  | (InputBase & { kind: 'flow'; drop: number })
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
   /** The same of a joint of a craft: it moves to `to`. */
@@ -377,7 +391,7 @@ export interface InputReceipt {
   reason?: string;
   /** The result of a command that was applied at once (an input stamped at or before the island's tick). */
   outcome?: CommandOutcome;
-  /** Events, operations and arrivals of an input that was applied at once (a staging command's, a destruct's). */
+  /** Events, operations, arrivals and deeds of an input that was applied at once (a staging command's, a destruct's). */
   report?: AdvanceReport;
   /** The vessel an account left by an `exit` applied at once: no seat says so any more. */
   left?: string;
@@ -601,6 +615,32 @@ export interface AdvanceReport {
    * rule) at `first + count`, the tick the island stood at when the run was complete.
    */
   stepped?: SteppedRun;
+  /**
+   * WHAT THE CRAFT OF THE ISLAND DID TO SETTLEMENTS, for whoever keeps those: `damage` is what each blow adds. Nothing of it is
+   * applied here: the settlement comes back in another revision (the `fixture` input). One a craft and module in a tenth of a
+   * second, unless it strikes harder. Absent in every other report, and in predict mode.
+   */
+  strikes?: ({ settlement: SettlementId } & Extract<SettlementReport, { report: 'strike' }>)[];
+  /**
+   * WHAT CAME OF WHAT PEOPLE DID, judged and done here already, each stamped with the tick it holds from: for the journal and for the
+   * replicas, who apply it and judge nothing. Absent when nobody did anything, and in predict mode.
+   */
+  deeds?: Extract<IslandInput, { kind: 'person' | 'joint' }>[];
+  /**
+   * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF SETTLEMENTS, judged already, for whoever keeps those. Nothing of it is applied
+   * here: it comes back as the state of the settlement (the `fixtureState` input). Absent when nobody did anything, and in predict mode.
+   */
+  orders?: { settlement: SettlementId; deed: SettlementDeed }[];
+  /**
+   * WHAT PEOPLE HERE DID TO THE DOORS AND LIFTS OF THE WORLD'S THINGS AT HOME, judged already. Such a thing has no joints that move:
+   * whoever keeps them makes a vessel of it, gives it to this island, and gives it this input then.
+   */
+  atHome?: Extract<IslandInput, { kind: 'joint' }>[];
+}
+
+/** Somebody in the island: on their feet, on a ladder, in a seat, falling. */
+export interface SomebodyHere {
+  readonly person: Readonly<Person>;
 }
 
 /** A run of ticks an island integrated: a `step()` from each of `first` ... `first + count - 1` (`AdvanceReport.stepped`). */
@@ -629,7 +669,7 @@ export interface MergedFragment {
 /**
  * The next instant at which the island cannot go on coasting on rails: a member enters an atmosphere or
  * meets the ground and must be integrated from there, an Armed member comes down to the terrain gate and
- * leaves its tier ('wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
+ * leaves its tier ('wake'), a moving piece of a settlement is on its way about a sleeping member (also 'wake'), or a queued input is due ('input': it is applied at its own tick, `vesselId` is
  * empty). A rails advance also lands, without it being known here, on the first test tick at which an Armed
  * member is inside another member's margin, and on the tick of the hand-over of an island that has Armed members. (A sphere-of-influence change does not stop a rails advance: the island
  * hands over at the event's own instant and goes on.)
@@ -865,6 +905,8 @@ export interface Island {
    * THE CANONICAL CUT it sets the stride of the grid the island lands on (`canonicalCut`).
    */
   readonly rate: number;
+  /** The settlements near it, by id, as its inputs named them (state, in its bytes and its state copy). */
+  readonly fixtures: readonly Readonly<Fixture>[];
   /** A pending merge tick the island does not pass; null = none. */
   readonly mergeTick: number | null;
   /**
@@ -909,6 +951,13 @@ export interface Island {
    * always landed.
    */
   canonicalCut: boolean;
+  /**
+   * The island is made again from its journal, which has no word of how anybody walked: whoever moves by themselves is left alone,
+   * and nothing is judged. A setting of whoever replays, not state. `putPeople` ends it.
+   */
+  replays: boolean;
+  /** The replay is over: people are where their records have them, but who sits, or is on the way to a seat, is there already. */
+  putPeople(records: Iterable<Omit<Person, 'values'>>): void;
 
   member(vesselId: string): IslandMember | null;
 
@@ -1073,8 +1122,21 @@ export interface Island {
   stateOf(vesselId: string): { r: Vec3; v: Vec3 } | null;
   /** What carries a member at rest, by id in order: the members it stands on, and those it only leans on or touches from the side; none: the ground carries it. The authoritative island's to say. */
   carriersOf(vesselId: string): { on: string[]; by: string[] };
+  /** Who is in this island as a person, by their accounts. */
+  readonly persons: readonly SomebodyHere[];
+  /** The person of an account, or null: they are not here. */
+  person(accountId: string): SomebodyHere | null;
+  /**
+   * Nobody here moves by themselves: everybody sits, or stands where another step would leave them just as they are. A function of the
+   * steps they have taken: an island that was just made says so after the next one.
+   */
+  everybodyRests(): boolean;
+  /** What the Use button of an account offers now, the best first; `shown`: what it said last. Made from what this island holds, and changes nothing. */
+  offers(accountId: string, shown?: Pick<Offer, 'verb' | 'key' | 'item'> | null): Offer[];
   /** Where an account sits in this island; null = nowhere. */
   seatOf(accountId: string): Seated | null;
+  /** The act is one of its author's own hands, which only the authoritative island judges, and only at its tick: no replica of theirs can tell whether it will be taken. */
+  byHand(act: Extract<IslandInput, { kind: 'act' }>): boolean;
   /** What a pilot says from their seat, as an input of the station they sit at or will sit at by the queue. The island refuses that of one who sits nowhere. */
   inputOf(accountId: string, word: SeatWord | StationWord, at: { tick: number; seq: number }): IslandInput;
   /** The same read backwards; null for an input that is no hand's. */

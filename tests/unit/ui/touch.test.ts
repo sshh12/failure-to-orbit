@@ -1,0 +1,384 @@
+/** The flight in the hands: where the controls of every seat lie on the screens people hold, and the game flown with two thumbs. */
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, thumbWords, type Called } from '@/app/thumbWords';
+import type { DockingOptions } from '@/app/docking';
+import type { DefLibrary } from '@/core/contracts/defs';
+import { numberedProfiles } from '@/core/defs/controls';
+import type { ThumbScreen } from '@/core/defs/controlsSlots';
+import { CONDITIONS } from '@/input/hands';
+import { glassOf, joinScheme, type GlassControl } from '@/input/schemes';
+import { phoneBoxes } from '@/ui/hud/layouts/boxes';
+import { meets, placeGlass, touchBox, type Box, type GlassItem, type PlacedItem } from '@/ui/touch/place';
+import { flatTerrain, loadLibrary } from '../session/fixtures';
+import type { HeadlessGame } from '../../support/headlessGame';
+import type { HeadlessPage } from '../../support/headlessPage';
+import { openInHands, type Thumbs } from '../../support/headlessThumbs';
+
+vi.mock('@/terrain', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  createTerrainProvider: async (d: DefLibrary) => ({ ...flatTerrain(d, { earth: 21.62, moon: -1900 }), diagnostics: () => ({ intake: null }) }),
+}));
+
+/** The words the docking card of the last game speaks with. */
+let dockingWords: DockingOptions['keys'] | null = null;
+vi.mock('@/app/docking', async (original) => {
+  const { createDocking } = await original<typeof import('@/app/docking')>();
+  return { createDocking: (o: DockingOptions) => ((dockingWords = o.keys), createDocking(o)) };
+});
+
+const NO_EDGE = { left: 0, right: 0, top: 0, bottom: 0 };
+const SCREENS: Record<string, ThumbScreen> = {
+  'a small phone upright': { width: 320, height: 480, ...NO_EDGE },
+  'a phone upright': { width: 393, height: 852, left: 0, right: 0, top: 59, bottom: 34 },
+  'a phone across': { width: 852, height: 393, left: 59, right: 59, top: 0, bottom: 21 },
+  'a phone across, in a browser with bars': { width: 734, height: 343, ...NO_EDGE },
+  'a tablet': { width: 1180, height: 820, ...NO_EDGE },
+};
+
+let defs: DefLibrary;
+beforeAll(async () => {
+  defs = await loadLibrary();
+});
+
+const inCircle = (p: PlacedItem, x: number, y: number): boolean => Math.hypot(x - p.x, y - p.y) <= p.w / 2;
+/** Whether two controls take the same point of the glass. */
+function clash(a: PlacedItem, b: PlacedItem): boolean {
+  if (a.round && b.round) return Math.hypot(a.x - b.x, a.y - b.y) < (a.w + b.w) / 2 - 0.5;
+  const [r, s] = a.round ? [a, b] : [b, a];
+  if (!r.round) return meets(touchBox(a), touchBox(b));
+  const box = touchBox(s);
+  return inCircle(r, Math.max(box.x, Math.min(r.x, box.x + box.w)), Math.max(box.y, Math.min(r.y, box.y + box.h)));
+}
+
+describe.each(Object.entries(SCREENS))('the controls on %s', (_, screen) => {
+  /** Every seat and one's own body in each mode, with everything a craft may have. */
+  const seats = (): { name: string; placed: PlacedItem[] }[] =>
+    numberedProfiles(defs).flatMap((p) => {
+      const scheme = joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!);
+      // (Held upright, Abort stands at the head.)
+      const at = (c: GlassControl): GlassItem => (c.act === 'abort' && screen.width < screen.height ? { ...c, at: 'head' } : c);
+      return scheme.modes.map((mode) => ({ name: `${p.id}, ${mode.id}`, placed: placeGlass(glassOf(mode, new Set(CONDITIONS)).map(at), screen) }));
+    });
+
+  it('stand clear of each other, of the edges and of the notch, none smaller than a fingertip', () => {
+    for (const { name, placed } of seats()) {
+      for (const p of placed) {
+        const drawn: Box = { x: p.x - p.drawn.w / 2, y: p.y - p.drawn.h / 2, w: p.drawn.w, h: p.drawn.h };
+        expect(Math.min(p.w, p.h), `${name}: ${p.slot}`).toBeGreaterThanOrEqual(44);
+        expect(drawn.x >= screen.left && drawn.y >= screen.top && drawn.x + drawn.w <= screen.width - screen.right && drawn.y + drawn.h <= screen.height - screen.bottom, `${name}: ${p.slot} is on the glass`).toBe(true);
+      }
+      placed.forEach((a, i) => placed.slice(i + 1).forEach((b) => expect(clash(a, b), `${name}: ${a.slot} and ${b.slot}`).toBe(false)));
+    }
+  });
+
+  it('leave the card and the notes their places', () => {
+    const { card, notes } = phoneBoxes(screen);
+    expect(card.w).toBeGreaterThan(200);
+    expect(card.h).toBeGreaterThan(70);
+    for (const { name, placed } of seats())
+      for (const p of placed) {
+        const drawn: Box = { x: p.x - p.drawn.w / 2, y: p.y - p.drawn.h / 2, w: p.drawn.w, h: p.drawn.h };
+        for (const [what, box] of [['card', card], ['notes', notes]] as const) expect(meets(drawn, box), `${name}: ${p.slot} over the ${what}`).toBe(false);
+      }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ the game, played with thumbs
+
+let page: HeadlessPage | null = null;
+afterEach(() => {
+  page?.close();
+  page = null;
+});
+
+/** The game on a phone held across, unless it is said otherwise. */
+async function open(query: string, size?: { width: number; height: number }, fingers?: boolean): Promise<{ h: HeadlessGame; t: Thumbs }> {
+  const opened = await openInHands(defs, query, size, fingers);
+  page = opened.page;
+  return opened;
+}
+const PAD = 'scenario=fleet-azimuth-pathfinder';
+
+describe('a rocket in the hands', () => {
+  it('is steered with one thumb while the other moves the lever, taps Stage and turns the ball', async () => {
+    const { h, t } = await open(PAD);
+    // Up the lever, a little beyond its end.
+    t.down(1, 'lever');
+    for (let i = 0; i < 14; i++) {
+      t.by(1, 0, -14);
+      await page!.frames(1);
+    }
+    t.up(1);
+    await page!.frames(2);
+    expect(t.game.snapshot().appliedControls.throttle).toBe(1);
+
+    t.down(2, 'stick').by(2, 0, 40);
+    // (Whoever has just sat down does not fire a stage: for a second it does nothing.)
+    await page!.frames(60);
+    await t.tap('main');
+    expect(t.game.snapshot().staging.nextStage).toBe(1);
+    t.down(3, 'dial').by(3, 0, 0);
+    t.by(3, 40, -20).by(3, -20, 45);
+    await page!.frames(3);
+    const { pitch, roll, throttle } = t.game.snapshot().appliedControls;
+    expect(pitch).toBeLessThan(0);
+    expect(roll).not.toBe(0);
+    expect(throttle).toBe(1);
+    expect(t.has('stick', 'held')).toBe(true);
+    await page!.frames(400);
+    expect(t.readouts.altitudeAsl).toBeGreaterThan(30);
+
+    // The browser takes both fingers away: the stick is let go, the engines go on.
+    t.up(2, 'pointercancel').up(3, 'pointercancel');
+    await page!.frames(3);
+    expect(t.game.snapshot().appliedControls.throttle).toBe(1);
+    expect(t.has('stick', 'held')).toBe(false);
+    expect(h.errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it('names what is on the glass where a desk names keys, and lights the control it speaks of', async () => {
+    const { t } = await open(PAD);
+    const guide = page!.uiRoot.querySelector('[data-testid="guide"]')!;
+    expect(guide.querySelector('.gkeys')!.written()).toBe('Pull Thr ↑');
+    expect(t.has('lever', 'lead')).toBe(true);
+    t.down(1, 'lever');
+    for (let i = 0; i < 14; i++) {
+      t.by(1, 0, -14);
+      await page!.frames(1);
+    }
+    t.up(1);
+    await page!.frames(30);
+    expect(guide.querySelector('.gkeys')!.written()).toBe('Tap Stage');
+    expect(t.has('lever', 'lead')).toBe(false);
+    expect(t.has('main', 'lead')).toBe(true);
+    t.game.stop();
+  });
+
+  it('has everything else behind the strip, where the left thumb goes on flying', async () => {
+    const { t } = await open(PAD);
+    expect(t.readouts.rcsEnabled).toBe(false);
+    const strip = page!.uiRoot.querySelector('.ph-strip')!;
+    expect(strip.written()).toMatch(/Alt/);
+    await t.tap('strip');
+    expect(t.control('stick')).not.toBeNull();
+    expect(t.control('lever')).toBeNull();
+    await t.press(t.sheet('rcs'));
+    expect(t.readouts.rcsEnabled).toBe(true);
+    expect(t.sheet('rcs')!.classList.contains('on')).toBe(true);
+    t.down(1, 'stick').by(1, 45, 0);
+    await page!.frames(4);
+    expect(t.game.snapshot().appliedControls.yaw).toBeGreaterThan(0);
+    t.up(1);
+    await t.tap('strip');
+    expect(t.control('lever')).not.toBeNull();
+    t.game.stop();
+  });
+
+  it('slides with the same thumbs, and lights the thrusters for it', async () => {
+    const { t } = await open(PAD);
+    await t.tap('b');
+    expect(t.has('b', 'on')).toBe(true);
+    expect(t.readouts.rcsEnabled).toBe(true);
+    t.down(1, 'stick').by(1, 45, 0).down(2, 'lever').by(2, 0, -60);
+    await page!.frames(4);
+    const { translate, yaw, throttle } = t.game.snapshot().appliedControls;
+    expect(translate.x).toBeGreaterThan(0);
+    expect(translate.y).toBeGreaterThan(0);
+    expect(yaw).toBe(0);
+    expect(throttle).toBe(0);
+    t.game.stop();
+  });
+
+  it('is told to leave Slide before anything that Slide has taken off the glass', async () => {
+    const { t } = await open(PAD);
+    const keys = page!.uiRoot.querySelector('[data-testid="guide"]')!.querySelector('.gkeys')!;
+    await t.tap('b');
+    expect(keys.written()).toBe('Tap Slide');
+    expect(t.has('b', 'lead')).toBe(true);
+    expect(t.has('lever', 'lead')).toBe(false);
+    await t.tap('b');
+    expect(keys.written()).toBe('Pull Thr ↑');
+    expect(t.has('b', 'lead')).toBe(false);
+    expect(t.has('lever', 'lead')).toBe(true);
+    t.game.stop();
+  });
+
+  it('is led back from the map to a control that the map has taken off the glass', async () => {
+    const { t } = await open(PAD);
+    const guide = page!.uiRoot.querySelector('[data-testid="guide"]')!;
+    t.down(1, 'lever');
+    for (let i = 0; i < 14; i++) {
+      t.by(1, 0, -14);
+      await page!.frames(1);
+    }
+    t.up(1);
+    await page!.frames(60);
+    await t.tap('main');
+    const steered = (): boolean => /Turn|Hold ›/.test(guide.querySelector('.gkeys')!.written());
+    expect(await page!.until(steered, 3000), guide.written()).toBe(true);
+    await t.tap('map');
+    await page!.frames(60);
+    expect(guide.querySelector('.gkeys')!.written()).toBe('Tap Map');
+    expect(t.has('map', 'lead')).toBe(true);
+    await t.tap('map');
+    await page!.frames(60);
+    expect(steered()).toBe(true);
+    t.game.stop();
+  });
+
+  it('says what a hold waits for that cannot be had now', async () => {
+    const { t } = await open(PAD);
+    const ring = defs.schemes!['rocket']!.acts.find((a) => a.act === 'ring:holdMode')!.ring!;
+    const at = ring.findIndex(([, , label]) => label === 'Target');
+    const a = t.control('a')!;
+    await t.tap(a);
+    await t.tap({ x: a.x + 80 * Math.sin((2 * Math.PI * at) / ring.length), y: a.y - 80 * Math.cos((2 * Math.PI * at) / ring.length) });
+    expect(page!.uiRoot.written()).toContain('Hold › Target needs a ship as its target.');
+    t.game.stop();
+  });
+
+  it('chooses a hold from the ring', async () => {
+    const { t } = await open(PAD);
+    const a = t.control('a')!;
+    t.down(1, 'a');
+    await page!.frames(2);
+    t.by(1, 0, -80);
+    await page!.frames(2);
+    t.up(1);
+    await page!.frames(3);
+    expect(t.readouts.sasEnabled).toBe(true);
+    expect(t.readouts.sasMode).toBe('stability');
+    // A tap opens it to stay; the second choice is a little right of the first.
+    await t.tap(a);
+    await t.tap({ x: a.x + 80 * Math.sin((2 * Math.PI) / 11), y: a.y - 80 * Math.cos((2 * Math.PI) / 11) });
+    expect(t.readouts.sasMode).toBe('prograde');
+    t.game.stop();
+  });
+
+  it('gives the map the free finger and keeps the engines at hand', async () => {
+    const { t } = await open(PAD);
+    await t.tap('map');
+    await page!.frames(60);
+    expect(t.has('map', 'on')).toBe(true);
+    expect(t.control('stick')).toBeNull();
+    expect(t.control('lever')).not.toBeNull();
+    await t.tap('map');
+    await page!.frames(60);
+    expect(t.control('stick')).not.toBeNull();
+    t.game.stop();
+  });
+
+  it('turns the view with a free finger', async () => {
+    const { t } = await open(PAD);
+    const before = t.game.camera();
+    t.down(1, { x: 400, y: 150 });
+    for (let i = 0; i < 10; i++) {
+      t.by(1, 12, 0);
+      await page!.frames(1);
+    }
+    t.up(1);
+    await page!.frames(20);
+    expect(JSON.stringify(t.game.camera())).not.toBe(JSON.stringify(before));
+    t.game.stop();
+  });
+
+  it('comes back when the instruments were put away', async () => {
+    const { t } = await open(PAD);
+    await t.tap('strip');
+    await t.press(t.sheet('view.hud'));
+    const hud = page!.uiRoot.querySelector('.hud')!;
+    expect(hud.hidden).toBe(true);
+    expect(t.control('stick')).not.toBeNull();
+    await t.tap('strip');
+    expect(hud.hidden).toBe(false);
+    t.game.stop();
+  });
+
+  it('changes every word with the hand on a laptop that has a touch screen', async () => {
+    const { t } = await open(PAD, { width: 1600, height: 900 }, false);
+    expect(dockingWords!.slide).toBe('J L H N');
+    page!.send(page!.canvas, 'pointerdown', { pointerType: 'touch', pointerId: 1, clientX: 5, clientY: 5, buttons: 1 });
+    await page!.frames(5);
+    expect(dockingWords).toMatchObject({ dock: 'Use', sas: 'Steady', slide: 'Slide ← Slide → Slide ↑ Slide ↓', along: 'Push ↑ Push ↓', roll: 'Ball ← Ball →' });
+    t.game.stop();
+  });
+
+  it('is not there on a desk', async () => {
+    const { t } = await open(PAD, { width: 1600, height: 900 }, false);
+    expect(t.glass.hidden).toBe(true);
+    expect(page!.uiRoot.querySelector('.hud')!.hasAttribute('data-form')).toBe(false);
+    expect(page!.uiRoot.written()).toContain('Keyboard capture');
+    t.game.stop();
+  });
+});
+
+describe('the words for thumbs', () => {
+  let called: Called;
+  beforeAll(() => {
+    called = calledIn(joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!));
+  });
+
+  it('have a control on the glass, or a place behind the strip, for every press the texts of a rocket name', () => {
+    const p = defs.controls!['rocket']!;
+    const { bindings, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!))('turn');
+    const word = (action: string, way = 0): string | undefined => bindings.find((b) => b.action === action && (b.kind === 'button' || b.value === way))?.code;
+    expect(word('stage')).toBe('Stage');
+    expect(word('toggleSas')).toBe('Steady');
+    expect(word('sas:prograde')).toBe('Hold › Pro');
+    expect(word('toggleRcs')).toBe('More › RCS');
+    expect(word('pitch', 1)).toBe('Turn ↑');
+    expect(word('translateX', -1)).toBe('Slide ←');
+    expect(placeOf('More › RCS')).toEqual({ slot: 'strip', act: 'rcs', first: null });
+    expect(placeOf('Hold › Pro')).toEqual({ slot: 'a', act: null, first: null });
+    for (const b of bindings) expect(placeOf(b.code), b.code).not.toBeNull();
+  });
+
+  it('of another mode lead to the control that changes the mode', () => {
+    const p = defs.controls!['rocket']!;
+    const words = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!));
+    const change = { slot: 'b', act: null, first: 'Slide' };
+    expect(words('slide').placeOf('Stage')).toEqual(change);
+    expect(words('slide').placeOf('Steady')).toEqual({ slot: 'steady', act: null, first: null });
+    // The legs have a button in one mode and a line of the sheet in the other.
+    expect(words('slide').bindings.find((b) => b.action === 'toggleLegs')?.code).toBe('More › Legs');
+    const advice = 'Close in with Push ↑ Push ↓: 0.1 to 0.3 m/s at the touch.';
+    expect(words('turn').namedIn(advice)).toEqual(change);
+    expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });
+    expect(words('turn').namedIn('Hands off.')).toBeNull();
+    const card = { title: '', text: advice, tone: 'do', scope: null, action: null } as const;
+    expect(dockingForThumbs(card, called, 'Slide').text).toBe('Tap Slide first. Close in with Push ↑ ↓: 0.1 to 0.3 m/s at the touch.');
+  });
+
+  it('never speak of a key', () => {
+    expect(forThumbs('Leave the stage key alone: another press would drop it.', called)).toBe('Leave Stage alone: another tap would drop it.');
+    expect(forThumbs('Switch the SAS on', called)).toBe('Switch Steady on');
+    expect(forThumbs('The SAS is off', called)).toBe('Steady is off');
+    expect(forThumbs('Set the SAS to prograde: the nose then stays in the airflow.', called)).toBe('Set Hold to prograde: the nose then stays in the airflow.');
+    // Another craft's controls have names of their own.
+    expect(forThumbs('Leave the stage key alone.', Object.assign((act: string) => (act === 'stage' ? 'Next' : null), { held: new Set<string>() }))).toBe('Leave Next alone.');
+    expect(forThumbs('Slide toward the dot with Slide ← Slide → Slide ↑ Slide ↓.', called)).toBe('Slide toward the dot with Slide ← → ↑ ↓.');
+    expect(forThumbs('Short taps until the pitch beside the navball reads 45°.', called)).toBe('Short pushes until the pitch reads 45°.');
+    const card = cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: 'Tip it over', text: 'Hold the key until this card changes.', key: { verb: 'Hold', caps: ['Turn ↓'] }, progress: null, goals: [] }, called);
+    expect(card.text).not.toMatch(/key/);
+    expect(card.key).toEqual({ verb: 'Push', caps: ['Turn ↓'] });
+  });
+
+  it('say how the thing that is meant is worked here', () => {
+    const card = (text: string, cap: string): string => cardForThumbs({ tone: 'do', heading: '', stages: [], stage: 0, title: '', text, key: { verb: 'Press', caps: [cap] }, progress: null, goals: [] }, called).text;
+    // The holds are one control, the button that keeps the ship steady another.
+    expect(card('The SAS swings it off your way to orbit.', 'Hold › Steady')).toBe('Hold swings it off your way to orbit.');
+    expect(card('The SAS has stopped the spin.', 'Steady')).toBe('Steady has stopped the spin.');
+    // One tap on Abort does nothing.
+    expect(forThumbs('Press Abort once more to do it anyway.', called)).toBe('Hold Abort down to do it anyway.');
+    expect(forThumbs('Press Stage once more to do it anyway.', called)).toBe('Tap Stage once more to do it anyway.');
+    // A pilot may have any name.
+    expect(forThumbs("SAS-1's port is closed.", called)).toBe("SAS-1's port is closed.");
+  });
+
+  it('lead to a control that the steps of a goal name and the glass has not', () => {
+    const goals = [{ id: 'g', title: 'Meet', steps: [{ text: 'Hold the key until the speed reads 5 m/s.', keys: ['Push ↑'] }, { text: 'Cut the engines.', keys: ['Thr ↓'] }] }];
+    const { steps } = cardForThumbs({ tone: 'done', heading: '', stages: [], stage: 0, title: '', text: '', key: null, progress: null, goals }, called, (cap) => (cap.startsWith('Push') ? 'Slide' : null)).goals[0]!;
+    expect(steps.map((x) => x.text)).toEqual(['Tap Slide first. Keep it pushed until the speed reads 5 m/s.', 'Cut the engines.']);
+  });
+});

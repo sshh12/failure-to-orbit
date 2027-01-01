@@ -216,7 +216,8 @@ export interface TileSource {
 export type TileSourceSpec =
   | { kind: 'fs'; root: string }
   | { kind: 'fetch'; baseUrl: string }
-  | { kind: 'pack'; packListUrl: string; cache?: { kind: 'opfs'; maxBytes: number } | null };
+  /** `memoryBytes`: recent reads the page's reader keeps (default: the reader's choice). */
+  | { kind: 'pack'; packListUrl: string; cache?: { kind: 'opfs'; maxBytes: number } | null; memoryBytes?: number };
 
 export type SurfaceKind = 'land' | 'water';
 

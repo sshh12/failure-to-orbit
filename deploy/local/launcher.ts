@@ -49,7 +49,7 @@ import pg from 'pg';
 import { clusterFacts, productionLocale, type ClusterFacts } from '../roles/cluster';
 import { MEASURED_SLICE_BYTES } from '../packs/packList';
 import { BOOT_PACK_SWITCH, chooseBootPack, roleBaseEnv, type BootPackChoice } from './bootPackChoice';
-import { startBucketStandIn, type StandIn } from './bucketStandIn';
+import { placeObjects, startBucketStandIn, type StandIn } from './bucketStandIn';
 import { removeExport, serve, serveHeader, serveMode, SERVE_SWITCH } from './headSnapshot';
 import { portOpen, portsOfSlot, type StackPorts } from './ports';
 
@@ -81,6 +81,8 @@ export interface ProcSpec {
   db: boolean;
   /** Holds the packs credential: signs the pack list (api) or carries the mirror and the boot pack (shell, packs). */
   packs: boolean;
+  /** Its program, where a rollout has put another in the place of the stack's. */
+  bundle?: string;
 }
 
 export interface StackState {
@@ -394,10 +396,10 @@ function readState(name: string): StackState | null {
  */
 const chooseBootManifest = (): BootPackChoice | null => chooseBootPack(REPO, process.env[BOOT_PACK_SWITCH]);
 
-/** The server bundle, built from `root`: the export of the latest commit, or the repository with the escape (`./headSnapshot.ts`). */
-function buildServerBundle(root: string, name: string): string {
-  const out = path.join(STACK_ROOT, name, 'server');
-  const r = spawnSync(process.execPath, [path.join(root, 'deploy', 'build', 'build-server.mjs'), `--out=${out}`], { cwd: root, encoding: 'utf8' });
+/** The server bundle, built from `root`: the export of the latest commit, or the repository with the escape (`./headSnapshot.ts`); with `vesselCodec`, flying that version. */
+function buildServerBundle(root: string, name: string, vesselCodec: number | null = null): string {
+  const out = path.join(STACK_ROOT, name, vesselCodec === null ? 'server' : `server-${vesselCodec}`);
+  const r = spawnSync(process.execPath, [path.join(root, 'deploy', 'build', 'build-server.mjs'), `--out=${out}`, ...(vesselCodec === null ? [] : [`--vessel-codec=${vesselCodec}`])], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`server bundle: ${r.stderr}`);
   say(`server bundle ${r.stdout.trim()}`);
   return path.join(out, 'main.mjs');
@@ -545,8 +547,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
     say(`postgres ${pgRes.facts.serverVersionNum} ${pgRes.facts.serverEncoding}/${pgRes.facts.localeProvider} ready in ${pgRes.readyMs.toFixed(0)} ms${pgRes.initMs !== null ? ` (initialised in ${pgRes.initMs.toFixed(0)} ms)` : ''}`);
     writeState(state);
 
-    // 2. The bucket and mirror stand-in over data/packs
-    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), ...STAND_IN, port: ports.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
+    // 2. The bucket and mirror stand-in over data/packs and the packs of things and places, where they were baked here
+    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), objects: placeObjects(path.join(REPO, 'deploy', 'place-packs.json'), path.join(REPO, 'out', 'bake', 'packs')), ...STAND_IN, port: ports.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
 
     // 3. The server bundle and the roles, of the latest commit, not of the working tree (`./headSnapshot.ts`)
     const served = serve(REPO, name, serveMode(process.env[SERVE_SWITCH]));
@@ -599,6 +601,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       LOBBY_EPOCH_TICK: process.env.STACK_EPOCH_TICK ?? LOCAL_EPOCH_TICK,
       OPS_TOKEN: token,
       OPERATOR_SWITCH: 'on',
+      // (This machine does other work beside it: a pass that waits for a core says nothing of the universe's load.)
+      ADMISSION_PASS_MS: '1000',
       // (Every pilot of the stack comes from this machine's one address.)
       SESSIONS_PER_ADDRESS: '1000',
       ...(process.env.STACK_RULES_FILE ? { RULES_FILE: path.resolve(REPO, process.env.STACK_RULES_FILE) } : {}),
@@ -618,24 +622,31 @@ async function run(opts: Options, command: string[]): Promise<number> {
       // (Every browser of the stack comes from this machine's one address.)
       if (spec.name === 'shell') Object.assign(env, { EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY: '1e12' });
       const out = fs.openSync(path.join(logsDir, `${spec.name}.log`), 'a');
-      const child = spawn(process.execPath, [bundle], { cwd: REPO, env, stdio: ['ignore', out, out], windowsHide: true });
+      const child = spawn(process.execPath, [spec.bundle ?? bundle], { cwd: REPO, env, stdio: ['ignore', out, out], windowsHide: true });
       fs.closeSync(out);
       const at = children.findIndex((c) => c.name === spec.name);
       const entry = { name: spec.name, child, port: spec.port, roles: spec.roles };
       if (at >= 0) children[at] = entry;
       else children.push(entry);
       const listed = state.processes.find((p) => p.name === spec.name);
-      if (listed) listed.pid = child.pid!;
+      if (listed) Object.assign(listed, { pid: child.pid!, port: spec.port });
       else state.processes.push({ name: spec.name, pid: child.pid!, port: spec.port, roles: spec.roles });
       writeState(state);
       return child;
+    };
+    let clientBuild = 'dev';
+    /** The endpoint document, with the game at `port`. */
+    const writeEndpoints = (port: number): void => {
+      const at = `127.0.0.1:${port}`;
+      const doc = { v: 1, build: clientBuild, gate: [`ws://${at}`], api: [`http://${at}`], pub: [`http://${at}`], bootPack: { url: `${urls.shell}/pack/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) };
+      fs.writeFileSync(endpointsFile, `${JSON.stringify(doc, null, 1)}\n`);
     };
     const specs = stackProcesses(ports);
     for (const spec of specs) startProc(spec);
 
     // THE CONTROL PORT: what a suite does to a process of the stack in place of a signal
     // (Windows cannot deliver SIGTERM to another process): `stop` is the drain by control message, `kill` the
-    // death without a word, `start` the restart policy. The token is in the state file, which only this
+    // death without a word, `start` the restart policy, `rollout` a deploy. The token is in the state file, which only this
     // machine reads (data/stack is not in the repository).
     const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
       new Promise((resolve) => {
@@ -682,6 +693,33 @@ async function run(opts: Options, command: string[]): Promise<number> {
           say(`control: ${spec.name} killed`);
           return reply(gone ? 200 : 500, { ok: gone, ms: performance.now() - t });
         }
+        if (action === 'rollout') {
+          // As the hosting deploys: the next process is started beside the one that serves, which is told to go, with
+          // `drainS` to do it in, once the next is healthy; from then on the endpoint document names the next. With
+          // `vesselCodec` the next flies another version. Nobody waits here for the one before to be gone: `status` says it.
+          if (entry.child.exitCode !== null || entry.child.signalCode !== null) return reply(409, { ok: false, error: `${spec.name} is not running` });
+          const before = `${spec.name}-before`;
+          const last = children.find((c) => c.name === before);
+          if (last && last.child.exitCode === null && last.child.signalCode === null) return reply(409, { ok: false, error: `the ${spec.name} of the last rollout still runs` });
+          const codec = url.searchParams.get('vesselCodec');
+          const drainS = Number(url.searchParams.get('drainS') ?? 2);
+          const from = spec.port;
+          const next = codec === null ? bundle : buildServerBundle(served.root, name, Number(codec));
+          if (last) children.splice(children.indexOf(last), 1);
+          entry.name = before;
+          state.processes = state.processes.filter((p) => p.name !== before);
+          state.processes.find((p) => p.name === spec.name)!.name = before;
+          Object.assign(spec, { port: from === ports.game ? ports.gameNext : ports.game, bundle: next });
+          const child = startProc(spec);
+          await waitFor(`${spec.name} health`, async () => {
+            if (child.exitCode !== null) throw new Error(`${spec.name} exited with ${child.exitCode}`);
+            return httpOk(`http://127.0.0.1:${spec.port}/healthz`);
+          }, 60_000);
+          writeEndpoints(spec.port);
+          await fetch(`http://127.0.0.1:${from}/_ctl/stop`, { method: 'POST', headers: { 'x-stack-token': token, 'x-drain-s': String(drainS) }, signal: AbortSignal.timeout(5000) });
+          say(`control: ${spec.name} pid ${child.pid} on port ${spec.port} takes over from pid ${entry.child.pid}, which has ${drainS} s to go`);
+          return reply(200, { ok: true, from, to: spec.port, ms: performance.now() - t });
+        }
         if (action === 'start') {
           if (entry.child.exitCode === null && entry.child.signalCode === null) return reply(409, { ok: false, error: `${spec.name} is running` });
           const child = startProc(spec);
@@ -715,10 +753,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
 
     // 4. The endpoint document and the page
     const shellVersion = (await (await fetch(`${urls.shell}/version.json`)).json()) as { clientBuild: string | null };
-    fs.writeFileSync(
-      endpointsFile,
-      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild ?? 'dev', gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
-    );
+    clientBuild = shellVersion.clientBuild ?? 'dev';
+    writeEndpoints(ports.game);
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');
       const vite = spawn(process.execPath, [path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js'), '--port', String(ports.page), '--strictPort', '--host', '127.0.0.1'], {

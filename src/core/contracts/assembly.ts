@@ -5,9 +5,10 @@ import type { ResourceId } from './defs';
  * mated  faces together, stiff: a dock
  * flex   a tunnel bridges the gap: between modules standing in one settlement, and at a berth. How far it reaches is
  *        data of the port (`dockingPort.flex`)
- * latch  cargo held by a hoist, a bed or a bay: stiff, no passage
+ * latch  cargo held by a hoist, a bed or a bay: stiff, no passage. `a` holds, `b` is held
+ * stowed faces together like mated ones, but the load that was put into a bay of `a`, not a ship that came to dock there
  */
-export type LinkJoin = 'mated' | 'flex' | 'latch';
+export type LinkJoin = 'mated' | 'flex' | 'latch' | 'stowed';
 
 /** Two parts held together that can come apart again. a, b: indices of the two port parts. A port is a part, so a door, its light and its state are that part's. */
 export interface AssemblyLink {
@@ -54,12 +55,22 @@ export interface Flow {
   to: CraftId;
   /** Shares of the mass, sum 1: a ship is given what its engines burn, in one pump. */
   mix: { resource: ResourceId; share: number }[];
-  /** kg/s of all together: the least of the ports on the way. */
+  /** kg/s of all together: the least of the ports on the way. 0 = it has ended, and `left` is what was not pumped. */
   rate: number;
   /** kg still wanted; null = until full. */
   left: number | null;
   settled: number;
   by: PrincipalId;
+  /** It ends in a settlement's tank. Such a pump stays when it has ended, until whoever keeps the tank has booked it. */
+  line?: TankLine;
+}
+
+/** The line of a ship to a settlement, whatever clock the ship is on: from its port to the settlement's. */
+export interface TankLine {
+  own: PartKey;
+  host: PartKey;
+  /** kg/s the ports of the settlement let through. */
+  rate: number;
 }
 
 /** One connected electrical network: charge moves on a line between events, so it needs no step. */

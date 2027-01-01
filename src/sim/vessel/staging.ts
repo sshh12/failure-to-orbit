@@ -21,7 +21,7 @@ import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
 import { canOperate, operateModules } from '../modules';
 import { actionParts, applyImpulse, jettisonPanels, mergeVessels, separateVessel } from './split';
-import { invalidateStructure, partPoint, settleStored, structureOf } from './structure';
+import { invalidateStructure, partPoint, settleStored, structureOf, type Structure } from './structure';
 import { STAGE_LOCKOUT, type CraftRuntime, type PartRuntime, type StepContext, type Vessel } from './types';
 
 export interface StagingResult {
@@ -95,6 +95,24 @@ function fixHold(v: Vessel, previous: Vessel['hold']): void {
     v.hold = null;
     v.anchor = null;
     v.restTimer = 0;
+  }
+}
+
+/**
+ * The engines of the side that is dropped stop at the cut (but a solid motor, which cannot be put out): a stage that thrusts on while its
+ * engines run down drives through the craft that leaves it. They stay armed, for whoever flies that side on by a lever of its own.
+ */
+function cutEngines(vessel: Vessel, at: number): void {
+  for (let i = at; i < vessel.parts.length; i++) {
+    let up = i;
+    while (up > at) up = vessel.parts[up]!.parent;
+    if (up !== at) continue;
+    const p = vessel.parts[i]!;
+    for (let m = 0; m < p.modules.length; m++) {
+      const s = p.modules[m]!;
+      const d = p.def.modules[m]!;
+      if (s.type === 'engine' && d.type === 'engine' && !d.fixedBurn) s.throttleActual = 0;
+    }
   }
 }
 
@@ -183,6 +201,7 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
         if (action.kind === 'jettisonLES' && ms.type === 'les') ms.jettisoned = true;
       }
       if (already || part.parent < 0) break;
+      if (!ctx.instant && action.kind === 'decouple') cutEngines(vessel, i);
       const vesselId = vessel.id;
       const partId = eventPartId(vessel, part);
       const created = decouplePart(vessel, i, impulse, sepY, ctx);
@@ -449,8 +468,32 @@ export function toggleLights(vessel: Vessel, craft: number): void {
   vessel.lightsOn = any;
 }
 
+/**
+ * The thrusters the switch works: those that are on and have something to burn, the stages set them off. Where there are none, before the
+ * first of those stages or once their tanks are dry, those of the next stage with any, and without such a stage all the craft has left.
+ */
+export function switchedThrusters(vessel: Vessel): Structure['fitted']['rcs'] {
+  const { rcs } = structureOf(vessel).fitted;
+  const { parts, crafts, helm } = vessel;
+  const fed = rcs.filter(({ tanks }) => tanks.some((t) => parts[t.part]!.resources[t.res]! > 0));
+  const on = fed.filter((r) => r.state.enabled);
+  if (on.length > 0) return on;
+  // (Another craft's are not this one's to switch on.)
+  const left = fed.filter(({ part }) => parts[part]!.craft === helm.craft);
+  const { vehicle, nextStage } = crafts[helm.craft]!;
+  for (const { actions } of vehicle.stages.slice(nextStage)) {
+    const set = left.filter(({ part }) => actions.some((a) => a.kind === 'enableRcs' && a.parts.includes(parts[part]!.instanceId)));
+    if (set.length > 0) return set;
+  }
+  return left.length > 0 ? left : rcs.filter((r) => r.state.enabled);
+}
+
+/** Whether the ship's thrusters answer: thrown while they are off or dry, the switch has others to turn on. */
+export const thrustersAnswer = (vessel: Vessel): boolean => vessel.rcsEnabled && switchedThrusters(vessel).every((r) => r.state.enabled);
+
 export function setRcsEnabled(vessel: Vessel, on: boolean): void {
   vessel.rcsEnabled = on;
+  if (on) for (const { state } of switchedThrusters(vessel)) state.enabled = true;
 }
 
 export function setFineControl(vessel: Vessel, on: boolean): void {

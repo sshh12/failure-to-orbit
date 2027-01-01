@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it } from 'vitest';
-import type { DefLibrary, VehicleDef, VehicleKind } from '@/core/contracts/defs';
+import { describe, expect, it } from 'vitest';
+import type { VehicleDef, VehicleKind } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, LegModel, PlaceRef, PlanAnswer, PlanState, PlanWorld, Task } from '@/core/contracts/plan';
+import type { Capabilities, Goal, LegModel, PlaceRef, PlanAnswer, PlanState, PlanWorld, SeenPort, Task } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { fakePlanWorld } from '@/core/fakes/planWorld';
 import { quat } from '@/core/math/quat';
@@ -14,18 +14,15 @@ import { plan, planner } from '@/plan/plan';
 import { settleEntered, settleTask, type Crafts } from '@/plan/refs';
 import { chance, kilograms, oddsText } from '@/plan/say';
 import { afterBurn, capabilitiesOf, capsFrom, combinations, dvLeft, letGo, planStateOf } from '@/plan/state';
-import { createBodySystem, type BodySystem } from '@/sim/bodies';
+import { createBodySystem } from '@/sim/bodies';
 import { assembleVessel, computeMassProps, dockMerge, snapPose, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { applyStageInstant } from '@/sim/vessel/staging';
 import { groundTrials, withHandling, type GroundRig } from '../../../tools/plan/trials';
 import { earthAir, loadLibrary, makeEnv } from '../sim-vessel/helpers';
+import { putAboard } from '../vehicle/aboard';
 
-let defs: DefLibrary;
-let system: BodySystem;
-beforeAll(async () => {
-  defs = await loadLibrary();
-  system = createBodySystem(defs);
-});
+const defs = await loadLibrary();
+const system = createBodySystem(defs);
 
 const HOST = 'another-ship';
 
@@ -56,6 +53,11 @@ function vesselAt(id: string, where: Where, stagesFired: number): { v: Vessel; e
 /** The vehicles that fly by their engines, stage after stage. */
 const rockets = (): VehicleDef[] => Object.values(defs.vehicles).filter((x) => x.stages.length > 0);
 
+const face = (part: string): SeenPort => ({
+  key: { craft: HOST, part }, cls: 'c', mates: [], free: true, armed: true, covered: false, soft: false, peer: null, at: [0, 5, 0], out: [0, 1, 0], side: [1, 0, 0], up: null,
+  capture: { range: 0.1, maxLateral: 0.2, maxAngleDeg: 6, maxRollDeg: 6, rollStepDeg: 120, minClosing: 0.03, maxClosing: 0.3, maxLateralSpeed: 0.08, maxRateDegPerS: 0.6 },
+});
+
 const world = (about: Partial<PlanWorld> = {}): PlanWorld =>
   fakePlanWorld({
     system,
@@ -65,7 +67,7 @@ const world = (about: Partial<PlanWorld> = {}): PlanWorld =>
     },
     craft: (id) =>
       id === HOST
-        ? { r: { x: 6771e3, y: 200, z: 0 }, v: v3.zero(), q: quat.identity(), body: 'earth', radius: 10, ports: [{ key: { craft: HOST, part: 'port' }, cls: 'c', free: true }] }
+        ? { r: { x: 6771e3, y: 200, z: 0 }, v: v3.zero(), q: quat.identity(), w: v3.zero(), body: 'earth', radius: 10, ports: [face('port')] }
         : null,
     ...about,
   });
@@ -146,16 +148,14 @@ function expectAnswer(answer: PlanAnswer, about: string): void {
 }
 
 describe('a plan for every vehicle there is', () => {
-  it('answers every goal from everywhere with a plan or with whole sentences', () => {
+  it.each(Object.keys(defs.vehicles))('%s: answers every goal from everywhere with a plan or with whole sentences', (id) => {
     const w = world();
-    for (const id of Object.keys(defs.vehicles)) {
-      const stages = defs.vehicles[id]!.stages.length;
-      for (const [where, fired] of [['pad', 0], ['falling', 1], ['orbit', 2], ['orbit', stages], ['ground of the Moon', stages - 1]] as const) {
-        const { v, env } = vesselAt(id, where, fired);
-        const s = planStateOf(v, env, 1000);
-        const caps = capabilitiesOf(defs, v);
-        for (const goal of GOALS) expectAnswer(plan(s, caps, w, goal, 1000), `${id} ${where}: ${JSON.stringify(goal)}`);
-      }
+    const stages = defs.vehicles[id]!.stages.length;
+    for (const [where, fired] of [['pad', 0], ['falling', 1], ['orbit', 2], ['orbit', stages], ['ground of the Moon', stages - 1]] as const) {
+      const { v, env } = vesselAt(id, where, fired);
+      const s = planStateOf(v, env, 1000);
+      const caps = capabilitiesOf(defs, v);
+      for (const goal of GOALS) expectAnswer(plan(s, caps, w, goal, 1000), `${id} ${where}: ${JSON.stringify(goal)}`);
     }
   });
 
@@ -251,6 +251,38 @@ describe('what a plan knows of its craft', () => {
       const caps = capsFrom(capabilitiesOf(defs, joined.v, craft), s, after);
       expect(caps.ports, name).toHaveLength(freePorts);
       expect(caps.apart, name).toBeUndefined();
+    }
+  });
+
+  it('tells its own load, which comes along until it is told to put it down, from a ship it hangs on, which it leaves', () => {
+    const carriers = rockets().filter((v) => v.bays);
+    expect(new Set(carriers.map((v) => v.bays![0]!.join))).toEqual(new Set(['latch', 'mated']));
+    const [load] = Object.values(defs.vehicles).filter((v) => v.slotClass === 'node');
+    const legsTo = (v: Vessel, env: VesselEnvironment, goal: Goal): string[] => kinds(plan(planStateOf(v, env, 0), capabilitiesOf(defs, v), world(), goal, 0));
+    const high: Goal = { kind: 'orbit', body: 'earth', pe: 500e3, ap: 500e3, plane: 'any' };
+    for (const { id, stages, bays } of carriers) {
+      const { v, env } = vesselAt(id, 'orbit', stages.length);
+      putAboard(defs, v, load!.id);
+      computeMassProps(v);
+      const s = planStateOf(v, env, 0);
+      expect(s, id).toMatchObject({ dockedTo: 'load', loads: ['load'], configuration: { carried: false } });
+      expect(legsTo(v, env, high), id).not.toContain('configure');
+      // The load hangs on its carrier, and has none itself.
+      expect(planStateOf(v, env, 0, 1), id).toMatchObject({ dockedTo: s.craft, loads: [], configuration: { carried: bays![0]!.join === 'latch' } });
+      if (bays![0]!.join === 'latch') continue;
+      expect(legsTo(v, env, { kind: 'undock', own: { craft: s.craft, part: bays![0]!.port } }), id).toEqual(['configure']);
+      expect(letGo(s), id).toMatchObject({ dockedTo: null, loads: [] });
+      // It is a load whosever it is. The very same module that it has docked to is none, though it is light and the pilot's own.
+      v.crafts[1]!.ownerId = 'somebody else';
+      expect(planStateOf(v, env, 0).loads, id).toEqual(['load']);
+      const { v: tug } = vesselAt(id, 'orbit', stages.length);
+      const { v: room } = vesselAt(load!.id, 'orbit', 0);
+      Object.assign(room.crafts[0]!, { craftId: HOST, ownerId: tug.crafts[0]!.ownerId });
+      const [a, b] = [tug.parts.findIndex((p) => p.instanceId === bays![0]!.port), room.parts.findIndex((p) => p.def.modules.some((m) => m.type === 'dockingPort'))];
+      dockMerge(tug, room, a, b, 0, snapPose(tug, room, a, b));
+      computeMassProps(tug);
+      expect(planStateOf(tug, env, 0), id).toMatchObject({ dockedTo: HOST, loads: [] });
+      expect(legsTo(tug, env, high)[0], id).toBe('configure');
     }
   });
 
@@ -512,8 +544,9 @@ describe('the planner', () => {
       expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
       expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
     }
-    // (What has no wings is to climb, which the air does not let it: it falls through it broadside.)
-    expect(why(low, rocket, stay)).toBe('The air would break it on the way up.');
+    // (What has no wings and falls broadside cannot climb out of the air: it comes down under its parachutes.)
+    const fallen = plan(low, rocket, world(), stay, 0);
+    expect(fallen.ok && fallen.plan.legs.map((l) => l.kind), fallen.ok ? '' : fallen.reason).toEqual(['configure', 'chutes']);
   });
 
   it('does not give up a place that is still to come', () => {
@@ -532,7 +565,7 @@ describe('the planner', () => {
     expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: HOST }, caps, near, { kind: 'undock', own }, 0))).toEqual(['configure', 'clear-off']);
     expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: null }, caps, near, { kind: 'undock', own }, 0))).toEqual(['clear-off']);
     // What another of its ports holds stays there.
-    const loose = { ...caps, ports: [{ key: { craft: s.craft, part: own.part }, cls: 'c', out: [0, 1, 0], keyed: false, fuel: [] }] } satisfies Capabilities;
+    const loose = { ...caps, ports: [{ key: { craft: s.craft, part: own.part }, mates: [], cls: 'c', out: [0, 1, 0], keyed: false, fuel: [] }] } satisfies Capabilities;
     expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: HOST }, loose, world(), { kind: 'undock', own }, 0))).toEqual([]);
   });
 
@@ -583,7 +616,7 @@ describe('what is offered for the thing one points at', () => {
     const id = rockets().find((v) => v.parts.some((p) => defs.parts[p.def]!.modules.some((m) => m.type === type)) === has)!.id;
     return capabilitiesOf(defs, vesselAt(id, 'pad', 0).v);
   };
-  const me: OwnCraft = { craft: 'me', body: 'earth', landed: false, dockedTo: null, heldBy: null, carries: null };
+  const me: OwnCraft = { craft: 'me', body: 'earth', landed: false, loads: [], heldBy: null, carries: null };
   const ship = (free: boolean): Target => ({ kind: 'craft', craft: HOST, body: 'earth', ports: [{ key: { craft: HOST, part: 'port' }, cls: 'c', free }], strips: [{ id: 'landing', role: 'landing', length: 200 }], moving: 'orbit' });
   const offers = (t: Target, c: Capabilities, own: Partial<OwnCraft> = {}): string[] => offersFor(t, { ...me, ...own }, c, defs.bodies).map((o) => (o.blocked === null ? o.label : `${o.label}: ${o.blocked}`));
 
@@ -592,7 +625,8 @@ describe('what is offered for the thing one points at', () => {
     expect(offers(ship(false), caps('dockingPort', true))).toEqual(['Stay beside it', 'Dock: Its ports are taken.']);
     expect(offers(ship(true), caps('dockingPort', false))).toEqual(['Stay beside it', 'Dock: No docking port.']);
     expect(offers({ ...ship(true), moving: 'landed' } as Target, caps('dockingPort', true))).toEqual(['Dock: It stands on the ground.', 'Stay beside it: It stands on the ground.']);
-    expect(offers(ship(true), caps('dockingPort', true), { dockedTo: HOST, heldBy: { craft: 'me', part: 'nose' } })).toEqual(['Undock']);
+    expect(offers(ship(true), caps('dockingPort', true), { heldBy: { craft: 'me', part: 'nose' } })).toEqual(['Undock']);
+    expect(offers(ship(true), caps('dockingPort', true), { loads: [HOST], carries: HOST })).toEqual(['Take it up: It is loaded already.']);
     expect(offers({ kind: 'point', body: 'moon', lat: 0, lon: 0, water: false, slope: 0.02 }, caps('legs', true))).toEqual(['Land here']);
     expect(offers({ kind: 'point', body: 'moon', lat: 0, lon: 0, water: false, slope: 1 }, caps('legs', true))).toEqual(['Land here: Too steep there.']);
     expect(offers({ kind: 'point', body: 'moon', lat: 0, lon: 0, water: false, slope: 0.02 }, caps('legs', false))).toEqual(['Land here: No landing legs.']);

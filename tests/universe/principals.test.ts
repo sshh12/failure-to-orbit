@@ -89,7 +89,9 @@ describe('a player and two goals of theirs', () => {
     expect(['goal-1', 'goal-2'].map((who) => rateOf(rg, who))).toEqual([10, 50]);
     expect(now(rg, 'goal-2')).toBeGreaterThan(at + 50 * 60 * TPS);
     fly(rg, 'ann', 'hand');
-    expect(rg.u.attach('ann', 'first').ok).toBe(false);
+    // (To take another seat is to leave the one she has.)
+    expect(rg.u.attach('ann', 'first').ok).toBe(true);
+    expect([rg.u.pilots.get('ann')!.vesselId, rg.u.vessel('hand')!.status]).toEqual(['first', 'passive']);
     expect(shipsOf(rg.u, 'ann', []).ships.map((s) => s.craftId).sort()).toEqual(['first', 'hand', 'second']);
   });
 

@@ -1,8 +1,9 @@
 /**
- * THE API ROLE'S PUBLIC ROUTES: the account (create, recover, renew the
- * recovery code, rename, delete) and the lobby list. JSON; every answer `Cache-Control: no-store`. No e-mail
- * anywhere: an account is a callsign and a device key, and what proves an account outside a session is its
- * device key's signature over a sentence that names the act (`renew:`, `rename:`, `delete:`).
+ * THE API ROLE'S PUBLIC ROUTES: the account (create, recover, renew the recovery code, rename, delete, and the ticket by
+ * which an installed page joins it), what a device reports of itself, and the lobby list. JSON; every answer
+ * `Cache-Control: no-store`. No e-mail anywhere: an account is a callsign and a device key, and what proves an account
+ * outside a session is its device key's signature over a sentence that names the act (`ticket:`, `renew:`, `rename:`,
+ * `delete:`). What is secret (a code, a ticket, a proof) travels in bodies: an address is kept by whoever passes it on.
  *
  * EVERY ANSWER'S BYTES ARE COUNTED AGAINST A DAY'S (../pub/budget.ts `RouteBytes`): of strangers with a share per
  * address, of signed-in pilots with a share per account; the two large answers (the pack list, a long plan) are sent
@@ -15,6 +16,7 @@ import type { LobbySummary } from '@/core/contracts/net';
 import type { Accounts } from '../gate/identity';
 import { RequestRate, RouteBytes, type DayBudget, type RouteByteSettings } from '../pub/budget';
 import { PREFLIGHT } from '../pub/publisher';
+import type { FieldReports } from './fieldReports';
 
 export interface ApiSettings extends RouteByteSettings {
   /** Requests a second one signed-in account is served after a burst of `tokenBurst`; beyond, 429. */
@@ -26,6 +28,7 @@ export interface ApiDeps {
   settings: ApiSettings;
   now: () => number;
   accounts: Accounts;
+  field: Pick<FieldReports, 'take'>;
   /** Whether this process is the directory's writer now (an account is a write of the directory). */
   open: () => boolean;
   /** The lobby list; null while the directory cannot be asked. */
@@ -56,7 +59,7 @@ export interface ApiDeps {
 export interface ApiRequest {
   method: string;
   path: string;
-  /** The body as JSON, read by the role (at most 4 kB); undefined when it was none or not JSON. */
+  /** The body as JSON, read by the role (at most `mostBytes`); undefined when it was none, not JSON or longer. */
   body: unknown;
   authorization: string | null;
   address: string;
@@ -70,7 +73,9 @@ export interface ApiResponse {
   body: Uint8Array;
 }
 
-const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
+const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/ticket': 'POST', '/api/device': 'POST', '/api/field': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
+/** The longest body of a route, bytes: a plan request carries the states it asks about, a report what was measured. */
+export const mostBytes = (path: string): number => (path === '/api/plan' ? 65_536 : path === '/api/field' ? 6144 : 4096);
 const packed = promisify(gzip);
 /** From here an answer of the planning endpoint is sent packed, bytes. */
 const PACK_FROM = 1024;
@@ -188,10 +193,10 @@ export class Api {
       return { status: answer.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', ...(large ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': String(body.length) }, body };
     }
     if (!d.open()) return refuse({ status: 503, reason: 'standby' });
-    // A nonce for one proof (renew, rename, delete): this server's, spent when it is presented, good for two minutes.
+    // A nonce for one proof (ticket, renew, rename, delete): this server's, spent when it is presented, good for two minutes.
     if (req.path === '/api/challenge') return served(200, d.accounts.challenges.issue(d.now()));
     const body = (typeof req.body === 'object' && req.body !== null ? req.body : null) as Record<string, unknown> | null;
-    if (body === null) return refuse({ status: 400, reason: 'The request is not JSON' });
+    if (body === null) return refuse({ status: 400, reason: 'The request is not JSON, or too long' });
     const now = d.now();
     switch (req.path) {
       case '/api/account': {
@@ -206,7 +211,23 @@ export class Api {
         const r = await d.accounts.recover(body.code, key, req.address, now);
         return r.ok ? served(200, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
       }
-      // (THE THREE PROOFS: each over a sentence that ends with a nonce of `GET /api/challenge`, spent when presented; review 1, finding 3.)
+      case '/api/device': {
+        const key = bytesOf(body.publicKey);
+        if (typeof body.ticket !== 'string' || key === null) return refuse({ status: 400, reason: 'ticket and publicKey (base64) are needed' });
+        const r = await d.accounts.join(body.ticket, key, req.address, now);
+        return r.ok ? served(200, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
+      }
+      case '/api/field': {
+        const r = await d.field.take(body, req.address, now);
+        return r.ok ? served(201, { id: r.id }) : refuse(r);
+      }
+      // (THE PROOFS: each over a sentence that ends with a nonce of `GET /api/challenge`, spent when presented.)
+      case '/api/ticket': {
+        const proof = bytesOf(body.proof);
+        if (typeof body.accountId !== 'string' || typeof body.nonce !== 'string' || proof === null) return refuse({ status: 400, reason: 'accountId, nonce (of /api/challenge) and proof (base64) are needed' });
+        const r = await d.accounts.ticket(body.accountId, typeof body.ticket === 'string' ? body.ticket : null, body.nonce, proof, now);
+        return r.ok ? served(200, { ticket: r.ticket, expiresInS: r.expiresInS }) : refuse(r);
+      }
       case '/api/recovery/renew': {
         const proof = bytesOf(body.proof);
         if (typeof body.accountId !== 'string' || typeof body.nonce !== 'string' || proof === null) return refuse({ status: 400, reason: 'accountId, nonce (of /api/challenge) and proof (base64) are needed' });

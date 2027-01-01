@@ -17,6 +17,8 @@ import { swellSlopeVariance } from '@/render/ocean/swell';
 const defs = await loadDefs(fsDefSource());
 const earth = Object.values(defs.bodies).find((b) => b.ocean !== null)!;
 const t = oceanTunables(earth)!;
+/** A light wind over the same sea: the only one with slicks in it. */
+const light = { ...t, windSpeed: 4 };
 
 describe('roughness field', () => {
   it('noise: zero mean, standard deviation about 0.41, bounded', () => {
@@ -56,20 +58,20 @@ describe('roughness field', () => {
   it('a slick filament lies along a streamline: seen end-on it stays a line, crossing the view it fades', () => {
     // The point of a 48 km square where a filament takes most of the roughness away (a strong filament's core),
     // searched on a 60 m lattice: the field against the same field without filaments.
-    const bare = { ...t, filamentStrength: 0 };
+    const bare = { ...light, filamentStrength: 0 };
     let best = { x: 0, y: 0, m: Infinity, depth: 0 };
     for (let j = 0; j < 800; j++) {
       for (let i = 0; i < 800; i++) {
         const x = 1.9e6 + 37 + i * 60;
         const y = 1.2e6 + 11 + j * 60;
-        const m = fieldRaw(x, y, t, 0);
+        const m = fieldRaw(x, y, light, 0);
         const depth = 1 - m / fieldRaw(x, y, bare, 0);
         if (depth > best.depth) best = { x, y, m, depth };
       }
     }
     expect(best.depth).toBeGreaterThan(0.4);
     // It is a line, not a broad calm region: a footprint of 3 km around it sees mostly open water.
-    const wide = fieldRaw(best.x, best.y, t, 3000);
+    const wide = fieldRaw(best.x, best.y, light, 3000);
     expect(best.m).toBeLessThan(0.75 * wide);
     // The filament is a level set of the stream function with its meander (the long octave of it; the short one is
     // not resolved by the footprint below and is drawn as the band it wanders in).
@@ -77,11 +79,21 @@ describe('roughness field', () => {
     const gl = Math.hypot(st.gx, st.gy);
     // A footprint 10 m wide and 250 m long (the filament runs straight that far): laid along the filament it still
     // lies on it, laid across it (along the gradient) it covers the filament's width and the water beside it.
-    const along = fieldRaw(best.x, best.y, t, 10, 250, -st.gy / gl, st.gx / gl);
-    const crossing = fieldRaw(best.x, best.y, t, 10, 250, st.gx / gl, st.gy / gl);
+    const along = fieldRaw(best.x, best.y, light, 10, 250, -st.gy / gl, st.gx / gl);
+    const crossing = fieldRaw(best.x, best.y, light, 10, 250, st.gx / gl, st.gy / gl);
     console.log(`filament: sharp ${best.m.toFixed(3)}, 3 km footprint ${wide.toFixed(3)}, 10 x 250 m along ${along.toFixed(3)}, across ${crossing.toFixed(3)}`);
     expect(along).toBeLessThan(0.85 * wide);
     expect(crossing).toBeGreaterThan(along + 0.1 * wide);
+  });
+
+  it('a wind that breaks waves leaves no slicks: neither filaments nor fronts', () => {
+    const windy = { ...t, windSpeed: 9 };
+    const bare = { ...windy, filamentStrength: 0, frontContrast: 0 };
+    for (let i = 0; i < 4000; i++) {
+      const x = 1.9e6 + i * 97.3;
+      const y = 1.2e6 + i * 41.9;
+      expect(fieldRaw(x, y, windy, 0)).toBe(fieldRaw(x, y, bare, 0));
+    }
   });
 
   it('the meander: a filament wanders about its streamline by a fraction of a cell, and a footprint that does not resolve it sees the band, not another line', () => {
@@ -108,7 +120,7 @@ describe('roughness field', () => {
   });
 
   it('normalised by fieldMean the field has mean 1 elsewhere on the planet too, and stays positive', () => {
-    const mean = fieldMean(t);
+    const mean = fieldMean(light);
     expect(mean).toBeGreaterThan(0.8);
     expect(mean).toBeLessThan(1.25);
     let s = 0;
@@ -117,7 +129,7 @@ describe('roughness field', () => {
     let n = 0;
     for (let j = 0; j < 150; j++) {
       for (let i = 0; i < 150; i++) {
-        const m = fieldRaw(-7.3e6 + i * 7919.3, 3.1e6 + j * 8111.7, t, 0) / mean;
+        const m = fieldRaw(-7.3e6 + i * 7919.3, 3.1e6 + j * 8111.7, light, 0) / mean;
         s += m;
         min = Math.min(min, m);
         max = Math.max(max, m);

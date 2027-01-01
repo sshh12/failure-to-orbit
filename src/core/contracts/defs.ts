@@ -542,8 +542,11 @@ export interface RingDef {
 export interface BodyDef {
   id: BodyId;
   name: string;
-  /** Corridor of a return through its air: periapsis height m, its tolerance, height of the top of the entry. Absent = no entry is planned here. */
-  entry?: { periapsis: number; tolerance: number; from: number };
+  /**
+   * How a craft on a shield goes down through its air. periapsis: m, the low point its path would have without any; beyond: from the farthest
+   * bodies it comes down between so many degrees after that point; after: about so many seconds after it. Absent: no entry is planned here.
+   */
+  entry?: { periapsis: number; beyond: [number, number]; after: number };
   /** Parent body id; null for the root body of the system. */
   parent: BodyId | null;
   /** m^3/s^2 */
@@ -909,8 +912,9 @@ export interface PartDef {
   contactPoints?: ContactPointDef[];
   buoyancy?: { pos: Vec3Tuple; radius: number }[];
   /**
-   * Strength of the joint to the parent: `maxAccelG` in g; `maxQAlpha` = dynamic pressure x angle of attack
-   * the joint survives, in Pa rad (the launch stack's weakest joint carries about 3 500: 6 deg at 33 kPa).
+   * Strength of the joint to the parent: `maxAccelG` in g; `maxQAlpha` = dynamic pressure x the angle of the
+   * wind to the stack, from its nose or its tail, that the joint survives, in Pa rad (the launch stack's weakest
+   * joint carries about 3 500: 6 deg at 33 kPa).
    */
   joint: { maxAccelG: number; maxQAlpha?: number };
   modules: ModuleDef[];
@@ -1032,6 +1036,7 @@ export interface VehicleDef {
     id: string;
     port: string;
     join: 'latch' | 'mated';
+    /** `box`: in the axes of this vehicle, from the face that holds. All three count the load with everything it carries itself. */
     takes: { slotClass: string[] | null; maxKg: number; box: { min: Vec3Tuple; max: Vec3Tuple } };
   }[];
   /** Who may use, take and change one of these. Absent = the default of its kind (DEFAULT_ACCESS, ./things.ts). */

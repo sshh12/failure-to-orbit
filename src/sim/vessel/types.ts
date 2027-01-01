@@ -10,6 +10,7 @@
  * of the base craft; `q` maps VES to the inertial axes of the central body (BCI, parallel to ROOT); `w` is
  * the angular velocity in VES axes; `r`, `v` are the position and velocity of the VES origin in BCI.
  */
+import type { AssemblyLink, Flow, LinkJoin } from '@/core/contracts/assembly';
 import type { StationState } from '@/core/contracts/control';
 import type { ControlInputs, SasMode } from '@/core/contracts/controls';
 import type { PartDef, TimedStageAction, VehicleDef } from '@/core/contracts/defs';
@@ -102,12 +103,8 @@ export interface CraftRuntime {
   policy: LendPolicy;
 }
 
-/** A docked joint: indices into `Vessel.parts` of the two port parts, and the roll of port b about the shared axis relative to port a, rad. */
-export interface DockLink {
-  a: number;
-  b: number;
-  roll: number;
-}
+/** How links join, in the order they are numbered in bytes and copies. */
+export const JOINS: readonly LinkJoin[] = ['mated', 'flex', 'latch', 'stowed'];
 
 /**
  * A station's state with what taking over by hand needs besides. It is kept with its part, so it stays with the seat it is of
@@ -268,8 +265,10 @@ export interface Vessel {
   name: string;
   /** The craft of this vessel, the base craft first; length 1 for anything that never docked. */
   crafts: CraftRuntime[];
-  /** Docked joints; empty for anything that never docked. */
-  links: DockLink[];
+  /** What joins its crafts; empty for anything that never docked. */
+  links: AssemblyLink[];
+  /** The pumps that run between its crafts, all settled at one tick (./pump.ts). */
+  flows: Flow[];
   /**
    * Where the vessel is flown from: the craft whose stage stack the helm's stage and abort presses act on, and the part whose
    * axes are the control frame. WHO is at the helm is the island's (`IslandMember.pilot`, in the island's bytes), not the

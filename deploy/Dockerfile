@@ -25,6 +25,11 @@ RUN node deploy/build/build-server.mjs --out=/out/server \
  && find /out/client -name '*.map' -delete \
  && if grep -rl 'sourceMappingURL' /out/client --include='*.js' --include='*.css'; then echo 'a source map reference reached the image' >&2; exit 1; fi \
  && cp deploy/build/stamp.mjs /out/server/stamp.mjs
+# The hashed files of the builds before stay beside the new ones, for the pages that are still open. Railway names the page
+# it is replacing, and the deployment: with that each deploy asks anew, where a cached layer would keep the files of long ago.
+ARG RAILWAY_PUBLIC_DOMAIN=
+ARG RAILWAY_DEPLOYMENT_ID=
+RUN node deploy/build/keep-previous.mjs --from="$RAILWAY_PUBLIC_DOMAIN" --into=/out/client
 
 FROM ${NODE_IMAGE}
 ARG NODE_IMAGE

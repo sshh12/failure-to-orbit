@@ -38,7 +38,7 @@ import { comStateOf, createIsland, orbitOf, railsEventOf, type AddOptions, type 
 import { propagate } from '@/sim/orbit';
 import { isControllable, rideBody, type Vessel } from '@/sim/vessel';
 import type { HostedIsland, UniverseHost } from './host';
-import { appeared, dissolveIsland, handOver, stamp } from './islands';
+import { appeared, emptied, handOver, stamp } from './islands';
 import { ManualTime } from './memory';
 import { localDirectory } from './port';
 import { TPS, type IslandRec, type VesselRec } from './records';
@@ -211,7 +211,7 @@ function releaseToDirectory(u: Universe, rec: VesselRec, island: IslandRec, tick
   u.passiveCount++;
   handOver(u, rec, null, tick);
   u.indexPassive(rec);
-  if (island.vessels.size === 0) dissolveIsland(u, island);
+  emptied(u, island);
 }
 
 /** A row the directory holds is stated at `tick` as the vessel now is (given in BCI of `bodyId`), passive, and the rules look at it as at a vessel that has just appeared. */

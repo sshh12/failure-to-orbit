@@ -31,8 +31,8 @@
  */
 import type { CommandResult } from '../contracts/controls';
 import type { DefLibrary, SiteId } from '../contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type AssemblyView, type CensusEntry, type FeedEvent, type LaunchDelay, type LinkState, type LobbySummary, type MovedShip, type PadClass, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type UniverseRules } from '../contracts/net';
-import type { ClientStores, LaunchQueueEntry, SeatResult, SpawnRequest, Store, UniverseCommands } from '../contracts/session';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type AssemblyView, type CensusEntry, type FeedEvent, type LaunchDelay, type LinkState, type LobbySummary, type MovedShip, type PadClass, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type SharedShip, type ShipRecord, type UniverseRules } from '../contracts/net';
+import type { ClientStores, CrewsState, LaunchQueueEntry, SeatResult, SpawnRequest, Store, UniverseCommands } from '../contracts/session';
 import { presentableVehicleIds } from '../access/presentable';
 import { padOf, padsOf } from '../defs/sites';
 
@@ -254,6 +254,9 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     ships: new MenuStore<readonly ShipRecord[]>(opts.ships ?? []),
     removedShips,
     movedShips,
+    sharedShips: new MenuStore<readonly SharedShip[]>([]),
+    shipSlots: new MenuStore<number>(opts.ships?.length ?? 0),
+    crews: new MenuStore<CrewsState | null>(null),
     assembly: new MenuStore<AssemblyView | null>(null),
     roster: new MenuStore<readonly RosterEntry[]>([]),
     rules: new MenuStore<UniverseRules>(rules),
@@ -370,6 +373,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
       return Promise.resolve({ ok: true });
     },
     attach: (vesselId) => Promise.resolve({ ok: true, vesselId, clockId: null }),
+    enter: () => Promise.resolve({ ok: false, reason: 'There is nowhere to stand here.', instead: null }),
     // Leaving the seat gives a held pad up at once: nothing is rolled back later.
     detach: () => {
       held = null;
@@ -401,6 +405,8 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
         stores.ships.set(list);
         return null;
       }),
+    crew: () => command(() => null),
+    give: (craftId) => command(() => (ships().some((s) => s.craftId === craftId) ? null : 'That ship is not yours any more.')),
     quick: () => undefined,
   };
 

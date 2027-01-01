@@ -9,12 +9,12 @@ import type { Vec3Tuple } from '@/core/math/vec3';
 import { LookStore, type LookSource } from '../../shared/looks';
 import type { PlaceLimits } from '../../shared/placeThings';
 import { registerCoarseTextures } from '../../vehicle/materials';
-import { sharedModelSource, type ModelSource } from '../../vehicle/modelSource';
+import type { ModelSource } from '../../vehicle/modelSource';
 import { coreOf } from '../../core/coreApi';
 import type { LiteRenderer } from '../renderer';
 import { createLiteCabinFeature, type CabinSource, type LiteCabinFeature } from './cabin';
 import { createLiteEffectsFeature, type EffectsOptions, type LiteEffectsFeature } from './effects';
-import { GeneratedLooks, materialOf } from './generated';
+import { keptLooks, materialOf } from './generated';
 import { createLitePads, onGround, type LitePads } from './pads';
 import { ThingDrawer } from './things';
 import { createLiteVessels, type LiteVessels } from './vessels';
@@ -45,7 +45,7 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
   const { meshes } = renderer;
   const report = (message: string): void => coreOf(renderer.context).reportError(message);
   registerCoarseTextures(meshes);
-  const generated = new GeneratedLooks(defs, options.models ?? sharedModelSource(defs), report);
+  const generated = keptLooks(defs, report, options.models);
   const looks = new LookStore([...(options.looks ? [options.looks] : []), generated], report);
   const tones = new Map<string, Vec3Tuple | null>();
   const onSite = new Map<string, PbrMaterialDef>();
@@ -65,6 +65,12 @@ export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, option
   const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + craft.load), meshes, tones, report);
   const effects = createLiteEffectsFeature(renderer, options);
   return { vessels, site, effects, cabin, list: [vessels, site, effects, cabin] };
+}
+
+/** Have these parts built before there is a renderer to draw them with. */
+export async function buildAhead(defs: DefLibrary, parts: readonly string[], report: (message: string) => void, models?: ModelSource): Promise<void> {
+  const looks = keptLooks(defs, report, models);
+  await Promise.all(parts.map((id) => (looks.poser(id), looks.ask(id, 3))));
 }
 
 export { buildLiteCabin, type LiteCabin } from './cabinMesh';

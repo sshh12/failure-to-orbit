@@ -273,26 +273,43 @@ function hasArmedEngine(vessel: Vessel): boolean {
   return false;
 }
 
+/** The torque of each engine's two gimbal axes at their full deflection (x, y, z each), engine by engine. */
 const dofA: number[] = [];
+/** The inverse of the torques' normal matrix, but for its determinant, row by row. */
+const inverse = new Float64Array(9);
 
-/** The torque of the gimbals: each axis's torque per radian, the weights it takes a command by, and what they sum to. */
+/** The torque of the gimbals: the share of its range each gimbal axis takes of a command, and what they sum to. */
 function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
-  const com = vessel.mp.com;
+  const { com, i: inertia } = vessel.mp;
   const controllable = vessel.hold === null;
-  const sum: [number, number, number] = [0, 0, 0];
   const engines = st.fitted.engine;
   dofA.length = 0;
-  let maxX = 0;
-  let maxY = 0;
-  let maxZ = 0;
+  let xx = 0;
+  let yy = 0;
+  let zz = 0;
+  let xy = 0;
+  let xz = 0;
+  let yz = 0;
   for (let i = 0; i < engines.length; i++) {
     const e = engines[i]!;
+    if (e.rt.lit) {
+      const each = -e.state.thrust / (e.nozzlePos.length / 3);
+      for (let o = 0; o < e.nozzlePos.length; o += 3) {
+        const lx = e.nozzlePos[o]! - com.x;
+        const ly = e.nozzlePos[o + 1]! - com.y;
+        const lz = e.nozzlePos[o + 2]! - com.z;
+        out.push[0] += each * (ly * e.nozzleDir[o + 2]! - lz * e.nozzleDir[o + 1]!);
+        out.push[1] += each * (lz * e.nozzleDir[o]! - lx * e.nozzleDir[o + 2]!);
+        out.push[2] += each * (lx * e.nozzleDir[o + 1]! - ly * e.nozzleDir[o]!);
+      }
+    }
     const live = controllable && e.gimbalRange > 0 && e.rt.lit && e.state.thrust >= GIMBAL_MIN_THRUST_FRACTION * e.def.thrustVac;
     if (!live) {
       dofA.push(0, 0, 0, 0, 0, 0);
       continue;
     }
-    const T = e.state.thrust;
+    out.swing = Math.max(out.swing, e.gimbalRange / e.gimbalRate);
+    const F = e.state.thrust * Math.sin(e.gimbalRange);
     const lx = e.nozzlePos[0]! - com.x;
     const ly = e.nozzlePos[1]! - com.y;
     const lz = e.nozzlePos[2]! - com.z;
@@ -301,36 +318,75 @@ function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
     const ez = e.nozzleDir[2]!;
     for (let k = 0; k < 2; k++) {
       const g = k === 0 ? e.axisX : e.axisZ;
-      // dF/dangle = -T (g x e0)
-      const fx = -T * (g.y * ez - g.z * ey);
-      const fy = -T * (g.z * ex - g.x * ez);
-      const fz = -T * (g.x * ey - g.y * ex);
-      const ax = ly * fz - lz * fy;
-      const ay = lz * fx - lx * fz;
-      const az = lx * fy - ly * fx;
-      dofA.push(ax, ay, az);
-      if (Math.abs(ax) > maxX) maxX = Math.abs(ax);
-      if (Math.abs(ay) > maxY) maxY = Math.abs(ay);
-      if (Math.abs(az) > maxZ) maxZ = Math.abs(az);
+      // dF = -F (g x e0)
+      const fx = -F * (g.y * ez - g.z * ey);
+      const fy = -F * (g.z * ex - g.x * ez);
+      const fz = -F * (g.x * ey - g.y * ex);
+      const x = ly * fz - lz * fy;
+      const y = lz * fx - lx * fz;
+      const z = lx * fy - ly * fx;
+      dofA.push(x, y, z);
+      xx += x * x;
+      yy += y * y;
+      zz += z * z;
+      xy += x * y;
+      xz += x * z;
+      yz += y * z;
     }
   }
-  // An axis whose best lever is a tiny fraction of the largest one is numerical dust (e.g. roll of a centred engine).
-  const floor = 1e-4 * Math.max(maxX, maxY, maxZ);
-  for (let i = 0; i < engines.length; i++) {
-    const e = engines[i]!;
-    const s = Math.sin(e.gimbalRange);
-    for (let k = 0; k < 2; k++) {
-      const o = (i * 2 + k) * 3;
-      const w = k === 0 ? e.wX : e.wZ;
-      w[0] = maxX > floor ? dofA[o]! / maxX : 0;
-      w[1] = maxY > floor ? dofA[o + 1]! / maxY : 0;
-      w[2] = maxZ > floor ? dofA[o + 2]! / maxZ : 0;
-      sum[0] += Math.abs(dofA[o]! * w[0]) * s;
-      sum[1] += Math.abs(dofA[o + 1]! * w[1]) * s;
-      sum[2] += Math.abs(dofA[o + 2]! * w[2]) * s;
+  if (!(xx + yy + zz > 0)) {
+    for (let i = 0; i < engines.length; i++) {
+      engines[i]!.wX.fill(0);
+      engines[i]!.wZ.fill(0);
     }
+    return;
   }
-  for (let k = 0; k < 3; k++) out.main[k]! += sum[k]!;
+  // The weights of a command about one axis are the least deflections that turn the craft about that axis ALONE: the torques'
+  // normal matrix, inverted. (Weights taken axis by axis let a roll command swing the nose of a craft with one engine.)
+  // The millionth keeps it invertible where the engines have nothing to turn the craft by about one of the axes.
+  const damp = 1e-6 * (xx + yy + zz);
+  const dx = xx + damp;
+  const dy = yy + damp;
+  const dz = zz + damp;
+  inverse[0] = dy * dz - yz * yz;
+  inverse[1] = inverse[3] = xz * yz - xy * dz;
+  inverse[2] = inverse[6] = xy * yz - xz * dy;
+  inverse[4] = dx * dz - xz * xz;
+  inverse[5] = inverse[7] = xy * xz - dx * yz;
+  inverse[8] = dx * dy - xy * xy;
+  for (let axis = 0; axis < 3; axis++) {
+    const gx = inverse[axis * 3]!;
+    const gy = inverse[axis * 3 + 1]!;
+    const gz = inverse[axis * 3 + 2]!;
+    let tx = xx * gx + xy * gy + xz * gz;
+    let ty = xy * gx + yy * gy + yz * gz;
+    let tz = xz * gx + yz * gy + zz * gz;
+    const torque = axis === 0 ? tx : axis === 1 ? ty : tz;
+    if (axis === 1) {
+      // A roll is theirs where it rolls the craft faster than it swings the nose, which is heavier to turn.
+      tx /= inertia[0];
+      ty /= inertia[1];
+      tz /= inertia[2];
+    }
+    // An axis they cannot turn without turning the craft more about the others is not theirs (the roll of a single engine).
+    const own = axis === 0 ? tx : axis === 1 ? ty : tz;
+    const theirs = 2 * own * own > tx * tx + ty * ty + tz * tz;
+    let max = 0;
+    for (let i = 0, o = 0; i < engines.length; i++, o += 6) {
+      const e = engines[i]!;
+      const wX = theirs ? dofA[o]! * gx + dofA[o + 1]! * gy + dofA[o + 2]! * gz : 0;
+      const wZ = theirs ? dofA[o + 3]! * gx + dofA[o + 4]! * gy + dofA[o + 5]! * gz : 0;
+      e.wX[axis] = wX;
+      e.wZ[axis] = wZ;
+      max = Math.max(max, Math.abs(wX), Math.abs(wZ));
+    }
+    if (!(max > 0)) continue;
+    for (let i = 0; i < engines.length; i++) {
+      engines[i]!.wX[axis]! /= max;
+      engines[i]!.wZ[axis]! /= max;
+    }
+    out.main[axis]! += torque / max;
+  }
 }
 
 function aimGimbals(st: Structure, u: Vec3): void {
@@ -407,11 +463,11 @@ export const engine: KindOf<'engine'> = {
     fast('gimbal', 'f64', { length: 2, quantum: 1e-4 }),
     slow('ignitionAge', 'f64', { quantum: 0.1 }),
     slow('shutdownAge', 'f64', { quantum: 0.1 }),
-    slow('ignitionsLeft', 'u16', { none: true, save: true }),
+    slow('ignitionsLeft', 'u16', { none: true, save: true, shown: false }),
     fast('flameout', 'bool', SAVED),
     fast('lit', 'bool'),
     slow('burnLeft', 'f64', { quantum: 0.01, save: true }),
-    slow('started', 'bool', SAVED),
+    slow('started', 'bool', { save: true, shown: false }),
     inner('cmdX', 'f64'),
     inner('cmdZ', 'f64'),
   ],

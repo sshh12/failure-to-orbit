@@ -6,6 +6,7 @@
  * conserved by construction; separation impulses are added by the caller as equal and opposite velocity
  * changes.
  */
+import type { AssemblyLink, Flow } from '@/core/contracts/assembly';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
@@ -13,8 +14,9 @@ import { cloneVessel, createPart, defaultControlPart, emptyVessel } from './asse
 import { canonIdent, petalOrigin, pinIdent, rootedOf, rootPiece, setRooted, soloIdFor, soloIdOf } from './ident';
 import { ASSEMBLY_ID_PREFIX, craftRootInstanceId, panelInstanceId, pieceCraft } from './ids';
 import { computeMassProps, partMass } from './massProps';
+import { flowEnded } from './pump';
 import { invalidateStructure, panelCentroid, panelRadial, settleStored } from './structure';
-import type { CraftRuntime, DockLink, PartRuntime, PendingAction, StepContext, Vessel } from './types';
+import type { CraftRuntime, PartRuntime, PendingAction, StepContext, Vessel } from './types';
 
 /** The panel kick acts this fraction of the panel height above its centroid (gives the outward hinge spin). */
 export const PANEL_HINGE_ARM_FRACTION = 0.04;
@@ -123,7 +125,7 @@ function resetTransient(v: Vessel): void {
  * Connected components of the parts that remain, over tree edges (minus the cut ones) and dock links. The
  * components are listed in the order of their first part, each with its parts in index order.
  */
-function components(parts: readonly PartRuntime[], links: readonly DockLink[], cut: readonly number[], removed: readonly number[]): number[][] {
+function components(parts: readonly PartRuntime[], links: readonly AssemblyLink[], cut: readonly number[], removed: readonly number[]): number[][] {
   const n = parts.length;
   const leader = new Array<number>(n);
   for (let i = 0; i < n; i++) leader[i] = i;
@@ -238,6 +240,7 @@ export function separateVessel(vessel: Vessel, cut: readonly number[], removed: 
 
   const oldCrafts = vessel.crafts;
   const oldLinks = vessel.links;
+  const oldFlows = vessel.flows;
   const oldHelm = vessel.helm;
   const oldId = vessel.id;
   const wasAssembly = oldCrafts.length > 1;
@@ -294,7 +297,7 @@ export function separateVessel(vessel: Vessel, cut: readonly number[], removed: 
       p.craft = crafts.indexOf(craftOf[oldIndex]!);
     }
     target.parts = newParts;
-    target.links = oldLinks.filter((l) => remap.has(l.a) && remap.has(l.b)).map((l) => ({ a: remap.get(l.a)!, b: remap.get(l.b)!, roll: l.roll }));
+    target.links = oldLinks.filter((l) => remap.has(l.a) && remap.has(l.b)).map((l) => ({ ...l, a: remap.get(l.a)!, b: remap.get(l.b)! }));
     // The craft goes with the piece that holds its root; what another piece takes away is a new craft, rooted at its first
     // part of that craft, whose count rises (S2) - read in the craft it was of before this division.
     const rose: [PartRuntime, number][] = [];
@@ -352,6 +355,12 @@ export function separateVessel(vessel: Vessel, cut: readonly number[], removed: 
   for (const a of all) computeMassProps(a.vessel);
   // What each piece's part set says of itself (shielding, ports, antennas), made true here: a structure built later finds it so.
   for (const a of all) settleStored(a.vessel);
+  // A pump runs on in the piece that has both its ends, or the ship at the end of a line, through the pipes that are left. (Whoever parts a vessel has brought its tanks to the tick.)
+  const has = (v: Vessel, f: Flow): boolean => (f.line ? [f.line.own.craft] : [f.from, f.to]).every((id) => v.crafts.some((c) => c.craftId === id));
+  for (const { vessel: v } of all) {
+    v.flows = oldFlows.filter((f) => has(v, f));
+    for (const f of oldFlows) if (v === vessel && !all.some((x) => has(x.vessel, f))) ctx.events.push(flowEnded(v, ctx.ut, f, 'parted', null));
+  }
   for (const v of created) ctx.spawned.push(v);
   // A pure split is an operation of its own; a separation after destroyed parts is part of that destroy (dynamics/failure.ts).
   if (ctx.records && removed.length === 0) ctx.records.push({ op: 'split', vesselId: idBefore, cut: cut.slice(), newVesselIds: created.map((v) => v.id) });

@@ -31,6 +31,8 @@ export interface TextureRef {
   version: number;
   /** Something of the image is shown (its reduced copy first), or it cannot be had; absent where nothing is waited for. */
   seen?: Promise<void>;
+  /** Somebody waits for it from now on. Only where nobody did (`resolve`). */
+  wanted?(): void;
   /** The texture `view` is of once an image is shown (a reduced copy, then the full map), for test readbacks; absent while the neutral texture stands in. */
   texture?: GPUTexture;
 }
@@ -141,6 +143,11 @@ export class TextureManager {
     return this.loads.unseen();
   }
 
+  /** Textures on their way that nobody waits for: in none of the counts above. */
+  behindLoads(): number {
+    return this.loads.behind();
+  }
+
   /** Once per frame, at its beginning (the renderer): the frame's budget begins, and decoded images are written into their textures in pieces inside it. */
   uploadFrame(): void {
     this.loads.upload();
@@ -170,13 +177,16 @@ export class TextureManager {
     return { ...this.loads.stats };
   }
 
-  /** Resolve a material texture: a registered procedural id, else a URL (absolute, or relative to the assets base). */
-  resolve(idOrUrl: string | undefined, role: TextureRole): TextureRef {
+  /** Resolve a material texture: a registered procedural id, else a URL (absolute, or relative to the assets base). `behind`: nobody waits for it. */
+  resolve(idOrUrl: string | undefined, role: TextureRole, behind = false): TextureRef {
     if (!idOrUrl) return { view: this.defaults[role], version: 0 };
     const srgb = role === 'baseColor' || role === 'emissive';
     const key = `${srgb ? 'srgb' : 'lin'}|${idOrUrl}`;
     const hit = this.cache.get(key);
-    if (hit) return hit;
+    if (hit) {
+      if (!behind) hit.wanted?.();
+      return hit;
+    }
     const ref: TextureRef = { view: this.defaults[role], version: 0 };
     this.cache.set(key, ref);
     const proc = this.procedural.get(idOrUrl);
@@ -186,11 +196,14 @@ export class TextureManager {
       return ref;
     }
     const coarse = this.coarseFirst ? this.coarse.get(idOrUrl) : undefined;
-    ref.seen = this.loads.request(this.urlOf(idOrUrl), coarse === undefined ? null : this.urlOf(coarse), srgb, (t) => {
+    const url = this.urlOf(idOrUrl);
+    const show = (t: MapTexture): void => {
       ref.view = t.view;
       ref.texture = t.texture;
       ref.version++;
-    });
+    };
+    ref.seen = this.loads.request(url, coarse === undefined ? null : this.urlOf(coarse), srgb, show, behind);
+    if (behind) ref.wanted = () => this.loads.wanted(url);
     return ref;
   }
 

@@ -47,7 +47,7 @@ export async function open(): Promise<{
       busy.set(this, { jobs: 0, since: 0, sum: 0 });
       this.addEventListener('message', (e: MessageEvent<{ type: string }>) => {
         const b = busy.get(this)!;
-        if (e.data.type !== 'ready' && --b.jobs === 0) b.sum += performance.now() - b.since;
+        if ((e.data.type === 'tile' || e.data.type === 'error') && --b.jobs === 0) b.sum += performance.now() - b.since;
       });
     }
     override postMessage(m: unknown, t?: unknown): void {
@@ -63,7 +63,7 @@ export async function open(): Promise<{
   Object.assign(canvas, { width, height });
   const defs = await loadDefs(definitionsAhead('/defs'));
   const delivery = await resolveDelivery({ fetch: window.fetch.bind(window), pageUrl: location.href, askEndpoints: false });
-  const gpu = await acquireGpu({ tier: 'lite', onError: (m) => said.push(m) });
+  const gpu = await acquireGpu({ want: 'lite', onError: (m) => said.push(m) });
   const r = await createLiteRenderer(canvas, gpu, defs, { onError: (m) => said.push(m), tileSource: delivery.spec, makeSource: createTileSource, readerReady: delivery.begin() });
   await r.warm();
   r.resize(width, height);

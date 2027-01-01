@@ -92,6 +92,10 @@ export interface ModuleStep {
 export interface Authority {
   /** Of the actuators that always answer (gimbals, wheels), summed. */
   main: [number, number, number];
+  /** Of the engines with their gimbals in the middle: what they push the craft round by when nobody asks for anything. */
+  push: [number, number, number];
+  /** Seconds the slowest of them takes to swing from the middle to its stop: a craft it turns answers that much later. */
+  swing: number;
   /** Of those that join an axis only where the others are weak (thrusters). */
   reserve: [number, number, number];
   /** Whether the reserve joins the axis in this step (decided when every kind has said what it has). */
@@ -287,8 +291,8 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   // ---- the vessel is put together
   /** The module of a part newly placed by a vehicle's file, its tanks filled. */
   readonly place?: (at: Fitted<D, S, R>, vehicle: VehicleDef) => void;
-  /** Whether the module shields `target`, another part of its craft, from the air. */
-  readonly shields?: (def: D, state: S, target: PartRuntime) => boolean;
+  /** Whether the module, which is of the part `own`, shields `target`, another part of its vessel, from the air. */
+  readonly shields?: (def: D, state: S, own: PartRuntime, target: PartRuntime) => boolean;
   /** Take the module's place in a new structure: its record in the kind's list, its probes, what it says of its part. What it returns is the context's `fit`. */
   readonly fit?: (s: Structure, at: Fitted<D, S, R>, part: PartFit) => F | void;
 

@@ -34,6 +34,7 @@
 import type { TileManifest, TileSource } from '../core/contracts/terrain';
 import { layerHasTile } from '../core/contracts/terrain';
 import type { TileKey } from '../core/geo/cubeSphere';
+import { OutOfReach } from '../core/patience';
 import type { ByteCache } from './opfsCache';
 import {
   bootTileKey,
@@ -51,7 +52,6 @@ import {
   type PackListMirror,
   type TilePackIndex,
 } from './packIndex';
-import { OutOfReach } from './patience';
 import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
@@ -70,8 +70,10 @@ const FULL_LINK_BYTES = 8 * 1024 * 1024;
 const SMALL_READ_BYTES = 64 * 1024;
 /** For what is `first`, while the link has room, a gap of so many `coalesceGapBytes` costs less than a request of its own. */
 const FIRST_GAPS = 2;
-/** What is longer than this (a global map) is fetched in pieces of it. */
+/** What is longer than this (a global map), or than the room on the line, is fetched in pieces of it. */
 const PIECE_BYTES = 4 * 1024 * 1024;
+/** However narrow the line, a request asks for as much as this. */
+const ROOM_LEAST = 32 * 1024;
 /** The largest read the memory of recent reads keeps (tiles and index sections; not a sky face or a global map). */
 export const MEMORY_ENTRY_MAX_BYTES = 1024 * 1024;
 
@@ -138,6 +140,8 @@ export interface PackSourceStats {
   /** Reads answered from the memory of recent reads (`memoryCacheBytes`), and the bytes it holds now. */
   fromMemory: number;
   memoryBytes: number;
+  /** Bytes of the requests that are out now. */
+  onWay: number;
   packListLoads: number;
   /** Cache operations that failed (each was treated as a miss or a no-op; a cache that did not open counts 1). */
   cacheErrors: number;
@@ -145,7 +149,16 @@ export interface PackSourceStats {
   bootSetsRefused: string[];
 }
 
+/** What a source may take of the line and of memory, bytes; what is left out stays as it is. */
+export interface SourceLimits {
+  /** On their way at once. One request may always be, of `ROOM_LEAST` at the least. */
+  onWay?: number;
+  /** Recent reads kept. */
+  memory?: number;
+}
+
 export interface PackTileSource extends TileSource {
+  limit(to: SourceLimits): void;
   /** A byte range of a plain file of a set (for example the low mips at the end of a sky face). */
   fileRange(set: string, relPath: string, from: number, length: number): Promise<Uint8Array>;
   /** Serve the tiles and files of a boot pack (FPB1 bytes, already verified by the caller) from memory. */
@@ -173,8 +186,9 @@ interface Want {
   hash: string;
   offset: number;
   length: number;
-  /** The pieces of a long one that are here. */
+  /** The pieces of a long one that are here, and their bytes. */
   pieces: Uint8Array[];
+  have: number;
   resolve: (b: Uint8Array) => void;
   reject: (e: unknown) => void;
 }
@@ -216,8 +230,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     if (next) next();
     else active--;
   };
-  const memoryBudget = o.memoryCacheBytes ?? 0;
-  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
+  let memoryBudget = o.memoryCacheBytes ?? 0;
+  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, onWay: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
   // The memory of recent reads: content address -> bytes, in order of last use (a Map keeps insertion order).
   const memory = new Map<string, Uint8Array>();
   const remember = (key: string, bytes: Uint8Array): void => {
@@ -225,6 +239,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     // A read is often a view into the buffer of a merged range: keep a copy of its own bytes, not that buffer.
     memory.set(key, bytes.length === bytes.buffer.byteLength ? bytes : bytes.slice());
     stats.memoryBytes += bytes.length;
+    forgetOldest();
+  };
+  const forgetOldest = (): void => {
     for (const [k, b] of memory) {
       if (stats.memoryBytes <= memoryBudget) break;
       memory.delete(k);
@@ -498,6 +515,11 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   /** Merged ranges on their way, and their bytes. */
   let sending = 0;
   let bytesOnWay = 0;
+  let room = Infinity;
+  /** One request takes a quarter of the room at most: an answer comes at once, and all of it waits in front of the line's narrow place. */
+  const requestBytes = (): number => Math.max(ROOM_LEAST, room / 4);
+  const pieceBytes = (): number => Math.min(PIECE_BYTES, Math.floor(requestBytes()));
+  const inPieces = (w: Want): boolean => w.have > 0 || w.length > pieceBytes();
   const inFlight = new Map<string, Promise<Uint8Array>>();
   const rangeKey = (hash: string, offset: number, length: number): string => `${hash}.${offset}.${length}`;
   /** The reads of `inFlight` that somebody asked for as `first`. */
@@ -520,12 +542,13 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
 
   /** `next` and every other want whose range joins it, in the order of their offsets; taken out of `pending`. */
   const takeRun = (next: Want, gap: number): Want[] => {
-    const near = next.length > PIECE_BYTES ? [next] : pending.filter((w) => w.hash === next.hash && w.length <= PIECE_BYTES).sort((x, y) => x.offset - y.offset || x.length - y.length);
+    const most = Math.min(maxRange, requestBytes(), Math.max(ROOM_LEAST, room - bytesOnWay));
+    const near = inPieces(next) ? [next] : pending.filter((w) => w.hash === next.hash && !inPieces(w)).sort((x, y) => x.offset - y.offset || x.length - y.length);
     let lo = near.indexOf(next);
     let hi = lo + 1;
     let start = next.offset;
     let end = next.offset + next.length;
-    const joins = (w: Want | undefined): boolean => w !== undefined && w.offset <= end + gap && w.offset + w.length >= start - gap && Math.max(end, w.offset + w.length) - Math.min(start, w.offset) <= maxRange;
+    const joins = (w: Want | undefined): boolean => w !== undefined && w.offset <= end + gap && w.offset + w.length >= start - gap && Math.max(end, w.offset + w.length) - Math.min(start, w.offset) <= most;
     for (;;) {
       const w = joins(near[hi]) ? near[hi++]! : joins(near[lo - 1]) ? near[--lo]! : null;
       if (!w) break;
@@ -544,21 +567,31 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       const full = bytesOnWay >= FULL_LINK_BYTES;
       const next = nextWant(full);
       if (!next) break;
+      const piece = pieceBytes();
+      const long = inPieces(next);
+      if (sending > 0 && bytesOnWay + Math.min(next.length - next.have, piece) > room) break;
       const run = takeRun(next, urgent.has(next.key) && !full ? gap * FIRST_GAPS : gap);
-      const long = next.length > PIECE_BYTES;
-      const start = run[0]!.offset + next.pieces.length * PIECE_BYTES;
-      const end = long ? Math.min(start + PIECE_BYTES, next.offset + next.length) : run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
+      const start = run[0]!.offset + (long ? next.have : 0);
+      const end = long ? Math.min(start + piece, next.offset + next.length) : run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
       sending++;
-      bytesOnWay += end - start;
+      stats.onWay = bytesOnWay += end - start;
       fetchRange(run[0]!.hash, start, end)
         .then(
           (bytes) => {
             if (!long) for (const w of run) w.resolve(bytes.subarray(w.offset - start, w.offset - start + w.length));
-            else if (next.pieces.push(bytes) * PIECE_BYTES < next.length) pending.unshift(next);
             else {
-              const all = new Uint8Array(next.length);
-              next.pieces.forEach((p, i) => all.set(p, i * PIECE_BYTES));
-              next.resolve(all);
+              next.pieces.push(bytes);
+              next.have += bytes.length;
+              if (next.have < next.length) pending.unshift(next);
+              else {
+                const all = new Uint8Array(next.length);
+                let at = 0;
+                for (const p of next.pieces) {
+                  all.set(p, at);
+                  at += p.length;
+                }
+                next.resolve(all);
+              }
             }
           },
           (err) => {
@@ -567,7 +600,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         )
         .finally(() => {
           sending--;
-          bytesOnWay -= end - start;
+          stats.onWay = bytesOnWay -= end - start;
           if (pending.length > 0) schedule();
         });
     }
@@ -611,7 +644,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       stats.fromNetwork++;
       stats.bytesNeeded += length;
       const bytes = await new Promise<Uint8Array>((resolve, reject) => {
-        pending.push({ key, hash, offset, length, pieces: [], resolve, reject });
+        pending.push({ key, hash, offset, length, pieces: [], have: 0, resolve, reject });
         schedule();
       });
       remember(key, bytes);
@@ -794,6 +827,15 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         }
         else boot.ranges.set(`${e.set}/${e.path}@${e.from}+${e.n}`, b);
       }
+    },
+    limit(to) {
+      if (to.memory !== undefined) {
+        memoryBudget = to.memory;
+        forgetOldest();
+      }
+      if (to.onWay === undefined) return;
+      room = to.onWay;
+      if (pending.length > 0) schedule();
     },
     packList: async () => (await getList()).doc,
     sets: async () => Object.keys((await getList()).doc.sets).sort(),

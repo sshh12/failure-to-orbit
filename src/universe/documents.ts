@@ -4,6 +4,7 @@
  * makes: a universe that was restarted and one that never was hold the same object, and a fault of a document shows the minute it
  * is written and not at the next deploy.
  */
+import type { AssemblyLink } from '@/core/contracts/assembly';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { PartKey } from '@/core/contracts/ids';
@@ -11,9 +12,9 @@ import type { LinkDoc } from '@/core/contracts/settlement';
 import type { DocumentFormat, VesselDoc } from '@/core/contracts/versions';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { buildCraft, craftDocOf, type Holding } from '@/sim/settlement/craft';
-import { computeMassProps, crewAliveOf, defaultControlPart, dockFace, gDoseOf, settleStored, structureOf, type DockLink, type HoldKind, type PartRuntime, type Vessel } from '@/sim/vessel';
-import { emptyVessel } from '@/sim/vessel/assemble';
+import { craftDocOf, type Holding } from '@/sim/settlement/craft';
+import { joined, partAt } from '@/sim/settlement/structure';
+import { computeMassProps, crewAliveOf, defaultControlPart, gDoseOf, settleStored, structureOf, type HoldKind, type Vessel } from '@/sim/vessel';
 import { ruinIn } from '@/sim/vessel/ruin';
 
 export type Read<T> = { ok: true; doc: T; upgraded: boolean } | { ok: false; error: string };
@@ -70,7 +71,8 @@ export const VESSEL_DOCUMENT: DocumentFormat<VesselDoc> = {
   upgrade: {},
   check(doc): doc is VesselDoc {
     if (!isRecord(doc) || !isText(doc['vesselId']) || !isNumber(doc['tick']) || !isNumber(doc['born']) || !isNumber(doc['batch'])) return false;
-    const { crafts, links, place, at, last } = doc;
+    const { crafts, links, place, at, last, pumps } = doc;
+    if (pumps !== undefined && !(Array.isArray(pumps) && pumps.every((f) => isRecord(f) && isNumber(f['id']) && isNumber(f['left']) && isRecord(f['line'])))) return false;
     if (last !== undefined && last !== null && !(isRecord(last) && isPlace(last['at']) && isNumber(last['tick']))) return false;
     return Array.isArray(crafts) && crafts.length > 0 && crafts.every(isCraft) && Array.isArray(links) && links.every(isRecord) && Array.isArray(place) && place.length === crafts.length - 1 && isPlace(at);
   },
@@ -166,6 +168,7 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
   const firsts = v.crafts.map((_, i) => v.parts.find((p) => p.craft === i)!);
   const crafts = v.crafts.map((c, i) => craftDocOf(w.defs, v, i, w.held?.(v.id, c.craftId)));
   const switches = switchesOf(v);
+  const pumps = v.flows.flatMap(({ rate: _rate, settled: _settled, ...f }) => (f.line === undefined ? [] : [f]));
   return {
     format: 1,
     vesselId: v.id,
@@ -179,6 +182,7 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
     ...(v.surface === 'splashed' ? { afloat: true as const } : {}),
     ...(!v.crewAlive && crewAliveOf(v.parts) ? { crewLost: true as const } : {}),
     ...(switches ? { switches } : {}),
+    ...(pumps.length > 0 ? { pumps } : {}),
     batch: w.batch,
     stations: [],
   };
@@ -187,8 +191,8 @@ function documentOf(v: Vessel, w: Writing, at: VesselDoc['at'], tick: number): V
 const keyOf = (v: Vessel, part: number): PartKey => ({ craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 const sameKey = (a: PartKey, b: PartKey): boolean => a.craft === b.craft && a.part === b.part;
 
-function linkDocOf(v: Vessel, l: DockLink): LinkDoc {
-  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: 'mated', gap: 0 };
+function linkDocOf(v: Vessel, l: AssemblyLink): LinkDoc {
+  const doc: LinkDoc = { a: keyOf(v, l.a), b: keyOf(v, l.b), roll: l.roll + 0, join: l.join, gap: l.gap };
   // (Of a ruin the port is not there to be named: the link is the one its document came with.)
   for (const [own, other] of [[doc.a, doc.b], [doc.b, doc.a]] as const) {
     const ruin = ruinIn(v.crafts.find((c) => c.craftId === own.craft)!.vehicle);
@@ -222,31 +226,7 @@ export function vesselOf(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dr
 
 /** The same before its structure is worked out of its parts: whoever only asks whether a document can be read needs no more. */
 export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dropped: string[] } {
-  const dropped: string[] = [];
-  const built = doc.crafts.map((c) => {
-    const b = buildCraft(defs, c, doc.links.filter((l) => l.a.craft === c.craft || l.b.craft === c.craft));
-    dropped.push(...b.dropped);
-    return b;
-  });
-  const v = emptyVessel(doc.vesselId, doc.name, built[0]!.craft);
-  v.crafts = built.map((b) => b.craft);
-  built.forEach(({ parts }, craft) => {
-    const first = parts[0]!;
-    const place = craft === 0 ? null : doc.place[craft - 1]!;
-    const to = { pos: place ? v3.fromTuple(place.p) : v3.zero(), rot: place ? quat.fromTuple(place.q) : quat.identity() };
-    const offset = v.parts.length;
-    // (Everything goes with the craft's first part, which is put exactly where the document has it.)
-    const turn = isStraight(first.rot) ? to.rot : quat.normalize(quat.mul(to.rot, quat.conj(first.rot)));
-    parts.forEach((p, i) => {
-      v.parts.push({ ...p, craft, parent: p.parent < 0 ? -1 : p.parent + offset, ...(i === 0 ? to : { pos: v3.add(to.pos, quat.rotate(turn, v3.sub(p.pos, first.pos))), rot: isStraight(turn) ? p.rot : quat.normalize(quat.mul(turn, p.rot)) }) });
-    });
-  });
-  for (const l of doc.links) {
-    const link = linkOf(v, l);
-    if (link === null) dropped.push(`${l.a.craft}/${l.a.part} - ${l.b.craft}/${l.b.part}`);
-    else v.links.push(link);
-  }
-
+  const { vessel: v, dropped } = joined(doc.vesselId, doc.name, doc, defs);
   if ('hold' in doc.at) {
     const { hold } = doc.at;
     v.hold = HOLDS[hold.kind] ?? 'asleep';
@@ -275,28 +255,9 @@ export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; d
   v.lightsOn = s.lights ?? false;
   v.throttle = s.throttle ?? 0;
   v.appliedControls.throttle = v.throttle;
+  v.flows = (doc.pumps ?? []).map((f) => ({ ...f, rate: 0, settled: doc.tick }));
 
   settleStored(v);
   computeMassProps(v);
   return { vessel: v, dropped };
-}
-
-const isStraight = (q: Quat): boolean => q.x === 0 && q.y === 0 && q.z === 0;
-
-function partAt(v: Vessel, key: PartKey): number {
-  const craft = v.crafts.findIndex((c) => c.craftId === key.craft);
-  return craft < 0 ? -1 : v.parts.findIndex((p) => p.craft === craft && p.instanceId === key.part);
-}
-
-/** A joint by what is there to hold it: where a port is gone with its vehicle, the craft hangs by its first part. Null when a craft is not aboard. */
-function linkOf(v: Vessel, l: LinkDoc): DockLink | null {
-  const end = (key: PartKey): number => {
-    const part = partAt(v, key);
-    return part >= 0 ? part : v.parts.findIndex((p) => v.crafts[p.craft]!.craftId === key.craft);
-  };
-  const [a, b] = [end(l.a), end(l.b)];
-  if (a < 0 || b < 0) return null;
-  // (A joint is opened along the axis of its first port.)
-  const opens = (p: PartRuntime): boolean => dockFace(p) !== null;
-  return !opens(v.parts[a]!) && opens(v.parts[b]!) ? { a: b, b: a, roll: -l.roll } : { a, b, roll: l.roll };
 }

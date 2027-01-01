@@ -54,6 +54,11 @@ export function collidersOf(vessel: Vessel): ColliderSet {
 export function buildColliders(vessel: Vessel): ColliderSet {
   const pieces: Piece[] = [];
   for (let i = 0; i < vessel.parts.length; i++) partPieces(vessel.parts[i]!, i, pieces);
+  return colliderSet(pieces);
+}
+
+/** Pieces that move as one, each with the number of what it belongs to (`Piece.part`), under their tree. */
+export function colliderSet(pieces: Piece[]): ColliderSet {
   const n = pieces.length;
   const spheres = new Float64Array(4 * Math.max(1, 2 * n - 1));
   const left = new Int32Array(Math.max(1, 2 * n - 1));

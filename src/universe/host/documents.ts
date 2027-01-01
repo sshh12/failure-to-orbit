@@ -147,11 +147,12 @@ export class VesselDocuments {
    * A vessel an island flies, looked at for the next batch. Nothing is written unless it is new or something was done to it: a dock,
    * an undock, a break. Then it is what it is now, where it is if it could be put away there, else where it last could.
    * `at` says where it is. `again`: say where it is although nothing was done to it, if that is a place to go back to or none is known.
+   * `deed`: something was done to it that its crafts, parts and links do not show.
    */
-  flies(vessel: Vessel, at: { r: Vec3; v: Vec3 } | null, body: string, tick: number, born: number, again: boolean): void {
+  flies(vessel: Vessel, at: { r: Vec3; v: Vec3 } | null, body: string, tick: number, born: number, again: boolean, deed = false): void {
     const was = this.kept.get(vessel.id);
     let v = vessel;
-    const same = was !== undefined && !this.leaving.has(v.id) && was.parts === v.parts.length && was.links === v.links.length && was.crafts.length === v.crafts.length && v.crafts.every((c, i) => c.craftId === was.crafts[i]);
+    const same = !deed && was !== undefined && !this.leaving.has(v.id) && was.parts === v.parts.length && was.links === v.links.length && was.crafts.length === v.crafts.length && v.crafts.every((c, i) => c.craftId === was.crafts[i]);
     if (same && !again) return;
     if (at !== null) v = { ...v, r: at.r, v: at.v };
     const w = this.writing(body, tick, born);
@@ -172,6 +173,11 @@ export class VesselDocuments {
     const read = before && !before.adrift ? readDocument(VESSEL_DOCUMENT, before.text) : null;
     // (One that came out of nowhere, in flight: where it is, is all there is to say.)
     return read?.ok ? deedOf(v, w, atLast(read.doc)) : { ...deedOf(v, w, here(v, w)), last: null };
+  }
+
+  /** Whether the document of a vessel an island flies, written at `tick`, would have it where it is: `at` says where that is. */
+  mayStay(vessel: Vessel, at: { r: Vec3; v: Vec3 }, body: string, tick: number): boolean {
+    return mayBeParked(vessel) && this.staysHere({ ...vessel, r: at.r, v: at.v }, body, tick);
   }
 
   /** It is held, or it is on an orbit that meets nothing. */

@@ -8,10 +8,12 @@
  * the feature, the lab and the unit tests all assemble a part the same way.
  */
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
+import type { PartChannels } from '@/core/contracts/form';
 import type { ModelData } from '@/core/contracts/render';
 import type { ModuleState } from '@/core/contracts/sim';
 import type { NozzleWall } from '../nozzleHeat';
-import type { QuatTuple, Vec3Tuple } from '@/core/math';
+import { jointPose } from '@/core/form/pose';
+import { quat, v3, type QuatTuple, type Vec3Tuple } from '@/core/math';
 import type { BuiltMesh } from '../geom/builder';
 
 export type VisualParams = Record<string, number | string | boolean>;
@@ -27,6 +29,13 @@ export interface PartModel extends ModelData {
   lods: BuiltMesh[];
   /** Projected-size thresholds for the LOD switches (render core default when absent). */
   lodPixels?: readonly number[];
+  /** Smaller than this, px, it is not drawn, and is no part of the far model. Absent: it always is. */
+  leastPixels?: number;
+  /** Which LODs are drawn into the fine and into the coarse shadow cascades. Absent: the second and the last. */
+  casters?: readonly [fine: number, coarse: number];
+  /** Of a part made from its look (./kit.ts): the level each LOD was made at, and what of the look it is. */
+  levels?: readonly number[];
+  piece?: { joint: string | null; zone: string | null; pane: boolean };
 }
 
 /** Presentation state the feature keeps per part instance (history the snapshot does not carry). */
@@ -88,6 +97,33 @@ export interface PoseInput {
   /** Fairing debris: the petal's sector (`PartSnapshot.panel.index`); null for a whole part. */
   panel: number | null;
   anim: Readonly<PartAnim>;
+  /** Where the joints of the part's form stand, as published; absent: at rest. */
+  channels?: PartChannels | null;
+}
+
+/** Whether every joint stands where it did, to what can be seen. */
+export function channelsAlike(a: readonly number[], b: PartChannels | null | undefined): boolean {
+  const { values } = b ?? { values: [] };
+  if (a.length !== values.length) return false;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - values[i]!) >= 1e-4) return false;
+  return true;
+}
+
+/**
+ * What takes a model that is drawn in its place in the part, a door that is shut, to where the joint it hangs on has carried it.
+ * Null: the part has no such joint.
+ */
+export function carriedBy(def: PartDef, joint: string): ((input: PoseInput) => { p: Vec3Tuple; q: QuatTuple; moved: boolean }) | null {
+  const { form } = def;
+  if (!form?.joints.some((j) => j.id === joint)) return null;
+  const rest = jointPose(form, joint, null, { p: v3.zero(), q: quat.identity() });
+  const now = { p: v3.zero(), q: quat.identity() };
+  return ({ channels }) => {
+    jointPose(form, joint, channels ?? null, now);
+    const q = quat.mul(now.q, quat.conj(rest.q));
+    const p = v3.sub(now.p, quat.rotate(q, rest.p));
+    return { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w], moved: Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z) > 1e-4 || Math.abs(q.w) < 1 - 1e-9 };
+  };
 }
 
 export interface PoseOpts {
@@ -104,6 +140,8 @@ export interface PoseOpts {
   soot?: number;
   frost?: number;
   scale?: Vec3Tuple;
+  /** Glass one looks out through: not drawn while the eye is within the part. */
+  pane?: boolean;
 }
 
 /** Receives one draw item: model name, position and rotation in the part frame (null = identity). */
@@ -129,6 +167,10 @@ export interface PartLight {
 
 export interface PartVisual {
   models: Record<string, PartModel>;
+  /**
+   * Emits the part's items as they stand now. An item is known from picture to picture by its place in the list (its level,
+   * and where it stood, for the resolve): what is there only at times comes last.
+   */
   pose(input: PoseInput, emit: PoseSink): void;
   /** Local lights of the part for a state (floodlights when the lamp is on). */
   lights?(input: PoseInput): PartLight[];

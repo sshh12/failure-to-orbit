@@ -16,7 +16,7 @@ import { isMatId, type MatId } from '../materials';
 import { accessDoor, band, bandRegion, buildModel, curvedPanel, decalRegion, parseList, regionBounds, regionHeights, surfaceFrame, surfaceSlope, ventPort } from './common';
 import { capsuleOpenings, projectToShell, roundRectLoop } from './capsule';
 import { mouldLine, shellRadius } from './mouldline';
-import { Params, staticPose, type PartGenerator, type PartModel, type PoseInput, type PoseSink } from './types';
+import { carriedBy, Params, staticPose, type PartGenerator, type PartModel, type PoseInput, type PoseSink } from './types';
 
 const mat = (id: string, where: string): MatId => {
   if (!isMatId(id)) throw new Error(`${where}: unknown material "${id}"`);
@@ -64,6 +64,12 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
   const latchCount = P.num('latches', 7);
   const hingeAt = parseList(P.str('hinges', '0.25,0.75'))[0]!.n;
   const baseRingDepth = P.num('baseRingDepth', 0.15);
+  // A door for a crew, as the form has it: an opening in the petal it is in, and a leaf on its joint inside the wall.
+  const crewDoor = def.form?.doors[0] ?? null;
+  const leafHangs = crewDoor?.joint ? carriedBy(def, crewDoor.joint) : null;
+  const doorPhi = crewDoor ? (Math.atan2(crewDoor.at[0], crewDoor.at[2]) + TAU) % TAU : 0;
+  const doorPanel = crewDoor ? Math.floor(doorPhi / sector) : -1;
+  const doorArc = crewDoor ? Math.asin(crewDoor.width / 2 / R) : 0;
 
   // Tangent ogive with a spherical blunt (ogive nose): the ogive's arc of radius rho is centred at (R - rho,
   // yS), so it meets the barrel without a crease; the blunt of radius rn is centred on the axis at yc, apex at
@@ -125,6 +131,8 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
       const regions: LatheRegion[] = [];
       for (const e of parseList(P.str(`bands${variant}`, ''))) regions.push(bandRegion(mat(e.name, where), e.n[0]!, e.n[1]!, e.n[2]!, e.n[3]!, ['skin0', 'skin1']));
       if (b.lod < 2) for (const e of parseList(P.str(`decals${variant}`, ''))) regions.push(decalRegion(sheet, e.name, R, e.n[0]!, e.n[1]!, e.n[2]!, e.flags.includes('rot'), ['skin0', 'skin1']));
+      const doorAt = crewDoor && variant === doorPanel % variants ? doorPhi - doorPanel * sector : null;
+      if (crewDoor && doorAt !== null && b.lod < 2) regions.push({ phi0: doorAt - doorArc, phi1: doorAt + doorArc, y0: crewDoor.at[1], y1: crewDoor.at[1] + crewDoor.height, mat: skin, hole: true });
       const segs = b.pick(40, 18, 6);
       const ns = b.pick(12, 6, 3) * (ogive ? 2 : 1);
       const nbt = b.pick(3, 2, 1);
@@ -145,21 +153,24 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
         // The outer skin ends on the axis at the apex; the inner one starts on the axis a wall lower.
         p.corner(0, H - wall).mat(liner);
         for (let i = nys.length - 2; i >= 0; i--) if (nys[i]! < H - wall - 1e-4) p.to(noseOut(nys[i]!, wall), nys[i]!);
-        p.to(R - wall, yS);
+        p.to(R - wall, yS).mark('in0');
       } else {
         p.corner(rTop - wall, H).mat(liner);
         for (let i = ns - 1; i >= 0; i--) {
           const y = yS + (H - yS) * Math.sin(((Math.PI / 2) * i) / ns);
           p.to(rOut(y) - wall, y);
         }
+        p.mark('in0');
       }
       for (let i = cyl - 1; i >= 0; i--) p.to(R - wall, bt + ((yS - bt) * i) / cyl);
+      p.mark('in1');
       if (bt > 0) {
         p.hard();
         for (let i = nbt - 1; i >= 0; i--) p.to(rOut((bt * i) / nbt) - wall, (bt * i) / nbt);
       }
       p.hard().close();
       p.splitAtY('skin0', 'skin1', regionHeights(regions));
+      if (doorAt !== null) p.splitAtY('in0', 'in1', regionHeights(regions));
       b.mat(skin).masks(0.1, 1, 0.15, 0);
       // Azimuth grid of the sector with the region edges on grid lines.
       let phis = uniformPhis(segs, gap, sector - gap);
@@ -172,7 +183,8 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
         regions,
         capEnds: true,
         capMat: 'alu-machined',
-        tag: 'petal',
+        // (The edges of the opening lie behind its frame.)
+        ...(doorAt === null || b.lod === 2 ? { tag: 'petal' } : { closed: false, tag: 'petal-cut' }),
         mask: (y: number, _phi: number, r: number, m: MaskOut) => {
           const outer = r > rOut(y) - 1e-4;
           m.ao = outer ? 1 : 0.7;
@@ -181,6 +193,16 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
         },
       });
       if (b.lod === 2) return;
+      if (crewDoor && doorAt !== null) {
+        // The frame laps the cut edges of the wall inside and out, and the leaf shuts against it from inside.
+        b.mat('paint-amber').masks(0.2, 1, 0.1, 0);
+        const [w, h, y] = [crewDoor.width, crewDoor.height, crewDoor.at[1] + crewDoor.height / 2];
+        const side = Math.asin((w / 2 + 0.03) / R);
+        for (const s of [-1, 1]) {
+          curvedPanel(b, R, doorAt, y + s * (h / 2 + 0.03), w + 0.18, 0.07, 0.012, 'door-frame', wall + 0.014);
+          curvedPanel(b, R, doorAt + s * side, y, 0.07, h, 0.012, 'door-frame', wall + 0.014);
+        }
+      }
       // ---- separation rails along both edges (outside) and the base ring segment
       b.mat('steel-brushed').masks(0.25, 1, 0.2, 0);
       // (On an ogive the rails stop where the nose has narrowed to a third of a metre: the blunt is one piece.)
@@ -252,8 +274,24 @@ export const fairingPetals: PartGenerator = ({ def, params, defs }) => {
 
   const models: Record<string, PartModel> = {};
   for (let v = 0; v < variants; v++) models[`panel${v}`] = build(v);
+  if (crewDoor && leafHangs) {
+    const r = R - wall - 0.045;
+    const y = crewDoor.at[1] + crewDoor.height / 2;
+    models['door'] = buildModel(`${def.id}.door`, (b) => {
+      if (b.lod === 2) return;
+      b.mat('paint-white').masks(0.15, 1, 0.1, 0);
+      curvedPanel(b, r, doorPhi, y, crewDoor.width + 0.06, crewDoor.height + 0.06, 0.03, 'door', 0);
+      b.mat('steel-dark');
+      b.at(radialFrame(r + 0.03, doorPhi, y - crewDoor.height * 0.05), () => box(b, 0.3, 0.03, 0.04, [0, 0.015, 0], 'door-handle'));
+    });
+  }
   const rot = (k: number): QuatTuple | null => (k === 0 ? null : [0, Math.sin((k * sector) / 2), 0, Math.cos((k * sector) / 2)]);
   const pose = (input: PoseInput, emit: PoseSink): void => {
+    // The door goes with its petal, which is drawn as if it were the first one.
+    if (leafHangs && (input.panel === null || input.panel === doorPanel)) {
+      const { p, q } = leafHangs(input);
+      emit('door', p, q);
+    }
     if (input.panel !== null) {
       emit(`panel${input.panel % variants}`, null, rot(input.panel));
       return;

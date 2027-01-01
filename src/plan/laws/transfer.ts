@@ -8,6 +8,7 @@ import type { BodyId } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { timeFromPeriapsis } from '@/core/math/conic';
+import { wrapPi } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies';
 import { hohmannTransferTime, phaseAngle } from '@/sim/nav/transfer';
@@ -21,11 +22,25 @@ export interface Aim {
   body: BodyId;
   /** Its low point there, from the centre of the body, m; for a body it comes to from inside, the high one. */
   low: number;
-  /** Normal of the plane it should fly in there, for a craft that comes along `way` (unit) with its low point at `ut` in a plane of normal `now`; null: any. */
-  wish(way: Vec3, ut: number, now: Vec3): Vec3 | null;
+  /** Normal of the plane it should fly in there, for a craft that comes along `way` (unit) with its low point at `ut`, `bend` rad short of that direction, in a plane of normal `now`; null: any. */
+  wish(way: Vec3, ut: number, now: Vec3, bend: number): Vec3 | null;
   /** m/s it takes there, with this speed at the low point and its plane this far off the wished one, rad. */
   after(speed: number, off: number): number;
+  /** m/s that is worth paying not to come so: the place it is to come down at then lies out of reach. */
+  astray?(way: Vec3, ut: number, now: Vec3, bend: number): number;
+  /** The moment near `ut` at which the place lies best for who comes so: it turns with its body, and hours decide. */
+  hour?(way: Vec3, ut: number, now: Vec3, bend: number): number;
+  /** s until it lies so again. */
+  day?: number;
+  /** When it is to be at its low point, where that is not free. */
+  at?: number;
 }
+
+/** All that arriving so costs, m/s. */
+const arriving = (aim: Aim, { way, ut, normal, bend }: Pick<Arrival, 'way' | 'ut' | 'normal' | 'bend'>, speed: number, off: number): number => aim.after(speed, off) + (aim.astray?.(way, ut, normal, bend) ?? 0);
+
+/** How far short of the way it goes out by a hyperbola has its low point, rad. */
+const bendOf = (e: number): number => (e > 1 ? Math.acos(1 / e) : 0);
 
 /**
  * What a craft aims at while it is near the body that the other one goes round: the low point alone. It meets that one half way round from
@@ -38,6 +53,8 @@ export interface Arrival {
   /** Unit vector along which it comes, the normal of its plane, and distance times level speed. */
   way: Vec3;
   normal: Vec3;
+  /** Its low point lies so far short of `way`, rad. */
+  bend: number;
   turning: number;
   /** J/kg about that body. */
   energy: number;
@@ -79,8 +96,12 @@ export function arrivalOn(o: Orbit, low: number): Arrival {
   if (o.period !== null) ut += o.period * Math.ceil((o.t0 - ut) / o.period);
   const way = e > 1 ? v3.scale(v3.addScaled(P, Q, Math.sqrt(e * e - 1)), 1 / e) : v3.scale(o.r0, -1 / o.r0m);
   const end = outward ? (o.period === null ? Infinity : p / (1 - e)) : p / (1 + e);
-  return { way, normal: W, turning: Math.sqrt(mu * p), energy: (-mu * o.alpha) / 2, low: end, ut, enters: o.t0 };
+  const bend = e > 1 ? bendOf(e) : wrapPi(Math.atan2(v3.dot(o.r0, Q), v3.dot(o.r0, P)) - Math.PI);
+  return { way, normal: W, bend, turning: Math.sqrt(mu * p), energy: (-mu * o.alpha) / 2, low: end, ut, enters: o.t0 };
 }
+
+/** A second too late counts as so many m beside the low point. */
+const PER_SECOND = 1;
 
 /**
  * What the turning of the path lacks to the wanted low point, and to the wished plane where there is one, as m of low point. Without a
@@ -91,11 +112,12 @@ function lackOf(a: Arrival, aim: Aim, mu: number, side: Vec3): number[] | null {
   if (!(speed > 0)) return null;
   const turning = aim.low * speed;
   const perMetre = Math.max(Math.abs(speed - mu / (aim.low * speed)), 0.1 * speed);
-  const wish = aim.wish(a.way, a.ut, a.normal);
+  const wish = aim.wish(a.way, aim.at ?? a.ut, a.normal, a.bend);
   const normal = unit(v3.reject(wish ?? side, a.way));
   const has = v3.scale(a.normal, a.turning);
   const lack = (v3.dot(has, normal) - turning) / perMetre;
-  return wish === null ? [lack] : [lack, v3.dot(has, v3.cross(a.way, normal)) / perMetre];
+  const aside = wish === null ? [] : [v3.dot(has, v3.cross(a.way, normal)) / perMetre];
+  return [lack, ...aside, ...(aim.at === undefined ? [] : [(a.ut - aim.at) * PER_SECOND])];
 }
 
 // ------------------------------------------------------------------------------------------------ setting a push right
@@ -133,14 +155,19 @@ const FINEST = 0.01;
 const NUDGE = [0.02, -0.02, 0.2, -0.2];
 const AXES = [v3.unitX(), v3.unitY(), v3.unitZ()];
 
+interface Shot {
+  push: Push;
+  arrival: Arrival;
+}
+
 /** The smallest change of a push that brings the path to the aim. */
-function shoot(fly: (push: Push) => Flight, start: Push, aim: Aim, mu: number): { push: Push; arrival: Arrival } | null {
+function shoot(fly: (push: Push) => Flight, start: Push, aim: Aim, mu: number): Shot | null {
   const look = (dv: Vec3, side?: Vec3): { dv: Vec3; arrival: Arrival; lack: number[]; size: number } | null => {
     const { arrival } = fly({ ut: start.ut, dv });
     const lack = arrival && lackOf(arrival, aim, mu, side ?? arrival.normal);
     return arrival && lack ? { dv, arrival, lack, size: Math.hypot(...lack) } : null;
   };
-  const answer = ({ dv, arrival }: { dv: Vec3; arrival: Arrival }): { push: Push; arrival: Arrival } => ({ push: { ut: start.ut, dv }, arrival });
+  const answer = ({ dv, arrival }: { dv: Vec3; arrival: Arrival }): Shot => ({ push: { ut: start.ut, dv }, arrival });
   let at: ReturnType<typeof look> = look(start.dv);
   for (let i = 0; i < TRIES && at !== null && at.size > CLOSE; i++) {
     const here = at;
@@ -169,16 +196,34 @@ function shoot(fly: (push: Push) => Flight, start: Push, aim: Aim, mu: number): 
   return at !== null && at.size < FOUND ? answer(at) : null;
 }
 
-/** The shortest `u` with slopes . u = -lack, for one lack or two. */
+/** So near to the hour is in time, s. */
+const IN_TIME = 1200;
+
+/** The same way made longer and shorter, until the place it is to come down at has turned to there by then. None: the hour is no matter, or it comes in time. */
+function inTheHour(fly: (push: Push) => Flight, { push, arrival }: Shot, aim: Aim, mu: number): Shot[] {
+  const { way, ut, normal, bend } = arrival;
+  if (!aim.hour || aim.day === undefined) return [];
+  const first = aim.hour(way, ut, normal, bend);
+  if (Math.abs(first - ut) < IN_TIME) return [];
+  const other = aim.hour(way, first - Math.sign(first - ut) * aim.day, normal, bend);
+  return [first, other].flatMap((at) => shoot(fly, push, { ...aim, at }, mu) ?? []);
+}
+
+/** The shortest `u` with slopes . u = -lack, for up to three lacks. */
 function leastNorm(slopes: readonly number[][], lack: readonly number[]): number[] | null {
-  let [a, b, d] = [0, 0, 0];
-  for (const [x, y = 0] of slopes) [a, b, d] = [a + x! * x!, b + x! * y, d + y * y];
-  const [f, g] = lack as [number, number?];
-  if (g === undefined) return a > 0 ? slopes.map(([x]) => (-f * x!) / a) : null;
-  const det = a * d - b * b;
-  if (!(det > 1e-12 * a * d)) return null;
-  const [l, m] = [(b * g - d * f) / det, (b * f - a * g) / det];
-  return slopes.map(([x, y]) => l * x! + m * y!);
+  const n = lack.length;
+  // (It is made of the slopes themselves: how much of each is a square system.)
+  const rows = lack.map((x, i) => [...lack.map((_, j) => slopes.reduce((sum, slope) => sum + slope[i]! * slope[j]!, 0)), -x]);
+  for (let i = 0; i < n; i++) {
+    const own = rows[i]![i]!;
+    const top = rows.slice(i).reduce((best, row) => (Math.abs(row[i]!) > Math.abs(best[i]!) ? row : best));
+    if (!(Math.abs(top[i]!) > 1e-9 * slopes.reduce((sum, slope) => sum + slope[i]! ** 2, 0)) || !Number.isFinite(own)) return null;
+    rows.splice(rows.indexOf(top), 1);
+    rows.splice(i, 0, top);
+    for (const [k, row] of rows.entries()) if (k !== i) rows[k] = row.map((x, j) => x - (row[i]! / top[i]!) * top[j]!);
+  }
+  const share = rows.map((row, i) => row[n]! / row[i]!);
+  return slopes.map((slope) => share.reduce((sum, x, i) => sum + x * slope[i]!, 0));
 }
 
 /** Moments after now at which a correction may come, s: the first for which the craft can be turned and lit. */
@@ -191,14 +236,15 @@ export function correct(s: PlanState, caps: Capabilities, w: PlanWorld, aim: Aim
   const { mu } = system.body(aim.body);
   const fly = flier(s, caps, w, own, aim, 'correct');
   const can = inTime(s, caps, w);
-  const cost = (found: NonNullable<ReturnType<typeof shoot>>): number => {
-    const { way, ut, normal, energy } = found.arrival;
-    const wish = aim.wish(way, ut, normal);
-    return v3.len(found.push.dv) + aim.after(Math.sqrt(Math.max(0, 2 * (energy + mu / aim.low))), wish ? v3.angle(wish, normal) : 0);
+  const cost = (found: Shot): number => {
+    const { way, ut, normal, energy, bend } = found.arrival;
+    const wish = aim.wish(way, ut, normal, bend);
+    return v3.len(found.push.dv) + arriving(aim, found.arrival, Math.sqrt(Math.max(0, 2 * (energy + mu / aim.low))), wish ? v3.angle(wish, normal) : 0);
   };
   for (const wait of SOON) {
     const start: Push = { ut: nowOf(s) + wait, dv: v3.zero() };
     const ways = [aim, { ...aim, wish: () => null }].flatMap((to) => shoot(fly, start, to, mu) ?? []);
+    ways.push(...ways.flatMap((shot) => inTheHour(fly, shot, aim, mu)));
     const best = ways.sort((a, b) => cost(a) - cost(b))[0];
     if (best === undefined) return null;
     if (can(best.push.ut, best.push.dv)) return best.push;
@@ -258,8 +304,16 @@ function lowPoint(mu: number, r: Vec3, v: Vec3): number {
 /** What is to be paid at the other body by who comes to it with `v`, seen from it. */
 function paid(aim: Aim, mu: number, v: Vec3, ut: number): number {
   const way = unit(v);
-  const wish = aim.wish(way, ut, unit(v3.anyOrthogonal(way)));
-  return aim.after(Math.sqrt(v3.lenSq(v) + (2 * mu) / aim.low), wish ? Math.abs(Math.asin(Math.max(-1, Math.min(1, v3.dot(wish, way))))) : 0);
+  const speed = Math.sqrt(v3.lenSq(v) + (2 * mu) / aim.low);
+  const bend = bendOf(1 + (aim.low * v3.lenSq(v)) / mu);
+  const side = unit(v3.anyOrthogonal(way));
+  // (Which way round it will go there is still free.)
+  return Math.min(
+    ...[side, v3.neg(side)].map((normal) => {
+      const wish = aim.wish(way, ut, normal, bend);
+      return arriving(aim, { way, ut, normal, bend }, speed, wish ? Math.abs(Math.asin(Math.max(-1, Math.min(1, v3.dot(wish, way))))) : 0);
+    }),
+  );
 }
 
 /** Flight times as shares of the half ellipse between the two orbits. */
@@ -382,14 +436,18 @@ function up(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
       const climb = share! * Math.sqrt((2 * mu) / v3.len(from.r));
       const level = falling(from.r, climb, its);
       if (level === null) return null;
-      const arrive = nextApsisTime(makeOrbit(aim.body, mu, from.r, level, ut), v3.len(from.r) < aim.low ? 'apoapsis' : 'periapsis', ut);
+      const path = makeOrbit(aim.body, mu, from.r, level, ut);
+      const arrive = nextApsisTime(path, v3.len(from.r) < aim.low ? 'apoapsis' : 'periapsis', ut);
       if (arrive === null) return null;
       const free = v3.addScaled(v3.scale(its, Math.cos(tilt!)), v3.cross(its, over), Math.sin(tilt!));
-      const wish = aim.wish(v3.neg(over), arrive, free);
+      const { bend } = arrivalOn(path, aim.low);
+      // (The hour is set when it leaves: a little more or less speed changes it by a day.)
+      const comes = { way: v3.neg(over), ut: aim.hour?.(v3.neg(over), arrive, free, bend) ?? arrive, normal: free, bend };
+      const wish = aim.wish(comes.way, comes.ut, free, comes.bend);
       const normal = unit(v3.reject(wish ?? free, over));
       const v = falling(from.r, climb, normal)!;
       const away = v3.add(v3.sub(v, from.v), given);
-      const after = aim.after(Math.sqrt(v3.lenSq(v) + 2 * mu * (1 / aim.low - 1 / v3.len(from.r))), wish ? v3.angle(wish, normal) : 0);
+      const after = arriving(aim, comes, Math.sqrt(v3.lenSq(v) + 2 * mu * (1 / aim.low - 1 / v3.len(from.r))), wish ? v3.angle(wish, normal) : 0);
       return {
         arrive,
         away,
@@ -655,6 +713,14 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
   const can = inTime(s, caps, w);
   const fly = flier(s, caps, w, own, aim, 'transfer');
   const exact = courses.about === own.bodyId ? lowAlone(aim) : aim;
+  /** The push of a course begun with `lead`, set exact, and to the hour where that counts. */
+  const onTime = (lead: Push): Push | null => {
+    const { mu } = system.body(aim.body);
+    const shot = shoot(fly, lead, exact, mu);
+    if (shot === null) return null;
+    const costs = ({ push, arrival }: Shot): number => v3.len(push.dv) + (aim.astray?.(arrival.way, arrival.ut, arrival.normal, arrival.bend) ?? 0);
+    return [shot, ...inTheHour(fly, shot, exact, mu)].reduce((a, b) => (costs(b) < costs(a) ? b : a)).push;
+  };
   /** The push of a choice, or the next moment at which it can be made for less than `most`; null: neither. */
   const ready = ({ manner, x: [ut, ...x] }: Choice, most: number): Leave | null => {
     const lates = LATE.filter((t) => t < (period ?? Infinity) / 8);
@@ -681,7 +747,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
       const whole = manner === direct && part === push;
       const lead = whole ? leading(fly, own, courses, push, at, found.cost) : part;
       if (lead === null) continue;
-      const made = whole ? (shoot(fly, lead, exact, system.body(aim.body).mu)?.push ?? null) : part;
+      const made = whole ? onTime(lead) : part;
       // (Where none leads there now none does some seconds later.)
       if (made === null) return null;
       if (can(made.ut, made.dv)) return { why: found.why === 'transfer' && !whole ? 'raise' : found.why, push: made, cost: found.cost };

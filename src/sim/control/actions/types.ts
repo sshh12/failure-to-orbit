@@ -24,12 +24,23 @@ export interface ActionContext {
   controlPoint(part: number | null): string | null;
 }
 
+/** Somebody's own hands: what is in their reach is known where they are. */
+export interface OwnHands {
+  /** Null when it was done, else why not. */
+  use(key: PartKey, verb: string, item: string): string | null;
+}
+
 /** What a button does. One file each; `check` changes nothing and says in a sentence why it cannot be. */
 export interface ActionHandler {
   readonly does: string;
   check(ctx: ActionContext, def: ActionDef, arg: ActionArg): string | null;
   /** Null when it was done; a stack or a joint may still say no. */
   run(ctx: ActionContext, def: ActionDef, arg: ActionArg): string | null;
+  /**
+   * What somebody does with their own hands wherever they are, on their feet or in a seat: judged by what is in their reach and not by
+   * the craft. Null when it was done, else why not.
+   */
+  byHand?(hands: OwnHands, def: ActionDef, arg: ActionArg): string | null;
 }
 
 /** The answer to what the game has a name for and no hands yet. */

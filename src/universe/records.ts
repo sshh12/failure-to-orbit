@@ -6,10 +6,11 @@
  * only while somebody needs it (`Universe.chains`), it is on no clock and it has no timer.
  */
 import type { BodyId, VehicleId } from '@/core/contracts/defs';
-import type { AccountId, PrincipalId } from '@/core/contracts/ids';
+import type { AccountId, PartKey, PrincipalId } from '@/core/contracts/ids';
 import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '@/core/contracts/net';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
+import type { HomeEffect, HomeRefusal } from '@/core/contracts/time';
 import type { IslandInput, ReservationState } from '@/sim/island';
 import type { Footing } from './footprint';
 import type { Principal } from './principal';
@@ -336,6 +337,8 @@ export interface ProposalRec extends TimeProposal {
   forVesselId: string | null;
   /** The ship whose pilots are asked, on a clock they share with everybody (the live clock, a cohort): they leave it together or not at all. Null: the bound members of the clock. */
   ofVesselId: string | null;
+  /** To come home: everybody who comes along, in whatever craft or on foot, asker included. Absent: who sits in the ship. */
+  company?: readonly PrincipalId[];
 }
 
 /** A clock. The schedule is the closed form of `clockTickAt`. */
@@ -500,14 +503,14 @@ export interface PilotRec extends Principal {
   /** The clock from whose acceptances the account was struck when its hands left the levers (`sessions.handsOff`): the acceptance stands again when they are back on the same seat. Null or absent: none. */
   lostAccepted?: string | null;
   /**
-   * THE CRAFT HE SITS IN BY THE SEAT THE DIRECTORY GAVE ("one answer to where is Bob"):
-   * the craft the `seat` input of his seat names (`sessions.seatCraftOf`), kept while he is seated - his own craft,
-   * which a dock or an undock does not change. Between the attach and the seat's stamp the island holds no seat of his
-   * (the input waits in its queue), and an undock between puts him where that input will: in the piece that holds this
-   * craft (`lineage.undock`), as the island does at the stamp. Absent: the seat names no craft (the helm's craft of a
-   * vessel of several craft of his alone).
+   * THE CRAFT THEY SIT IN BY THE SEAT THE DIRECTORY GAVE: the one the seat's `station` input names (`sessions.SeatAsked`), kept
+   * while they are seated; a dock or an undock does not change it. Until the seat's stamp the island holds no seat of theirs
+   * (the input waits in its queue), and an undock before it puts them where that input will: in the piece that holds this
+   * craft (`lineage.undock`), as the island does at the stamp. Absent: they were never seated.
    */
   seatCraft?: string;
+  /** The place the seat is at: the one that was named, else the one an island gives who names none. Counts while seated; absent: nobody can tell. */
+  seatAt?: { key: PartKey; item: string; named: boolean };
   /** The number of the station the seat is at (`Seated.number`): what they say names it, so nothing said at the last one reaches this one. */
   station: number;
 }
@@ -594,7 +597,7 @@ export type Effect =
   /** Authority over a vessel moved (6.1): serialise at `tick`, the receiver acknowledges, then steps. */
   | { kind: 'handover'; vesselId: string; from: HolderRef; to: HolderRef; epoch: number; tick: number }
   /** An island must exist (a seat, a rate at or below the physics warp, an unattended run) or is gone. */
-  | { kind: 'islandOpen'; islandId: string; clockId: string; tick: number; vesselIds: string[]; reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' }
+  | { kind: 'islandOpen'; islandId: string; clockId: string; tick: number; vesselIds: string[]; reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' | 'walk' }
   | { kind: 'islandClosed'; islandId: string; tick: number }
   /**
    * A piece of debris is in the Reduced tier from `tick`: held by the directory, stepped by
@@ -605,11 +608,11 @@ export type Effect =
   /** The clock that paces a passive vessel's fate changed (5.1): its host steps it with that clock's objects from here; null = nothing paces it (a clear orbit, at rest). */
   | { kind: 'paced'; vesselId: string; clockId: string | null }
   /**
-   * A parked vessel stands at `tick`, the live clock's, and not where its head was, `fromTick`: it came home from ahead, or its
-   * fate waited behind for somebody. Its host holds it at the state of its row there, its own time (age, craft) as it was.
-   * `turned`: it turned with its body in between, attitude and all.
+   * Parked vessels stand at `to`, the live clock's tick, and not where their heads were, `from`: a company came home from ahead, or
+   * the fate of one waited behind for somebody. Their host holds each at the state of its row there, its own time (age, craft) as it
+   * was. `turned`: it turned with its body in between, attitude and all.
    */
-  | { kind: 'home'; vesselId: string; fromTick: number; tick: number; turned?: boolean }
+  | (HomeEffect & { turned?: boolean })
   /** An object of the Reduced tier, or a passive vessel a clock paces, entered an island of that clock as a member (6.2: "admitted to that island and stepped in the Full tier there"). */
   | { kind: 'absorbed'; islandId: string; vesselId: string; tick: number }
   /** U5: contact and capture between a pair are off (`on`), the later arrival is inhibited and pushed clear with `accel` m/s^2 along the line of centres; or the pair is clear again. */
@@ -661,6 +664,8 @@ export interface TimeAnswer {
   proposalId?: string;
   /** The clock the pilot is on afterwards. */
   clockId?: string;
+  /** Why nobody came home, for whoever goes on from it (`people`: it is tried again). */
+  why?: HomeRefusal;
 }
 
 /** What a vessel a session spawns is made of, as the caller measured it (`analyzeVehicle`; never a vehicle id in engine code). */

@@ -34,10 +34,14 @@ const TRANSIENT: Record<string, string> = {
   screenWork: 'a count for an operator',
   shellLog: 'for kept screenings: a cache',
   shellSeq: 'for kept screenings: a cache',
+  towns: 'said by whoever keeps the towns',
   hostJournals: 'said by the host that is attached',
+  present: 'what the attached host sees',
   timers: 'compared as `timerByKey` (the heap holds cancelled timers too)',
   restoredAt: 'that this directory was restored, and from which batch: until `restarted` is said',
   rowWatch: 'the sets of `changed`',
+  roster: 'read of the library; what it keeps is worked out again',
+  strips: 'since when something stands on a strip: it stands there a minute more after a restart',
 };
 
 /** Members of the records that are not state, wherever they are. */

@@ -38,6 +38,8 @@ export class LiteMemory {
     readonly device: GPUDevice,
     private readonly report: (message: string) => void,
     readonly budget = LITE_MEMORY_BUDGET,
+    /** Told of every change of the sum. */
+    private readonly changed: (bytes: number) => void = () => undefined,
   ) {}
 
   /** Bytes held now. */
@@ -97,13 +99,16 @@ export class LiteMemory {
   }
 
   private forget(name: string): void {
-    this.sum -= this.held.get(name)?.bytes ?? 0;
+    const bytes = this.held.get(name)?.bytes ?? 0;
+    this.sum -= bytes;
     this.held.delete(name);
+    this.changed(-bytes);
   }
 
   private hold<T extends GPUTexture | GPUBuffer>(name: string, object: T, bytes: number): T {
     this.held.set(name, { bytes, object });
     this.sum += bytes;
+    this.changed(bytes);
     if (this.sum > this.budget && !this.told) {
       this.told = true;
       this.report(`lite renderer: ${(this.sum / 1048576).toFixed(0)} MB held of a budget of ${(this.budget / 1048576).toFixed(0)} MB (last: ${name})`);
