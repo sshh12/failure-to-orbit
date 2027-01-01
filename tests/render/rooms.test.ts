@@ -236,6 +236,19 @@ describe('the rooms of a town', () => {
     }
   });
 
+  it('who hangs outside by the thin wall or the shut door of a cab has the light of the open, from wherever one looks; in an open doorway they are on one side of it', () => {
+    const cab: Vec3 = { x: 0, y: 7.1, z: 1.6 };
+    const from = (eye: Vec3, doors: number) => seen([{ vehicle: 'heavy-lander', at: v3.zero(), more: { door: doors } }], eye, v3.normalize(v3.sub(cab, eye)), NOON);
+    for (const eye of [{ x: 8, y: 7.5, z: 1.6 }, { x: 2.5, y: 7.4, z: 9 }, { x: 2.5, y: 7.4, z: -9 }, { x: 0.3, y: 7.3, z: 1.5 }, { x: 1.5, y: 7.3, z: 1.6 }]) {
+      const s = from(eye, 0);
+      for (const chest of [{ x: 1.46, y: 7.4, z: 1.05 }, { x: 1.46, y: 7.2, z: 1.6 }, { x: 1.48, y: 7.3, z: 2.2 }]) expect(s.rooms.at(v3.sub(chest, eye)), `seen from ${JSON.stringify(eye)}`).toBe(0);
+      expect(s.rooms.eyeEv === null, 'the eye itself').toBe(eye.x > 1.4);
+    }
+    const open = from({ x: 8, y: 7.5, z: 1.6 }, 3);
+    expect(open.rooms.at({ x: 1.31 - 8, y: 7.1 - 7.5, z: 0 })).toBeGreaterThan(0);
+    expect(open.rooms.at({ x: 1.48 - 8, y: 7.1 - 7.5, z: 0 })).toBe(0);
+  });
+
   it('under a canopy it is as light as outside, by day and with the eye in the seat', () => {
     for (const [vehicle, zone, eye] of [['carrier-jet', 'cockpit', { x: 0, y: 4.6, z: 1.1 }], ['pickup', 'cab', { x: 0, y: -0.3, z: 1.4 }], ['utility-plane', 'cabin', { x: 0, y: 0.4, z: 0.4 }]] as const) {
       const s = seen([{ vehicle, at: v3.zero() }, { vehicle: 'module-hab', at: { x: 30, y: 0, z: 0 } }], eye, along, NOON);

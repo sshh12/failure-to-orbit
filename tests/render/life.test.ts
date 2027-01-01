@@ -177,6 +177,27 @@ describe.skipIf(!D)('people on a phone', () => {
     expect(seen()).toEqual([]);
   }, 60_000);
 
+  it('whoever gets into a bunk or a seat has the light of the room all the way', async () => {
+    const town = sceneOf(defs, 'window', () => GROUND);
+    for (const thing of town.snapshot.standing!.filter(({ craft }) => craft.startsWith('2-'))) {
+      const [hull] = thing.parts;
+      const shot = (at: Vec3, look: Vec3): Scene => {
+        const ann = aboard('ann', thing, hull!.instanceId, v3.toTuple(at), v3.toTuple(look), { mode: 'path' });
+        return lookFrom(town, thing, [0, -0.6, 0.5], [at.x, at.y + 0.01, at.z], [ann]);
+      };
+      for (const seat of defs.parts[hull!.def]!.form!.stations) {
+        const points = seat.paths[0]!.points.map(v3.fromTuple), ahead = v3.fromTuple(seat.look);
+        await settle(shot(points[0]!, ahead));
+        for (let i = 1; i < points.length; i++) {
+          for (let t = 0; t <= 1; t += 0.1) {
+            await s.frame(shot(v3.lerp(points[i - 1]!, points[i]!, t), ahead));
+            for (const { look } of seen()) expect(look.room, `${seat.id} of ${hull!.def}, ${t.toFixed(1)} on from point ${i}`).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+  }, 60_000);
+
   it('one’s own head is not before one’s own eyes, one’s hands and boots are', async () => {
     const deck = sceneOf(defs, 'deck', () => GROUND);
     const [boat] = deck.snapshot.standing!;

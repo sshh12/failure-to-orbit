@@ -156,9 +156,13 @@ export class LiteRooms {
     return this.rows.get(sides[0]) ?? this.rows.get(sides[1]) ?? HIDDEN;
   }
 
-  /** The row of the room a point of the eye's axes is in, or at most `slack` metres beside: what a person or a thing there is lit by. */
-  at(p: Vec3, slack = 0): number {
-    return this.rows.get(this.house.at(this.inHouse(p), slack)) ?? HIDDEN;
+  /** The row of the room a point of the eye's axes is in: what a person or a thing there is lit by. */
+  at(p: Vec3): number {
+    for (const n of this.house.around(this.inHouse(p))) {
+      const row = this.rows.get(n);
+      if (row !== undefined) return row;
+    }
+    return HIDDEN;
   }
 
   /** What burns of the lamps a room is seen to have, 0..1. */
