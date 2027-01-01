@@ -182,6 +182,8 @@ export class InProcessServer implements ServerHost {
    */
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
   readonly ended: { vesselId: string; tick: number }[] = [];
+  /** Who was let go alive by the island it was in, and when last: it goes on elsewhere, and a picture may hold it there. */
+  readonly left = new Map<string, number>();
   /**
    * A WELD THE ISLAND BROKE AGAIN: a member that came into being at a tick at which a body a weld had made lost
    * parts (the body, the new piece, the tick, and how many ticks after that body's last weld). Since
@@ -303,6 +305,10 @@ export class InProcessServer implements ServerHost {
       },
       // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
       journal: (islandId, row) => {
+        if (row.kind === 'remove') {
+          const { vesselId, reason } = row.input as { vesselId: string; reason?: string };
+          if (reason === 'left') this.left.set(vesselId, this.host.islands.get(islandId)!.island.tick);
+        }
         if (row.kind !== 'margins') return;
         this.joined = `${islandId}@${this.host.islands.get(islandId)?.island.tick}`;
         this.noteJoined(islandId);

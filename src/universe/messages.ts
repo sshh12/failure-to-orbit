@@ -21,7 +21,8 @@
  *                 THE SAMPLE IS APPLIED AT that names that one member with that one station. A replica lays it over its own
  *                 when it stands at that tick. A button goes in the `input` operation;
  *   event         `stageFired` and `legsToggled` of a member carry another pilot's stage and legs commands:
- *                 their tick is the tick the command was applied at (`inputOfCommandEvent`).
+ *                 their tick is the tick the command was applied at (`inputOfCommandEvent`). Gear without legs makes
+ *                 no such event: its button goes in the `input` operation.
  *
  * ORDER IS THE RULE: the island of an `islandEnter` holds everything that precedes it in the session's
  * stream (inputs acknowledged, operations, control frames, events); what follows it is applied on top.

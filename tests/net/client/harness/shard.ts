@@ -407,6 +407,9 @@ export class ShardRig implements WorldServer {
   get ended(): IslandRecord['ended'] {
     return this.rec.ended;
   }
+  get left(): IslandRecord['left'] {
+    return this.rec.left;
+  }
   get merges(): IslandRecord['merges'] {
     return this.rec.merges;
   }

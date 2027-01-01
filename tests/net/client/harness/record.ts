@@ -28,6 +28,7 @@ export class IslandRecord {
   readonly contactTicks = new Set<string>();
   readonly welded: { vesselId: string; tick: number; parts: number }[] = [];
   readonly ended: { vesselId: string; tick: number }[] = [];
+  readonly left = new Map<string, number>();
   readonly merges: { islandId: string; vesselId: string; tick: number; afterContact: boolean }[] = [];
   readonly events: { tick: number; event: SimEvent }[] = [];
   /** The inputs the islands took of a kind the operation carries, in the call and queued. */
@@ -63,6 +64,10 @@ export class IslandRecord {
       },
       // (Another island was taken in at the tick it stands at, and after it those aboard: whoever is sent the island of that tick is sent it with them.)
       journal: (islandId, row) => {
+        if (row.kind === 'remove') {
+          const { vesselId, reason } = row.input as { vesselId: string; reason?: string };
+          if (reason === 'left') this.left.set(vesselId, host.islands.get(islandId)!.island.tick);
+        }
         if (row.kind !== 'margins') return;
         this.joined = `${islandId}@${host.islands.get(islandId)?.island.tick}`;
         this.noteJoined(islandId);
