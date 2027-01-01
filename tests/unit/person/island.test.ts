@@ -563,6 +563,21 @@ describe('the island of a page', () => {
     expect(v3.dist(personOf(mine, 'dan').p, orbit.r)).toBeGreaterThan(30_000);
     for (const island of [theirs, mine]) expect(island.seatOf('eve')).toMatchObject({ item: 'pilot' });
   });
+
+  it('has whoever its player walks into give way as they do on the server', () => {
+    const at = siteOn(s, 'earth');
+    const [theirs, mine] = [null, 'ann'].map((page) => {
+      const island = islandAt(s, 'earth');
+      island.page = page;
+      for (const [name, x, y] of [['ann', 0, 0], ['bob', 0.1, 5]] as const) enter(island, somebody(name, { kind: 'body', body: 'earth' }, inSite(at, x, y, 0), at.up));
+      to(island, island.tick + 60);
+      ask(island, 'ann', { moveY: 1 });
+      to(island, island.tick + 6 * 120);
+      return island;
+    }) as [Island, Island];
+    expect(v3.dist(personOf(theirs, 'bob').p, inSite(at, 0.1, 5, 0))).toBeGreaterThan(0.3);
+    for (const name of ['ann', 'bob']) expect(v3.dist(personOf(mine, name).p, personOf(theirs, name).p), name).toBeLessThan(1e-3);
+  });
 });
 
 describe('the server is killed', () => {

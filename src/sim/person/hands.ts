@@ -42,15 +42,15 @@ const ofKeys = (share: number): number => {
   return key === undefined ? Math.max(-1, Math.min(1, share)) : Math.sign(share) * key;
 };
 
-/** Somebody is seen to go at their `v` and to look their way, and what they hold is not: they get the hands that take them on so. */
-export function goOn(profile: Pick<ControlProfile, 'channels'>, p: Person, { walk, run }: Pick<Stride['pace'], 'walk' | 'run'>): void {
+/** What somebody holds who is seen to go at their `v`, looking their way: the hands that take them on so. */
+export function handsOfWalker(profile: Pick<ControlProfile, 'channels'>, p: Person, { walk, run }: Pick<Stride['pace'], 'walk' | 'run'>): number[] {
   const north = facing(p);
   const [ahead, aside] = [v3.dot(p.v, north), v3.dot(p.v, v3.cross(north, p.up))];
   const fast = Math.sqrt(ahead * ahead + aside * aside);
   const runs = fast > (1 + KEYED) * walk;
   const share = (v: number): number => (fast < STROLL ? 0 : ofKeys(v / (runs ? run : walk)));
   const asked: Partial<Record<string, number>> = { moveX: share(aside), moveY: share(ahead) };
-  p.values = profile.channels.map((c) => {
+  return profile.channels.map((c) => {
     if (c.range === 'flags') return runs ? 2 ** c.flags!.indexOf('run') : 0;
     return c.id === 'turn' ? p.seenTurn : c.id === 'tilt' ? p.seenTilt : stepsOf(c, asked[c.id] ?? 0);
   });

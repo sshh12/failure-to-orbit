@@ -342,6 +342,8 @@ export function walkPerson(at: Island, tick: number, person: Person, theirs = fa
   }
   if (again(island, s, tick, person, (x) => ({ values: theirs ? values : x.before.values, since: x.since })) === null) return null;
   s.person.values = values;
+  const from = island.walks.walk(person.account).steps.find((x) => gridTicksIn(tick, x.tick, island.rate) === 0);
+  if (from !== undefined) from.after = clonePerson(person);
   return island.walks.walk(person.account).steps.filter((x) => x.tick > tick).map((x) => ({ tick: x.tick, person: clonePerson(x.after) }));
 }
 

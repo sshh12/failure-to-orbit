@@ -81,9 +81,9 @@ class Scene {
     );
   }
 
-  /** The furthest that somebody was drawn on their own page from where the server had them, m, and how many steps were compared. */
-  off(): { largest: number; compared: number } {
-    const off = this.shown.flatMap(({ key, p }) => {
+  /** The furthest that somebody was drawn on their own page from where the server had them, m, and how many steps were compared; `who`: of one page alone. */
+  off(who = ''): { largest: number; compared: number } {
+    const off = this.shown.filter(({ key }) => key.startsWith(who)).flatMap(({ key, p }) => {
       const there = this.true.get(key);
       return there === undefined ? [] : [v3.dist(there, p)];
     });
@@ -270,6 +270,50 @@ for (const { where, place, islands, within } of [
     for (const { bot } of [ann, bob]) bot.session.dispose();
   }, 120_000);
 }
+
+it('whoever walks into somebody shoves them on their page as the server does, and nobody is in the way where somebody has been', async () => {
+  const g = await Scene.new();
+  const [ann, bob] = [g.page('ann'), g.page('bob')];
+  await g.come(bob, QUAY);
+  await g.come(ann, QUAY);
+  const serverHas = (who: string): Vec3 => ({ ...[...g.world.server.host.islands.values()][0]!.island.person(who)!.person.p });
+  /** How far from there the other is on ann's page, when both stand, m. */
+  const wrong = (): number => v3.dist(ann.bot.session.replica.island!.person('bob')!.person.p, serverHas('bob'));
+  const walk = async (who: { bot: Bot; feet: Feet }, to: Vec3, seconds: number): Promise<void> => {
+    who.feet.towards(who.bot.last!, to);
+    await g.run(seconds);
+    who.feet.go(0);
+    await g.run(1);
+  };
+  // (The way a hand is turned counts from its first word.)
+  for (const { feet } of [ann, bob]) feet.go(0);
+  await g.run(0.5);
+  const [from, stood] = [serverHas('ann'), serverHas('bob')];
+  const away = v3.normalize(v3.sub(from, stood));
+  await walk(ann, v3.addScaled(from, away, 30), 2);
+  await walk(ann, stood, 4);
+  const shoved = serverHas('bob');
+  expect(v3.dist(shoved, stood)).toBeGreaterThan(0.5);
+  expect(wrong()).toBeLessThan(0.01);
+  expect(g.off('ann').largest).toBeLessThan(UNSEEN);
+
+  // He goes straight away from her, and she walks over where he was.
+  await walk(bob, v3.addScaled(shoved, v3.normalize(v3.sub(shoved, serverHas('ann'))), 30), 4);
+  expect(v3.dist(serverHas('bob'), shoved)).toBeGreaterThan(4);
+  expect(wrong()).toBeLessThan(0.01);
+  const before = serverHas('ann');
+  await walk(ann, shoved, 1.5);
+  expect(v3.dist(serverHas('ann'), before)).toBeGreaterThan(2);
+  expect(g.off('ann').largest).toBeLessThan(UNSEEN);
+
+  // He stands somewhere else by then, and there she walks into him.
+  const there = serverHas('bob');
+  await walk(ann, there, 4);
+  expect(v3.dist(serverHas('bob'), there)).toBeGreaterThan(0.5);
+  expect(wrong()).toBeLessThan(0.01);
+  console.log(`ann walked into somebody twice and was at most ${(1000 * g.off('ann').largest).toFixed(1)} mm from where the server had her, bob on his page ${(1000 * g.off('bob').largest).toFixed(0)} mm`);
+  for (const { bot } of [ann, bob]) bot.session.dispose();
+}, 60_000);
 
 it('whoever walks where ships stand about is told of them once', async () => {
   const g = await Scene.new(60, 300);
