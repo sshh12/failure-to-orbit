@@ -443,17 +443,36 @@ export function planetshineAt(point: Vec3, excludeBodyId: string | null, snapsho
   return out.slice(0, max).map(({ bodyId, dir, illuminance, angularRadius }) => ({ bodyId, dir, illuminance, angularRadius }));
 }
 
+/** A light this much weaker than the star's shows nowhere under a sky the star is up in. */
+const LOST_BY_DAY = 1e-5;
+
+/**
+ * Whether the star is up over all the ground and all the air of a body that can be seen from a point: as far round it as a line of
+ * sight goes that touches the ground and leaves the air behind it.
+ */
+function dayAllRound(b: BodySnapshot, { radius, render }: BodyDef, from: Vec3, star: BodyDef): boolean {
+  const air = render.atmosphere;
+  if (!air) return false;
+  const up = v3.sub(from, b.rRoot);
+  const reach = Math.acos(Math.min(1, radius / v3.len(up))) + Math.acos(radius / (radius + air.topAltitude));
+  return v3.angle(up, b.sunDir) + reach + Math.asin(Math.min(1, star.radius / b.sunDistance)) < Math.PI / 2;
+}
+
 /**
  * The planetshine of a frame, per receiver (FrameUniformExtras.shine): one list for each frame body in the
  * frame's order (`frameIds`, frame/bodies.ts), evaluated at the body's centre with the body itself excluded
- * (none for the star), lists of none up to SHINE_RECEIVERS - 1, and last the list for free space at the
+ * (none for the star, and none for a body by whose day it is lost: the shaders ask nothing then), lists of none up to
+ * SHINE_RECEIVERS - 1, and last the list for free space at the
  * camera (the nearest body excluded while the camera is lower than half its radius above it).
  */
 export function frameShine(frameIds: readonly string[], snapshot: SimSnapshot, defs: DefLibrary, cameraRoot: Vec3): ShineLight[][] {
   const shine: ShineLight[][] = [];
+  const star = defs.bodies[snapshot.starId];
   for (const id of frameIds.slice(0, MAX_BODIES)) {
     const b = snapshot.bodies.find((x) => x.id === id);
-    shine.push(!b || id === snapshot.starId ? [] : planetshineAt(b.rRoot, id, snapshot, defs));
+    const lights = !b || id === snapshot.starId ? [] : planetshineAt(b.rRoot, id, snapshot, defs);
+    const day = lights.length > 0 && star?.emission && dayAllRound(b!, defs.bodies[id]!, cameraRoot, star) ? star.emission.illuminance * (star.emission.refDistance / b!.sunDistance) ** 2 : 0;
+    shine.push(lights.filter((l) => luma(l.illuminance) > LOST_BY_DAY * day));
   }
   while (shine.length < SHINE_RECEIVERS - 1) shine.push([]);
   const near = nearestBody(cameraRoot, snapshot, defs);

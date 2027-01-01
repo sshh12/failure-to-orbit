@@ -29,7 +29,12 @@ async function sky(moonUp: number, phase = 0) {
     const camera = { positionRoot: { x: R + altitude, y: 0, z: 0 }, fovY: 50 * RAD, qViewToRoot: quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, (turn - 90) * RAD) } as unknown as CameraState;
     return shineOnAir(frameShine(ids, snapshot, defs, camera.positionRoot), ids, snapshot, defs, camera, 16 / 9) ?? undefined;
   };
-  return { at };
+  /** What lights the Earth beside its star in a picture from so many metres over a place that has the Sun so many degrees up. */
+  const second = (altitude: number, sunUp: number) => {
+    const across = v3.normalize(v3.reject(toMoon, sunDir));
+    return frameShine(ids, snapshot, defs, v3.scale(v3.add(v3.scale(sunDir, Math.sin(sunUp * RAD)), v3.scale(across, Math.cos(sunUp * RAD))), R + altitude))[0]!.map((l) => l.bodyId);
+  };
+  return { at, second };
 }
 
 describe('a moonlit night', () => {
@@ -50,6 +55,13 @@ describe('a moonlit night', () => {
       expect(before - ev, `${km} km`).toBeLessThan(0.25);
       before = ev;
       if (km >= 30) expect(ev, `${km} km`).toBeLessThan(EV_DARK_FLOOR + 0.1);
+    }
+  });
+
+  it('by day costs nothing: no picture that has nothing but day in it asks for the light of a moon, and every other does', async () => {
+    const { second } = await sky(90, 90);
+    for (const [altitude, sunUp, asks] of [[2, 60, false], [2, 15, false], [12e3, 30, false], [2, 5, true], [2, -20, true], [400e3, 40, false], [400e3, 20, true], [3e7, 90, true]] as const) {
+      expect(second(altitude, sunUp), `${altitude} m, the Sun at ${sunUp} degrees`).toEqual(asks ? ['moon'] : []);
     }
   });
 
