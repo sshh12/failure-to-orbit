@@ -7,11 +7,12 @@
  */
 import type { FrameRef } from '@/core/contracts/frames';
 import type { Person, PersonDoc } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { frameIn, type Island, type IslandInput, orbitOf, railsStateAt } from '@/sim/island';
 import { clonePerson, encodePerson } from '@/sim/person/codec';
-import { placeIn, sameFrame } from '@/sim/person/frames';
+import { placeIn } from '@/sim/person/frames';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { findPart } from '@/sim/vessel/ids';
 import { structureOf, type Vessel } from '@/sim/vessel';

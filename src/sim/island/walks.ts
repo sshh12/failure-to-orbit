@@ -6,10 +6,10 @@
  */
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonBody, PersonHold } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { handsOf, heldTo, newHands } from '../person/hands';
-import { sameFrame } from '../person/frames';
 import { hurtBy } from '../person/modes/down';
 import { clonePerson } from '../person/codec';
 import { structureOf } from '../vessel';

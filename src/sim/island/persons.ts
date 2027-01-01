@@ -9,12 +9,13 @@
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Person, PersonOp, PersonRules } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Profile } from '../control/stations';
 import { decodePerson } from '../person/codec';
-import { handOver, sameFrame } from '../person/frames';
+import { handOver } from '../person/frames';
 import { handsOf, heldTo, letGoOf, newHands } from '../person/hands';
 import { setUp } from '../person/heading';
 import { begin, gettingUp, letGo, partFrame, stationOf, wayIn, wayOut } from '../person/hold';

@@ -4,8 +4,9 @@
  */
 import type { FrameRef, FrameState } from '@/core/contracts/frames';
 import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
+import { sameFrame } from '@/core/form/frame';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { fly, frameOfTheLoose, handOver, placeIn, sameFrame, speedIn } from './frames';
+import { fly, frameOfTheLoose, handOver, placeIn, speedIn } from './frames';
 import { headingOf, look, setUp, uprightIn } from './heading';
 import { air } from './modes/air';
 import { down, fallDown } from './modes/down';
