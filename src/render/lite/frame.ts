@@ -10,7 +10,8 @@ import { mat3, mat4, v3, type Mat4, type Vec3 } from '@/core/math';
 import { frameBodyIds } from '../core/frame/bodies';
 import { RestTracker } from '../core/frame/rest';
 import { buildBodyPoses, buildProjection, buildStandingPoses, buildVesselPoses, cameraBasis, lensShiftOf, nearestBody, planetshineAt, sunAt, sunVisibilityAt } from '../core/frame/math';
-import { evFor, Eye, luxOn, type EmitterHint } from '../shared/exposure';
+import { ADAPT_ROOM, evFor, exposureFromEv100, Eye, luxOn, shownAt, type EmitterHint } from '../shared/exposure';
+import type { Outdoors } from '../shared/lamps';
 import { Air } from './air';
 import type { LiteView } from './meshes';
 import { FRAME_FIELDS, LITE_LIGHTS } from './shaders';
@@ -30,6 +31,11 @@ export const SHADOW_SIZE = 1024;
 const FRAME_BODIES = 8;
 /** Metres round an eye in a cabin that are the cabin. */
 const CABIN_REACH = 3.5;
+/** An eye that is somewhere else than it was by more than this has not walked there, m. */
+const A_STEP = 2;
+/** The shadow map of an eye in a room: so far before it and so wide that the walls between it and the Sun are in it, m. */
+const ROOM_AHEAD = 6;
+const ROOM_SHADOW = 20;
 /** Radius of a star's disc, px. */
 export const STAR_PIXELS = 1.35;
 
@@ -40,17 +46,21 @@ const smooth = (a: number, b: number, x: number): number => {
 const peak = (c: readonly number[]): number => Math.max(c[0]!, c[1]!, c[2]!);
 
 export interface FrameLight {
+  /** What the open is shown at. */
   exposure: number;
+  ev100: number;
   /** Illuminance of the Sun before anything is in its way, lux. */
   sunLux: number;
   /** Body whose air the frame shows, its air, and the eye's height over it. */
   air: { def: BodyDef; pose: BodyPose; air: Air; height: number } | null;
   near: { def: BodyDef; pose: BodyPose; altitude: number } | null;
+  /** What comes to a doorway or a window from outside. */
+  out: Outdoors;
 }
 
 export class LiteFrames {
   readonly data = new Float32Array(FRAME_FLOATS);
-  readonly light: FrameLight = { exposure: 0, sunLux: 0, air: null, near: null };
+  readonly light: FrameLight = { exposure: 0, ev100: 0, sunLux: 0, air: null, near: null, out: { around: [0, 0, 0], sun: [0, 0, 0], sunDir: { x: 0, y: 0, z: 1 } } };
   readonly view: LiteView = { forward: { x: 1, y: 0, z: 0 }, cone: 1, scale: 1000, shadow: null };
   readonly hints: EmitterHint[] = [];
   readonly eye = new Eye();
@@ -58,6 +68,12 @@ export class LiteFrames {
   canvasScale = 1;
   /** The lamps that light the scene at once, of the most there is room for. */
   lamps = LITE_LIGHTS;
+  /** EV100 at which the room the eye is in shows as day, as the frame before has found it; null: it is in none. */
+  room: number | null = null;
+  /** The eye has come out of a room and is not used to the open yet. */
+  private leaving = false;
+  /** The last frame began another shot: what it found of the room the eye is in is for this one. */
+  private fresh = false;
   private lampLux = 0;
   private previous: { snapshot: SimSnapshot; camera: CameraState; viewProj: Mat4; key: string; altitude: number } | null = null;
   private readonly airs = new Map<string, Air>();
@@ -96,9 +112,13 @@ export class LiteFrames {
     const vesselById = new Map<string, VesselPose>([...vessels, ...standing].map((v) => [v.id, v]));
     const sun = sunAt(camera.positionRoot, snapshot, this.defs);
     const near = nearestBody(camera.positionRoot, snapshot, this.defs);
-    const key = `${camera.mode}|${camera.kind}|${camera.insideVesselId}|${camera.focusBodyId}|${near?.def.id}`;
+    const key = `${camera.mode}|${camera.focusBodyId}|${near?.def.id}`;
     const altitude = Math.max(near?.altitude ?? 1e9, 1);
-    const cut = !this.previous || this.previous.key !== key || Math.abs(Math.log(altitude / this.previous.altitude)) > 1.5;
+    // (Who walks through a door is inside from one frame to the next, and their eye takes its time.)
+    const other = camera.kind !== before.camera.kind || camera.insideVesselId !== before.camera.insideVesselId;
+    const shot = !this.previous || this.previous.key !== key || Math.abs(Math.log(altitude / this.previous.altitude)) > 1.5 || (other && v3.dist(camera.positionRoot, before.camera.positionRoot) > A_STEP);
+    const cut = shot || this.fresh;
+    this.fresh = shot;
     this.meter(snapshot, camera, sun, byId, near, vesselById.get(camera.insideVesselId ?? camera.focusVesselId ?? ''), realDt, cut, override);
     const frame: FrameContext = {
       frameIndex: this.index,
@@ -127,9 +147,9 @@ export class LiteFrames {
       sun,
       sunShare: snapshot.starId ? sunVisibilityAt(camera.positionRoot, snapshot, this.defs, sun) : 1,
       exposure: this.light.exposure,
-      ev100: this.eye.ev,
+      ev100: this.light.ev100,
       cabinExposure: this.light.exposure,
-      cabinEv100: this.eye.ev,
+      cabinEv100: this.light.ev100,
       qualityScale: 1,
       observers,
       lights: [],
@@ -183,8 +203,14 @@ export class LiteFrames {
     const fill = shine / (4 * Math.PI) + (camera.fillLight * E) / Math.PI;
 
     const lux = luxOn({ sun: { lux: E, share: lit, height: mu }, altitude: height, sky: up, ground, fill, lamps: this.lampLux, inView: this.sunlitInView(camera, sun, poses, E) });
-    this.eye.see(evFor(lux, this.hints), camera, dt, cut, override);
-    const e = (L.exposure = this.eye.exposure);
+    const open = evFor(lux, this.hints);
+    const indoors = this.room !== null;
+    this.leaving = indoors || (this.leaving && shownAt(this.eye.ev, this.eye.target) !== this.eye.ev);
+    this.eye.see(this.room ?? open, camera, dt, cut, override, this.leaving ? ADAPT_ROOM : null);
+    L.ev100 = this.leaving && override === null ? shownAt(this.eye.ev, indoors ? open : this.eye.target) : this.eye.ev;
+    const e = (L.exposure = exposureFromEv100(L.ev100));
+    const around = [0, 1, 2].map((i) => ((horizon[i]! + ground[i]!) / 2) * E + fill) as [number, number, number];
+    L.out = { around, sun: [lit[0]! * E, lit[1]! * E, lit[2]! * E], sunDir: sun.dirRoot };
 
     const put = (name: Field, x: number, y: number, z: number, w: number): void => void F.set([x, y, z, w], OFFSET[name]);
     const colour = (name: Field, c: readonly number[], k: number, w: number): void => put(name, c[0]! * k, c[1]! * k, c[2]! * k, w);
@@ -259,7 +285,7 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
-    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, frame.sunShare], OFFSET.page);
+    F.set([this.canvasScale, frame.camera.kind === 'interior' && this.room === null ? CABIN_REACH : 0, frame.sunShare], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;
@@ -278,7 +304,10 @@ export class LiteFrames {
     const id = camera.insideVesselId ?? camera.focusVesselId;
     const vessel = id ? frame.snapshot.vessels.find((v) => v.id === id) : undefined;
     const pose = id ? frame.vesselPose(id) : undefined;
-    if (camera.kind === 'interior') {
+    if (this.room !== null) {
+      centre = v3.scale(forward, ROOM_AHEAD);
+      radius = ROOM_SHADOW;
+    } else if (camera.kind === 'interior') {
       centre = v3.scale(forward, 2);
       radius = 8;
     } else if (vessel && pose) {
