@@ -846,7 +846,18 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** The page is hidden, or shown again. A session that only looks on is left meanwhile. */
   away(on: boolean): void {
     this.live();
+    if (on) this.letGo();
     this.link.away(on);
+  }
+
+  /**
+   * NOBODY'S HANDS ARE ON THE CONTROLS FROM HERE, AND NO FRAME COMES THAT COULD SAY SO: the server would hold the last push for as long
+   * as the line stands. What springs back does it now, before the page may be stopped; a throttle stays where it was left.
+   */
+  private letGo(): void {
+    this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: this.latched.throttle };
+    this.oneself.letGo();
+    if (this.ended === null && this.client.phase === 'online') this.stateHand();
   }
 
   touch(): void {

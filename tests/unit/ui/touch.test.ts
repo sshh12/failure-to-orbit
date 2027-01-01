@@ -142,6 +142,31 @@ describe('a rocket in the hands', () => {
     t.game.stop();
   });
 
+  it('is told what is left to do when the clamps hold: more throttle too, unless the lever is up by then', async () => {
+    const { t } = await open(PAD);
+    const said = (): string => page!.uiRoot.querySelector('.toasts')!.written();
+    const held = (): boolean => /clamps held/.test(said());
+    /** Fires the stage at half throttle; `upAfter`: the lever goes up so many frames later. */
+    const fire = async (upAfter: number): Promise<number> => {
+      t.game.setTestControls({ throttle: 0.5 });
+      await page!.frames(70);
+      await t.tap('main');
+      let frames = 0;
+      for (; frames < 600 && !held(); frames++) {
+        if (frames === upAfter) t.game.setTestControls({ throttle: 1 });
+        await page!.frames(1);
+      }
+      expect(held()).toBe(true);
+      return frames;
+    };
+    const took = await fire(Infinity);
+    expect(said()).toMatch(/Set full throttle and fire the stage again\./);
+    expect(await page!.until(() => !held(), 3000)).toBe(true);
+    await fire(took - 3);
+    expect(said()).toMatch(/shut them down\. Fire the stage again\./);
+    t.game.stop();
+  });
+
   it('names what is on the glass where a desk names keys, and lights the control it speaks of', async () => {
     const { t } = await open(PAD);
     const guide = page!.uiRoot.querySelector('[data-testid="guide"]')!;

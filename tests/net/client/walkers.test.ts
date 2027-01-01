@@ -208,6 +208,33 @@ it.each([
   ann.bot.session.dispose();
 });
 
+it('whoever puts the page away in the middle of a walk stands still there, and walks on when it is taken out again', async () => {
+  const g = await Scene.new();
+  const ann = g.page('ann');
+  await g.come(ann, QUAY);
+  const there = (): Person => [...g.world.server.host.islands.values()][0]!.island.person('ann')!.person;
+  const away = (on: boolean): void => {
+    ann.bot.hidden = on;
+    ann.bot.session.away(on);
+  };
+  ann.feet.go(1, 0, 9000);
+  await g.run(1);
+  const began = { ...there().p };
+  const looks = there().seenTurn;
+  away(true);
+  await g.run(1);
+  const stood = { ...there().p };
+  expect(v3.dist(stood, began)).toBeLessThan(1);
+  await g.run(5);
+  expect(v3.dist(there().p, stood)).toBeLessThan(1e-3);
+  expect(there().seenTurn).toBe(looks);
+  away(false);
+  ann.feet.go(1);
+  await g.run(3);
+  expect(v3.dist(there().p, stood)).toBeGreaterThan(1);
+  ann.bot.session.dispose();
+});
+
 // (Up to a kilometre apart they are in one island, and beyond it each in their own.)
 for (const { where, place, islands, within } of [
   { where: 'beside each other', place: 'quay', islands: 1, within: 0.01 },
