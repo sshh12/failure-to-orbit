@@ -68,6 +68,7 @@ import { LaneExecutor } from './lanes';
 import { WantedOut } from './out/documents';
 import { IslandOut, SlowOut } from './out/island';
 import { NearOut } from './out/near';
+import { PersonsOut } from './out/persons';
 import { Beat, type Out, type ShardSession } from './out/out';
 import { RecordsOut } from './out/records';
 import { seedVessels } from './seed';
@@ -312,6 +313,8 @@ export class ShardCore {
   private readonly hostCmds = new Map<string, Map<number, { cmdId: number; awaited: boolean }>>();
   /** Per account, the host's number of each lever sample the island took -> the client's own number of it (the newest `HOST_SEQS_KEPT`). */
   private readonly hostSeqs = new Map<string, Map<number, number>>();
+  /** The client's number of the newest sample of its hands that was dealt with, whatever came of it. */
+  private readonly heard = new WeakMap<ShardSession, number>();
   /**
    * THE ACCOUNTS WITH NO SESSION, by the up-time their last one ended (`lost`, not taken over): THEIR `hostSeqs` AND
    * `hostCmds` GO ONCE THE RECONNECT GRACE HAS PASSED WITH NONE BACK (`forgetGone`; review 2's finding 9: they were kept for
@@ -724,7 +727,7 @@ export class ShardCore {
     this.wantedOut = new WantedOut({ structure: stream.structures.source, ...this.towns.sources });
     this.towns.onChange = (change) => this.wantedOut.changed(change);
     this.towns.onState = (id) => this.wantedOut.stirred(id);
-    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new SlowOut(stream), this.records];
+    this.outs = [this.wantedOut, this.islandOut, new NearOut(stream, () => this.rules.limits, this.wantedOut), new PersonsOut(stream, () => this.rules.limits, (s) => this.heard.get(s) ?? 0), new SlowOut(stream), this.records];
     return stream;
   }
 
@@ -873,6 +876,8 @@ export class ShardCore {
     this.acksTold.delete(m.session);
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
     if (!this.byAccount.has(s.accountId)) this.accountsGone.set(s.accountId, this.time.upMs());
+    // (Its page knows nobody when it is back: what befalls those it saw is kept for nobody until then.)
+    this.stream.meetsAnew(s.accountId);
     // Declared at once unless another session of the account took this one over (U16; D84, D89): the latches
     // and the grace begin, a waiting launch request is passed over.
     this.dir.lost(m.session, m.over);
@@ -972,8 +977,8 @@ export class ShardCore {
   }
 
 
-  private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null): void {
-    this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null });
+  private answer(s: ShardSession, cmdId: number, refused: string | null, appliedTick: number | null = null, founded?: string): void {
+    this.gate.hold({ t: 'cmd', session: s.n, cmdId, ok: refused === null, appliedTick, reason: refused, alternative: null, ...(founded === undefined ? {} : { founded }) });
   }
 
   /** A goal is given, held, taken up again or called off; how its plan went is told with the goals. */
@@ -998,7 +1003,7 @@ export class ShardCore {
     if (ask.kind === 'settlement') {
       const answer = this.towns.ask(s.accountId, ask.settlement, ask.op);
       this.dir.shipsDue(s.n);
-      return this.answer(s, m.cmdId, answer.ok ? null : answer.reason);
+      return answer.ok ? this.answer(s, m.cmdId, null, null, ask.op.op === 'found' ? answer.settlement : undefined) : this.answer(s, m.cmdId, answer.reason);
     }
     if (ask.kind === 'thing' || ask.kind === 'crew' || ask.kind === 'claim') {
       const done = this.dir.manage(s.accountId, ask);
@@ -1102,6 +1107,8 @@ export class ShardCore {
     switch (m.type) {
       case 'input': {
         const pilot = u.pilots.get(s.accountId);
+        const newest = m.samples.at(-1);
+        if (newest !== undefined) this.heard.set(s, newest.seq);
         if (!pilot || (pilot.vesselId === null && !this.host.walks(s.accountId))) {
           this.inputCounts.noSeat += m.samples.length;
           for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq, reason: 'refused' });

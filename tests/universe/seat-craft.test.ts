@@ -41,7 +41,6 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     rg.u.account('ann');
     rg.u.account('bob');
     rg.host.enter(pair, rg.earth, rg.u.liveTick());
@@ -98,7 +97,6 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     for (const a of ['ann', 'bob', 'carol']) rg.u.account(a);
     rg.host.enter(pair, rg.earth, rg.u.liveTick());
     rg.u.connect('carol', 'CAROL');
@@ -136,7 +134,6 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     rg.u.account('ann');
     rg.u.account('bob');
     rg.host.enter(pair, rg.earth, rg.u.liveTick());

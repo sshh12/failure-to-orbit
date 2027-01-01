@@ -56,7 +56,6 @@ describe('what the host says of a queued input is what the island does with it (
     pair.w = v3.zero();
     pair.hold = null;
     pair.surface = 'none';
-    pair.anchor = null;
     for (const id of [FERRY_PORT, STATION_PORT]) armPort(pair, pair.parts.findIndex((p) => p.instanceId === id), true);
     rg.u.account('ann');
     rg.u.account('bob');

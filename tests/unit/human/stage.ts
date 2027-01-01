@@ -183,7 +183,7 @@ export function show(scene: Scene, people: Record30, w: Watch, see: (p: Picture)
       const place = oneself.place();
       if (place !== null) oneself.handOf(place);
     }
-    let told = oneself.people(snapshot, tick / TICKS - t)[0];
+    let told = oneself.body(snapshot, tick / TICKS - t) ?? undefined;
     if (told === undefined) continue;
     told = w.as?.(told, t) ?? told;
     const carrier = (ref: FrameRef): Carrier | null => {

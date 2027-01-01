@@ -52,6 +52,7 @@ import { PilotSeat, type SeatHost } from '@/sim/view/seat';
 import { comOf, situationOf } from '@/sim/view/snapshot';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, settleRequests, warmStartSurface } from '@/sim/island/start';
 import { Standing } from '@/sim/world/standing';
+import { landed } from '@/sim/support/hold';
 import { UniverseHost, type HostFate, type HostedIsland } from '@/universe/host';
 import { ObjectivesObserver, vesselOfCraft } from '@/universe/objectives';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
@@ -873,7 +874,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   /** Where every other vessel of the session that is held on the surface of `bodyId` stands (the objectives' "left on the surface"). */
   private *restingOn(bodyId: string, exceptVesselId: string): Iterable<Vec3> {
     for (const v of this.roster) {
-      if (v.id === exceptVesselId || v.hold === null) continue;
+      if (v.id === exceptVesselId || !landed(v)) continue;
       const e = this.view.entry(v);
       if (e && e.bodyId === bodyId) yield v.r;
     }

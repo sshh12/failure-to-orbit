@@ -393,8 +393,8 @@ export class ServerSession {
   }
 
   /** The answer to an act, a time request, whatever was managed, or an exit. */
-  commandResult(cmdId: number, ok: boolean, appliedTick: number | null, reason: string | null, alternative: Extract<ServerMessage, { type: 'commandResult' }>['alternative'] = null): void {
-    this.answer(cmdId, { type: 'commandResult', cmdId, ok, appliedTick, reason, alternative });
+  commandResult(cmdId: number, ok: boolean, appliedTick: number | null, reason: string | null, alternative: Extract<ServerMessage, { type: 'commandResult' }>['alternative'] = null, founded?: string): void {
+    this.answer(cmdId, { type: 'commandResult', cmdId, ok, appliedTick, reason, alternative, ...(founded === undefined ? {} : { founded }) });
   }
 
   /** The pilot's clock changed (the stamp windows and the margin are measured on it). */

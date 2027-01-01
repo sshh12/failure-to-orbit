@@ -65,8 +65,8 @@ describe(`a touchdown, a stand of ${STAND} s and a lift-off, behind 150 ms (${ON
         const island = world.server.host.islands.get(islandId)?.island;
         const v = island?.member(craft.vesselId)?.vessel;
         if (!island || !v) return;
-        if (v.hold === 'asleep' && holds.slept === null) holds.slept = island.tick;
-        if (v.hold !== 'asleep' && holds.slept !== null && holds.woke === null) holds.woke = island.tick;
+        if (v.hold?.kind === 'asleep' && holds.slept === null) holds.slept = island.tick;
+        if (v.hold?.kind !== 'asleep' && holds.slept !== null && holds.woke === null) holds.woke = island.tick;
       },
     });
     await world.seat(bot, craft.vesselId);

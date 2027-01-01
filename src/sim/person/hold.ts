@@ -10,6 +10,7 @@ import type { FrameRef } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Person, PersonHold, PersonRules } from '@/core/contracts/person';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { onFeet } from './afloat';
 
 /** Seconds of getting up from the ground, and of climbing off a ladder. */
 const GET_UP = 1.2;
@@ -45,10 +46,10 @@ export function letGo(p: Person): void {
 
 /** Onto a timed line. The person is in the frame it is given in already. */
 export function begin(p: Person, hold: PersonHold): void {
+  onFeet(p);
   p.mode = 'path';
   p.hold = hold;
   p.v = v3.zero();
-  p.q = null;
   p.timers.still = p.timers.tip = 0;
 }
 

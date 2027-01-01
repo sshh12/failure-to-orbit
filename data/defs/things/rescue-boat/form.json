@@ -85,6 +85,7 @@
     { "id": "tow-stern", "at": [0, -14.3, 2.5], "out": [0, -1, 0], "cls": "tow-ship", "size": 0.2 }
   ],
   "marks": [
+    { "id": "overboard", "at": [0, -11.5, 2.3] },
     { "id": "searchlight", "on": "searchlight", "at": [0, 0.2, 0], "out": [0, 1, 0] },
     { "id": "exhaust-l", "at": [-1.6, -15.75, 0.1], "out": [0, -1, 0] },
     { "id": "exhaust-r", "at": [1.6, -15.75, 0.1], "out": [0, -1, 0] },

@@ -50,7 +50,6 @@ export function orbiter(defs: DefLibrary, craftId: string, stagesFired: number, 
   vessel.q = quat.identity();
   vessel.hold = null;
   vessel.surface = 'none';
-  vessel.anchor = null;
   return vessel;
 }
 

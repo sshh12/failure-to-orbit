@@ -7,7 +7,7 @@ export const antenna: KindOf<'antenna'> = {
   fields: () => [fast('deployed', 'bool')],
   set: {
     settle(vessel) {
-      for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'antenna') m.deployed = !p.shielded && vessel.hold !== 'clamps';
+      for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'antenna') m.deployed = !p.shielded && vessel.hold?.kind !== 'clamps';
     },
   },
 };
