@@ -2,14 +2,15 @@
  * AudioListener and LOD observers derived from the presented camera.
  */
 import type { AudioListener } from '@/core/contracts/audio';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { CameraState, LodObserver } from '@/core/contracts/render';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { quat } from '@/core/math/quat';
-import { v3 } from '@/core/math/vec3';
+import { quat, type Quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { bodyById, vesselComRoot, viewForward, viewUp } from './cameraMath';
+import { bodyUnder, isSeated, vesselOfFrame } from './looker';
 
 /** Vessels closer than this to a surface are LOD observers (terrain under the gear at full detail). */
 export const OBSERVER_SURFACE_DISTANCE = 2000;
@@ -79,22 +80,48 @@ export function pressureAtCamera(defs: DefLibrary, s: SimSnapshot, v: VesselSnap
   return v.aero.pressure * Math.exp(-(hEye - hVessel) / H);
 }
 
-export function buildAudioListener(defs: DefLibrary, s: SimSnapshot, camera: CameraState): AudioListener {
+/** Static pressure of a body's own air so far above its reference radius, Pa. */
+export type AirOfBody = (body: BodyDef, height: number) => number;
+
+interface Ears {
+  /** In ROOT. */
+  p: Vec3;
+  q: Quat;
+  /** The vessel they are in, or on the outside of. */
+  inside: string | null;
+  on: string | null;
+}
+
+/** Where the ears are with no vessel in view: where the view is. Somebody with the map open is not up there: they hear on where they stand. */
+function earsOf(s: SimSnapshot, camera: CameraState): Ears {
+  const { viewer } = s;
+  if (camera.kind === 'map' && viewer?.person) {
+    const aboard = vesselOfFrame(s, viewer.frame)?.id ?? null;
+    const [inside, on] = viewer.person.zone === null ? [null, aboard] : [aboard, null];
+    return { ...viewer.eyeRoot, inside, on };
+  }
+  return { p: camera.positionRoot, q: camera.qViewToRoot, inside: camera.insideVesselId, on: camera.kind === 'external' ? camera.focusVesselId : null };
+}
+
+/** `air` is asked when no vessel is in view that states the pressure about it; without it there is none. */
+export function buildAudioListener(defs: DefLibrary, s: SimSnapshot, camera: CameraState, air?: AirOfBody): AudioListener {
   // The listener is stated about the vessel the view FOLLOWS (`followedVesselId`): the craft the viewer sits in, and
   // also one that is only watched (a craft that was left, a piece of debris): the flight world is heard about it.
   const v = followedVesselOf(s);
   if (!v) {
-    // No vessel to be heard from (the menu, a spectator with nothing in view): the listener is the camera itself, in
-    // ROOT axes, attached to nothing and in no air.
+    // Somebody on foot, a watcher, the menu: the listener is told in ROOT.
+    const { p, q, inside, on } = earsOf(s, camera);
+    const id = bodyUnder(s, (b) => defs.bodies[b]?.radius ?? 0, p);
+    const body = defs.bodies[id];
     return {
       mode: camera.mode,
       kind: camera.kind,
-      insideVesselId: null,
-      attachedVesselId: null,
-      positionVes: v3.zero(),
-      forwardVes: viewForward(camera.qViewToRoot),
-      upVes: viewUp(camera.qViewToRoot),
-      ambientPressure: 0,
+      insideVesselId: inside,
+      attachedVesselId: on,
+      positionVes: v3.clone(p),
+      forwardVes: viewForward(q),
+      upVes: viewUp(q),
+      ambientPressure: air && body ? air(body, v3.dist(p, bodyById(s, id).rRoot) - body.radius) : 0,
     };
   }
   const rel = v3.sub(camera.positionRoot, v.rRoot);
@@ -111,14 +138,22 @@ export function buildAudioListener(defs: DefLibrary, s: SimSnapshot, camera: Cam
   };
 }
 
+/** A camera further than this from the body of whoever looks leaves them behind: the ground under their feet is kept as it is, m. */
+const BESIDE_THEM = 20;
+
 /**
- * The camera plus every vessel within OBSERVER_SURFACE_DISTANCE of a surface (as `vesselGroundObserver`) that
- * the view is about (the craft the viewer sits in, the craft it follows) or that the camera is within
- * OBSERVER_CAMERA_RANGE of. The active vessel uses its radar altitude; other vessels the TerrainProvider when
- * given, else their height above the body's datum sphere.
+ * The camera, the body of whoever looks when that is elsewhere (but not in a seat of the craft the view is about, which is
+ * here for itself), and every vessel within OBSERVER_SURFACE_DISTANCE of a surface (as `vesselGroundObserver`) that the view is
+ * about (the craft the viewer sits in, the craft it follows) or that the camera is within OBSERVER_CAMERA_RANGE of. The active
+ * vessel uses its radar altitude; other vessels the TerrainProvider when given, else their height above the body's datum sphere.
  */
 export function buildLodObservers(defs: DefLibrary, s: SimSnapshot, camera: CameraState, terrain?: TerrainProvider): LodObserver[] {
   const out: LodObserver[] = [{ positionRoot: v3.clone(camera.positionRoot), radiusBias: 0 }];
+  const { viewer } = s;
+  // (The terrain takes the first few observers: none is spent on ground that the craft in view keeps anyway.)
+  const seatIn = viewer && isSeated(viewer) ? vesselOfFrame(s, viewer.frame) : null;
+  const kept = seatIn !== null && (seatIn.id === s.activeVesselId || seatIn.id === s.followedVesselId);
+  if (viewer?.person && !kept && v3.dist(viewer.eyeRoot.p, camera.positionRoot) > BESIDE_THEM) out.push({ positionRoot: v3.clone(viewer.eyeRoot.p), radiusBias: 0 });
   for (const v of s.vessels) {
     const body = defs.bodies[v.bodyId];
     if (!body) continue;

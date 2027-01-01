@@ -230,8 +230,8 @@ export class Oneself {
     const [ahead, up] = [quat.rotate(body.q, v3.unitX()), quat.rotate(body.q, v3.unitZ())];
     const over = this.h.rules()!.size.eye - hipsOver(person);
     // (Afloat the body comes after the head: what is left of the pitch is on its way.)
-    const [s, c] = [Math.sin(me.pitch), Math.cos(me.pitch)];
-    return { p: v3.addScaled(body.p, up, over), q: looking(v3.addScaled(v3.scale(ahead, c), up, s), up) };
+    // (Told by the shoulders and not by the look, which is along the body itself for who looks straight up or down.)
+    return { p: v3.addScaled(body.p, up, over), q: quat.mul(looking(ahead, up), quat.fromAxisAngle(v3.unitX(), me.pitch)) };
   }
 
   /** Which way they face over the ground, rad clockwise from north. */
