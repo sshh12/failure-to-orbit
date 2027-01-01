@@ -107,8 +107,8 @@ export class TileNode {
   itemCount = 0;
   /** Request priority of the current frame (streaming). */
   priority = 0;
-  /** Ground by a vessel, in a view that is asked for whole (SelectParams.eager): somebody waits for it. */
-  awaited = false;
+  /** Somebody waits for it. 2: it lies over a place `settledAt` was asked about in vain; 1: ground by a vessel, in a view that is asked for whole (SelectParams.eager). */
+  awaited: 0 | 1 | 2 = 0;
   /** (Long before the first frame: a tile nobody has wanted is not one wanted lately.) */
   wantedFrame = -1000;
   /**
@@ -600,6 +600,15 @@ export class BodyQuadtree {
       const d = this.distance(root, Infinity);
       this.visit(root, d, params.frustum ? this.frustumClass(root, Infinity) : 0, this.capDraw, this.capSplit);
     }
+    if (params.prefetch === 0 && this.waitedFor(params.frameIndex)) {
+      for (const dir of this.missed) {
+        for (let level = 0; ; level++) {
+          const n = this.node(dirToTile(dir, level).key);
+          if (!n) break;
+          n.awaited = 2;
+        }
+      }
+    }
   }
 
   private counted = false;
@@ -637,14 +646,32 @@ export class BodyQuadtree {
   /**
    * Did the camera selection of frame `frameIndex` draw the ground at a direction as fine as it wants it there? Asked
    * of the tiles over that place: how fine the view wants its finest ground says nothing of another place (a craft
-   * wants its own foot of ground far finer than the camera wants what lies a kilometre on).
+   * wants its own foot of ground far finer than the camera wants what lies a kilometre on). `awaited`: whether a tile that
+   * is not drawn yet counts, for a caller that does not load every tile the selection wants. Whoever hears "no" waits: the next
+   * selection marks the tiles over that place as awaited.
    */
-  settledAt(dir: Vec3, frameIndex: number): boolean {
+  settledAt(dir: Vec3, frameIndex: number, awaited: (n: TileNode) => boolean = () => true): boolean {
+    let settled = false;
     for (let level = 0; ; level++) {
       const n = this.node(dirToTile(dir, level).key);
-      if (!n || n.neededFrame !== frameIndex) return level > 0;
-      if (n.lastCovered !== frameIndex) return false;
+      if (n && n.neededFrame === frameIndex && n.lastCovered === frameIndex) continue;
+      settled = !n || n.neededFrame !== frameIndex ? level > 0 : !awaited(n);
+      break;
     }
+    if (settled) return true;
+    if (this.missedFrame !== frameIndex) this.missed.length = 0;
+    this.missedFrame = frameIndex;
+    this.missed.push(dir);
+    return false;
+  }
+
+  /** The places found without their ground after the selection of `missedFrame`. */
+  private readonly missed: Vec3[] = [];
+  private missedFrame = -1;
+
+  /** Did somebody ask in vain for the ground of a place since the selection before that of `frameIndex`? */
+  waitedFor(frameIndex: number): boolean {
+    return this.missed.length > 0 && this.missedFrame === frameIndex - 1;
   }
 
   private want(n: TileNode, priority: number, frustumClass: number, counted = this.counted): void {
@@ -656,7 +683,7 @@ export class BodyQuadtree {
     }
     if (counted) n.neededFrame = p.frameIndex;
     const near = this.nearVessel(n);
-    if (p.prefetch === 0) n.awaited = near && p.eager === true;
+    if (p.prefetch === 0) n.awaited = near && p.eager === true ? 1 : 0;
     let pr = priority * (near ? 4 : 1) * (frustumClass === 0 ? 1 : 0.25);
     if (p.prefetch > 0) pr *= p.prefetch;
     if (n.wantedFrame !== p.frameIndex) {

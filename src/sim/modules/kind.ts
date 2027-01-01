@@ -27,6 +27,7 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { SurfaceDef, VehicleDef } from '@/core/contracts/defs';
+import type { FormDef } from '@/core/contracts/form';
 import type { ActionOf, ChannelDecl, FieldDef, ModuleAction, ModuleDefBase, ModuleKinds, ModuleType } from '@/core/contracts/modules';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -99,6 +100,8 @@ export interface Authority {
   swing: number;
   /** Of those that join an axis only where the others are weak (thrusters). */
   reserve: [number, number, number];
+  /** The least command that moves any of those: they answer a weaker one with nothing. */
+  least: [number, number, number];
   /** Whether the reserve joins the axis in this step (decided when every kind has said what it has). */
   useReserve: [boolean, boolean, boolean];
 }
@@ -309,9 +312,13 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   readonly createRuntime?: (def: D) => R;
   /** Every member of the state and of the record, and where each goes. */
   readonly fields: (def: D) => readonly FieldDef[];
-  /** What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order. */
-  readonly channels?: (def: D) => readonly ChannelDecl[];
-  readonly publish?: (def: D, state: S, out: Float64Array, at: number) => void;
+  /**
+   * What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order, as they are
+   * at a tick (Infinity: when what is under way has come to its end). Two kinds may move one joint: of a kind with one channel that
+   * another has named already, the value is the one that counts.
+   */
+  readonly channels?: (def: D, form: FormDef | null) => readonly ChannelDecl[];
+  readonly publish?: (def: D, state: S, out: Float64Array, at: number, tick: number, form: FormDef | null) => void;
   /** The state as the snapshot states it, changed in place on the copy; absent = as it is. */
   readonly view?: (copy: S, inAir: boolean) => void;
 

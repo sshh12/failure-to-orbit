@@ -10,11 +10,13 @@ import { rideBody } from '../vessel';
 import { pumpEnds } from '../vessel/pump';
 import type { AdvanceReport, IslandEvent } from './api';
 import { advanceOnRails, handOverAtTick, resolveWaiting, toRails } from './conics';
+import { nextLook } from './drives';
 import { nextStir } from './fixtures';
 import { comStateOf, setFromCom } from './frames';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued, inputOrder, jumpAccepted, nextInputTick } from './inputs';
 import { mustIntegrate } from './integration';
+import { keepJoints } from './joints';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { refreshMargins } from './pairs';
@@ -59,6 +61,9 @@ export function nextEvent(island: IslandImpl): IslandEvent | null {
   // A door, a lift or an arm on its way to a craft that sleeps: the island looks who is woken as often as when it steps.
   const stir = nextStir(island);
   if (stir !== null && (best === null || stir.tick < best.tick)) best = { ut: utOfTick(stir.tick), tick: stir.tick, kind: 'wake', vesselId: stir.vesselId };
+  // (And who is in the way of one that a craft moves.)
+  const look = nextLook(island);
+  if (look !== null && (best === null || look.tick < best.tick)) best = { ut: utOfTick(look.tick), tick: look.tick, kind: 'wake', vesselId: look.vesselId };
   // An Armed member that leaves the tier for the air, the ground or the terrain gate.
   const armed = island.armedTier.nextHard();
   if (armed && (!best || armed.tick < best.tick)) best = armed;
@@ -185,6 +190,7 @@ export function advanceTo(island: IslandImpl, tick: number): AdvanceReport {
   passedJump(island);
   stampAges(island);
   settleAllPumps(island);
+  for (const rec of island.active) keepJoints(rec.vessel, landing);
   island.counters.railsAdvances++;
   // (The upkeep's pair rules - a nascent pair's clearance, the welds - are pair work too: `PairWorkCounters`.)
   markWork(island);

@@ -61,6 +61,46 @@ describe('the simple picture and the full one', () => {
     h.game.stop();
   });
 
+  it('the full one has the craft and the pad of the menu before it is seen, and only then the whole fleet and the other pads', async () => {
+    const h = await open('', { goesOn: true });
+    const times = (): Record<string, number> => {
+      const n: Record<string, number> = {};
+      for (const x of h.picture.asked) if (/^(craft|pad) /.test(x)) n[x] = (n[x] ?? 0) + 1;
+      return n;
+    };
+    await page.until(() => document.documentElement.dataset['graphics'] === 'full', 3000);
+    const before = times();
+    const twice = Object.keys(before).filter((x) => before[x] === 2);
+    expect(twice).toEqual([expect.stringMatching(/^craft (?!all)/), expect.stringMatching(/^pad /)]);
+    expect(before['craft all']).toBe(1);
+    await page.frames(120);
+    const all = times();
+    expect(Object.keys(all).length).toBeGreaterThan(3);
+    for (const what of Object.keys(all)) expect(all[what], what).toBe(2);
+    h.game.stop();
+  });
+
+  it('the full one stands back while the menu waits for the place the player has chosen, and goes on behind it', async () => {
+    const h = await open('', { goesOn: true });
+    h.picture.featureMs = 200;
+    const begun = h.picture.started.length;
+    await page.until(() => h.picture.started.length > begun, 3000);
+    h.picture.settled = false;
+    await page.key('Enter');
+    await page.key('Enter');
+    expect(await page.until(() => h.menu!.stageHeld(), 300)).toBe(true);
+    // (What has begun to start is not broken off.)
+    await page.frames(20);
+    const before = h.picture.started.length;
+    await page.frames(120);
+    expect(h.menu!.stageHeld()).toBe(true);
+    expect(h.picture.started.length).toBe(before);
+    expect(h.picture.last!.by).toBe('lite');
+    h.picture.settled = true;
+    expect(await page.until(() => document.documentElement.dataset['graphics'] === 'full', 600)).toBe(true);
+    h.game.stop();
+  });
+
   it('the player goes to one and back at any time, without loading the page again', async () => {
     const h = await open('');
     await page.frames(300);

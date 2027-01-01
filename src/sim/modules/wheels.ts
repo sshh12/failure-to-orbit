@@ -6,11 +6,13 @@
  * (../ground/wheel.ts). Whether it is concrete or a ship's lift makes no difference to anything here.
  */
 import type { SurfaceDef } from '@/core/contracts/defs';
+import type { PartChannels } from '@/core/contracts/form';
 import type { WheelsModuleDef, WheelsModuleState } from '@/core/contracts/machines';
 import type { SupportHit, SupportQuery } from '@/core/contracts/support';
 import { channelValue, jointPosition } from '@/core/form/pose';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { nearestTick } from '../clock';
 import type { BodyState } from '../dynamics/contact';
 import { type Ground, groundOf } from '../ground/tyre';
 import { type Footing, newWheelForce, stepWheel, type WheelAsk, type WheelMotion, type WheelPlace } from '../ground/wheel';
@@ -127,20 +129,20 @@ const laid = v3.zero();
 const before: number[] = [];
 
 /** The leg a wheel hangs on is as the form rests, which stands on it. */
-function isDown(p: PartRuntime, on: string): boolean {
-  const { form } = p.def;
+function isDown({ def: { form } }: PartRuntime, on: string, channels: PartChannels | null): boolean {
   const joint = form?.joints.find((j) => j.id === on);
   if (!form || joint === undefined) return true;
   const { channel } = joint;
-  const now = jointPosition(joint, channelValue(form, channelsOf(p), channel));
+  const now = jointPosition(joint, channelValue(form, channels, channel));
   return Math.abs(now - jointPosition(joint, form.rest[channel] ?? 0)) <= DOWN;
 }
 
-/** Each wheel's lowest point by leg and strut as they are now: one expression of the vessel's bytes. */
-function setDown({ p, hub, up, probes, down, state, def }: WheelsRef): void {
+/** Each wheel's lowest point by leg and strut as they are at a tick: one expression of the vessel's bytes. */
+function setDown({ p, hub, up, probes, down, state, def }: WheelsRef, tick: number): void {
+  const channels = def.wheels.some((w) => w.on !== undefined) ? channelsOf(p, tick) : null;
   for (let i = 0; i < probes.length; i++) {
     const { on } = def.wheels[i]!;
-    down[i] = !state.broken[i] && (on === undefined || isDown(p, on));
+    down[i] = !state.broken[i] && (on === undefined || isDown(p, on, channels));
     const by = state.travel[i]! - def.tread.radius;
     const pr = probes[i]!;
     pr.x = hub[i]!.x + by * up[i]!.x;
@@ -413,7 +415,8 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
       park: 0,
       aid: true,
     };
-    setDown(ref);
+    // (Where a leg is sent: the first step of the vessel has it where it is.)
+    setDown(ref, Infinity);
     s.feet.push(...ref.probes);
     s.fitted.wheels.push(ref);
     return ref;
@@ -455,7 +458,7 @@ export const wheels: KindOf<'wheels', WheelsRef> = {
     const runs = drive !== undefined && f.brake + f.park < 2 && canRun(c, drive);
     s.load = Math.fround(Math.abs(f.throttle));
     s.rpm = drive === undefined ? 0 : Math.fround(s.rpm + ((runs ? revsAt(drive, def.tread.radius, meanSpin(f), s.load) : 0) - s.rpm) * Math.min(1, dt / REV_TIME));
-    setDown(f);
+    setDown(f, nearestTick(c.step.ut));
   },
 
   feet(f, visit) {

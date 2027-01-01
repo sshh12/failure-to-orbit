@@ -23,6 +23,7 @@ export const MACHINES: { [K in keyof MachineKinds]: MachineKinds[K]['def'] } = {
   launchBar: { type: 'launchBar', at: [0, -1, 5] },
   drive: { type: 'drive', joint: 'door', rate: 0.5, soft: 0.4 },
   latch: { type: 'latch', at: 'bed', cls: 'crate', reach: { distance: 0.4, angleDeg: 10, speed: 0.3 }, load: 2e3 },
+  pad: { type: 'pad', at: 'foot', crash: 2 },
   stand: { type: 'stand', gear: 'suit', count: 4 },
   battery: { type: 'battery', kWh: 40 },
   generator: { type: 'generator', source: 'sun', kW: 10 },
@@ -48,6 +49,9 @@ export function use(v: Vessel): void {
       }
       if (m.type === 'hull') m.moor = 'berth';
       if (m.type === 'launchBar') m.phase = 'stroke';
+      if (m.type === 'drive') m.next = n += 1;
     }
   }
+  // (A latch that holds nothing opens when the vessel is put together anew, as it is when it comes back from its bytes.)
+  v.struct = null;
 }

@@ -297,6 +297,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
     },
   },
   latch: { fields: { at: text, on: optional(text), cls: text, reach: record({ distance: positive, angleDeg: positive, speed: positive }), load: positive } },
+  pad: { fields: { at: text, on: optional(text), out: optional(pair), crash: positive } },
   stand: { fields: { gear: text, count } },
   battery: { fields: { kWh: positive } },
   generator: { fields: { source: oneOf('sun', 'steady'), kW: positive, cable: optional(flag) } },
