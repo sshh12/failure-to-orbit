@@ -16,7 +16,7 @@
 /** Rings of columns the uniform has room for. */
 export const FIELD_RINGS = 8;
 /** Rings of weather. */
-export const FIELD_WEATHER_RINGS = 3;
+export const FIELD_WEATHER_RINGS = 5;
 /**
  * Sizes of plumes: the cell each stands in (m, at scale 1), its share of the cover, and the largest texel (as a share of
  * the size) that still draws it. Four, for `share` and `gone` of the uniform are one vector each; the first two are bent by
@@ -168,7 +168,7 @@ fn fieldDeck(c: f32) -> f32 { return c * smoothstep(${FIELD_DECK_FROM}, 0.9, c);
 fn fieldDeckDepth(depth: f32) -> f32 { return 0.55 * min(depth, 0.58 * atmo.cloudLow.x); }
 `;
 
-/** What the passes that fill the rings share. \`fieldPass.ring.x\` = which ring the columns pass fills, or which size of plumes the plume pass places. */
+/** What the passes that fill the rings share. \`fieldPass.ring.x\` = which ring the columns pass or the weather pass fills, or which size of plumes the plume pass places. */
 const FILL_WGSL = /* wgsl */ `
 struct FieldPass { ring: vec4u }
 @group(2) @binding(0) var<uniform> field: CloudFieldU;
@@ -179,18 +179,18 @@ fn fieldTexel(pix: vec2i, centre: vec2f, n: i32, texel: f32) -> vec2f {
   let i = lo + (((pix - lo) % n) + n) % n;
   return (vec2f(i) + 0.5) * texel;
 }
-/// The weather's column over a place, for what is as large as the footprint.
-fn fieldColumnAt(xy: vec2f, footprint: f32) -> CloudColumn {
-  let bi = u32(atmo.bodies.z);
-  let q = fieldPoint(xy, atmo.cloudShell.z);
+/// A place of the rings in the root frame, relative to the eye (x, y, z), 'q' = the same in the noise frame.
+fn fieldRoot(bi: u32, q: vec3f) -> vec3f {
   let f = vec3f(atmo.noiseRot.x * q.x - atmo.noiseRot.y * q.y, atmo.noiseRot.y * q.x + atmo.noiseRot.x * q.y, q.z);
-  return cloudWeatherAt(bi, frame.bodies[bi].fixedX.xyz * f.x + frame.bodies[bi].fixedY.xyz * f.y + frame.bodies[bi].fixedZ.xyz * f.z, q, footprint, 0.0);
+  return frame.bodies[bi].fixedX.xyz * f.x + frame.bodies[bi].fixedY.xyz * f.y + frame.bodies[bi].fixedZ.xyz * f.z;
 }
 /// What the weather asks for where a cloud may stand: x = cover, y = how deep (m) it may grow. At one footprint, whoever
 /// looks and from wherever: a cloud stands or does not.
 fn fieldWanted(xy: vec2f) -> vec2f {
-  let col = fieldColumnAt(xy, 150.0);
-  return vec2f(col.mean * col.share, col.depth);
+  let bi = u32(atmo.bodies.z);
+  let q = fieldPoint(xy, atmo.cloudShell.z);
+  let map = cloudMapAt(bi, fieldRoot(bi, q), 150.0);
+  return vec2f(saturate(cloudLowCover(map.c, map.top) + cloudFairWeather(cloudLargeNoise(q, 150.0), map.c, 150.0)), cloudLowDepth(map.top));
 }
 `;
 
@@ -205,19 +205,20 @@ fn fieldRow(k: u32, j: u32) -> FieldRow {
 }
 `;
 
-/** The weather's rings: the column function of the map and the large noise, once per texel. */
+/** One of the weather's rings (`fieldPass.ring.x`): the column function of the map, the noise and the sheets, once per texel. */
 export const CLOUD_FIELD_WEATHER_CS_WGSL = /* wgsl */ `
 ${FILL_WGSL}
 @group(2) @binding(2) var fieldOut: texture_storage_2d_array<rgba16float, write>;
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  let l = id.z;
+  let l = fieldPass.ring.x;
   let xy = fieldTexel(vec2i(id.xy), field.weather[l].xy, i32(field.size.z), field.weather[l].z);
   // (Not blurred to the texel where that is wider than what the weather is made of: cover and density would be others.)
-  let col = fieldColumnAt(xy, clamp(field.weather[l].z, 150.0, 1500.0));
-  // (The rings do not hold the share of the texel that a column stands for: they hold means over the texel.)
-  textureStore(fieldOut, id.xy, 2u * l, vec4f(col.mean * col.share, col.dens, col.depth / 1000.0, col.relief / 1000.0));
-  textureStore(fieldOut, id.xy, 2u * l + 1u, vec4f(col.amtUp * col.share, col.upBase / 1000.0, col.upTop / 1000.0, col.extUp * 100.0));
+  let bi = u32(atmo.bodies.z);
+  let q = fieldPoint(xy, atmo.cloudShell.z);
+  let col = cloudWeatherAt(bi, fieldRoot(bi, q), q, clamp(field.weather[l].z, 150.0 * sheetScale(), 1500.0 * sheetScale()), 0.0);
+  textureStore(fieldOut, id.xy, 2u * l, vec4f(col.mean, col.dens, col.depth / 1000.0, col.relief / 1000.0));
+  textureStore(fieldOut, id.xy, 2u * l + 1u, vec4f(col.amtUp, col.upBase / 1000.0, col.upTop / 1000.0, col.extUp * 100.0));
 }
 `;
 

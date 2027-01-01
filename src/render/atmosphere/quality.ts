@@ -18,7 +18,7 @@ export const ATMOSPHERE_QUALITY: FeatureQualityDecl = {
       id: 'clouds',
       label: 'Clouds',
       levels: [
-        { name: 'low', params: { steps: 26, stride: 2.15, ringSize: 352, ringTexelM: 50, rings: 4 } },
+        { name: 'low', params: { steps: 26, stride: 2.15, ringSize: 256, ringTexelM: 50, rings: 4 } },
         { name: 'medium', params: { steps: 26, stride: 1.55, ringSize: 352, ringTexelM: 50, rings: 4 } },
         { name: 'high', params: { steps: 70, stride: 1.2, ringSize: 1024, ringTexelM: 25, rings: 5 } },
         { name: 'ultra', params: { steps: 100, stride: 1, ringSize: 1024, ringTexelM: 25, rings: 5 } },

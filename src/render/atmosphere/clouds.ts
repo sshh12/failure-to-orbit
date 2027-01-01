@@ -11,8 +11,10 @@ import { startWorker, type PageWorker } from '@/core/pageWorker';
 import { addFullscreenPipeline, cameraBasis, coreOf, f16ToF32, readTexturePixels, taaJitter, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, type PipelineSet, type Tracked } from '@/render/core';
 import { resolveCoverageMap, urlCoverageFiles, type CoverageFiles } from './coverageSource';
 import type { NoiseAnswer, NoiseVolume, NoiseVolumeRequest } from './noiseVolume';
+import type { SheetTileAnswer, SheetTileRequest } from './sheetTile';
 import { ATMOSPHERE_QUALITY } from './quality';
-import { lowCeiling, resolveCloudParams, type CloudParams } from './params';
+import { lowCeiling, sheetRoom, resolveCloudParams, type CloudParams } from './params';
+import { cameraInSphereSpace } from './shape';
 import { FAIR_MEAN } from './shaders/cloudField';
 import type { MarchBody } from './select';
 import { FINE_TILE_SIZE, scissorOf } from './select';
@@ -204,6 +206,9 @@ export function cloudShadowAxes(up: Vec3, dir: Vec3, spin: Vec3): { u: Vec3; v: 
   return { u, v: v3.cross(dir, u) };
 }
 
+/** Angle (rad) of a pixel of the half-resolution cloud buffers. */
+const halfPixelAngle = (frame: FrameContext): number => (2 * Math.tan(frame.camera.fovY / 2)) / Math.ceil(frame.renderSize[1] / 2);
+
 export class CloudSystem {
   private readonly ctx: RenderContext;
   private readonly core: CoreApi;
@@ -218,6 +223,11 @@ export class CloudSystem {
   private billowNoise: GPUTextureView;
   private readonly noiseTextures: GPUTexture[] = [];
   private warpNoise: GPUTextureView;
+  /** The tiles that the far clouds are made of (shaders/cloudSheet.ts) and what samples them. */
+  private windTile: GPUTextureView;
+  private puffTile: GPUTextureView;
+  private readonly sheetSampler: GPUSampler;
+  private readonly tileWorkers: PageWorker[] = [];
   private readonly field: CloudField;
   private noiseReady = false;
   private noiseWorker: PageWorker | null = null;
@@ -279,6 +289,8 @@ export class CloudSystem {
   private shadowSize = 0;
   /** The shadow map is marched with half the density steps per line (the camera is far away). */
   private shadowCoarse = false;
+  /** Angle of the half-resolution pixel that the map was marched for. */
+  private shadowPixel = 0;
 
   // --- pipelines
   private readonly marchLayout: GPUBindGroupLayout;
@@ -290,7 +302,8 @@ export class CloudSystem {
   private readonly shadowFilterPipeline: Tracked<GPURenderPipeline>;
   private readonly momentMipLayout: GPUBindGroupLayout;
   private readonly momentMipPipeline: Tracked<GPURenderPipeline>;
-  private readonly marchPipeline: Tracked<GPURenderPipeline>;
+  /** The march of an eye over the clouds' roof and of one under it. */
+  private readonly marchPipelines: Record<'above' | 'below', Tracked<GPURenderPipeline>>;
   private readonly marchFinePipeline: Tracked<GPURenderPipeline>;
   private readonly resolvePipeline: Tracked<GPURenderPipeline>;
   private readonly shadowPipeline: Tracked<GPURenderPipeline>;
@@ -337,6 +350,10 @@ export class CloudSystem {
   private shadowRounds = 1;
   /** Nothing of the shadow map is due this frame. */
   private shadowRests = false;
+  /** The body is near, but beside the picture: nothing of its clouds is drawn. */
+  private beside = false;
+  /** The eye is over the roof of the clouds (or may be), where far ones are surfaces. */
+  private eyeOver = true;
   private placement: CloudShadowPlacement | null = null;
 
   constructor(
@@ -359,7 +376,8 @@ export class CloudSystem {
     this.billowNoise = this.warpNoise = this.baseNoise;
     const cov = device.createTexture({ label: `${id}.coverage.neutral`, format: 'rg8unorm', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: cov }, new Uint8Array([0, 0, 0, 0]), {}, [1, 1]);
-    this.neutralCoverage = this.coverageNow = this.coverageCore = cov.createView();
+    this.neutralCoverage = this.coverageNow = this.coverageCore = this.windTile = this.puffTile = cov.createView();
+    this.sheetSampler = device.createSampler({ label: `${id}.cloudTile`, addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
     const covWide = device.createTexture({ label: `${id}.coverage.wide.neutral`, format: 'rgba8unorm', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: covWide }, new Uint8Array([0, 0, 0, 0]), {}, [1, 1]);
     this.neutralCoverageWide = this.coverageWideNow = covWide.createView();
@@ -386,11 +404,11 @@ export class CloudSystem {
     const uniform: GPUBindGroupLayoutEntry = { binding: 0, visibility: F, buffer: { type: 'uniform' } };
     this.marchLayout = device.createBindGroupLayout({
       label: `${id}.cloudMarch`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'unfilterable-float'), tex(9), ...CloudField.layoutEntries(F)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'unfilterable-float'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     this.marchFineLayout = device.createBindGroupLayout({
       label: `${id}.cloudMarchFine`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(6), tex(7, 'depth'), tex(9), ...CloudField.layoutEntries(F)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(4, 'float', '2d-array'), tex(5, 'float', '2d-array'), tex(7, 'depth'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     this.resolveLayout = device.createBindGroupLayout({
       label: `${id}.cloudResolve`,
@@ -398,15 +416,16 @@ export class CloudSystem {
     });
     this.shadowLayout = device.createBindGroupLayout({
       label: `${id}.cloudShadow`,
-      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(9), ...CloudField.layoutEntries(F)],
+      entries: [uniform, tex(1), tex(2, 'float', '3d'), tex(9), tex(15), { binding: 16, visibility: F, sampler: {} }, tex(17), ...CloudField.layoutEntries(F)],
     });
     // Every pipeline of the clouds is added to the feature's set (created ahead, asynchronously; none in a
     // frame, none when a map arrives): the passes over a whole target as the core's fullscreenPipeline builds them.
     const pipes = (this.pipes = options.pipes);
     this.field = new CloudField(ctx, this.core, id, pipes);
     const fullscreenPipeline = (desc: FullscreenPipelineDesc): Tracked<GPURenderPipeline> => addFullscreenPipeline(pipes.add, ctx, desc);
-    this.marchPipeline = fullscreenPipeline({ label: `${id}.cloudMarch`, fragment: cloudMarchFsWgsl(false), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
-    this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl(true), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
+    const march = (eye: 'above' | 'below'): Tracked<GPURenderPipeline> => fullscreenPipeline({ label: `${id}.cloudMarch`, fragment: cloudMarchFsWgsl(eye), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
+    this.marchPipelines = { above: march('above'), below: march('below') };
+    this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl('far'), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
     this.shadowPlaceLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowPlace`, entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float')] });
     this.resolvePipeline = fullscreenPipeline({
       label: `${id}.cloudResolve`,
@@ -551,6 +570,8 @@ export class CloudSystem {
   /** Generate the three noise volumes on the GPU, equalise the histogram of the first on the CPU and upload them with mips. */
   private async generateNoise(): Promise<void> {
     const device = this.device;
+    const tiles = Promise.all([this.sheetTile('wind'), this.sheetTile('puffs')]);
+    tiles.catch(() => undefined);   // (Heard below, when the volumes are there.)
     // The pass's pipeline is one of the set's, and it is asked for by itself here: the volumes are generated as
     // soon as this one small pipeline exists, beside the compilation of the march's. A pass that cannot be built
     // ends this in an error.
@@ -617,8 +638,30 @@ export class CloudSystem {
       this.baseNoise = upload(`${this.id}.cloudNoise.base`, base.levels, BASE_SIZE);
       this.billowNoise = upload(`${this.id}.cloudNoise.billow`, billow.levels, BILLOW_SIZE);
       this.warpNoise = upload(`${this.id}.cloudNoise.warp`, warp.levels, WARP_SIZE);
+      [this.windTile, this.puffTile] = await tiles;
       this.noiseReady = true;
       this.resourceVersion++;
+    } finally {
+      worker.terminate();
+    }
+  }
+
+  /** A tile of the far clouds (sheetTile.ts), made in a worker of its own. */
+  private async sheetTile(kind: SheetTileRequest['kind']): Promise<GPUTextureView> {
+    const worker = startWorker((Worker) => new Worker(new URL('./sheetWorker.ts', import.meta.url), { type: 'module', name: `${this.id}-cloud-${kind}` }));
+    this.tileWorkers.push(worker);
+    try {
+      const levels = await new Promise<Uint8Array<ArrayBuffer>[]>((resolve, reject) => {
+        worker.onmessage = (ev: MessageEvent<SheetTileAnswer>): void => (ev.data.ok ? resolve(ev.data.levels) : reject(new Error(ev.data.error)));
+        worker.onerror = (ev): void => reject(new Error(`the worker of the cloud tiles failed${ev.message ? `: ${ev.message}` : ''}`));
+        const request: SheetTileRequest = { kind };
+        worker.postMessage(request);
+      });
+      const size = 1 << (levels.length - 1);
+      const tex = this.core.createTextureChecked({ label: `${this.id}.cloudTile.${kind}`, format: 'rgba8unorm', size: [size, size, 1], mipLevelCount: levels.length, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      levels.forEach((bytes, mipLevel) => this.device.queue.writeTexture({ texture: tex, mipLevel }, bytes, { bytesPerRow: (size >> mipLevel) * 4 }, [size >> mipLevel, size >> mipLevel, 1]));
+      this.noiseTextures.push(tex);
+      return tex.createView();
     } finally {
       worker.terminate();
     }
@@ -696,7 +739,7 @@ export class CloudSystem {
    * COVERAGE_WIDE_BLOCK texels, with mips, rgba8unorm:
    *   r = mean cover (this package's far shadow term reads it);
    *   g = mean of cover^2,  b = mean of cover x cloud top: their ratios to the mean cover are the cover and
-   *       the cloud top OF THE CLOUDY PART of what a large pixel sees (cloudColumnAt).
+   *       the cloud top OF THE CLOUDY PART of what a large pixel sees (sheetMap in shaders/cloudSheet.ts).
    * The map of a planet is clear skies and closed weather systems. Its mean over hundreds of kilometres is a
    * middling cover that exists nowhere: clouds made from that mean alone are thin and grey where the systems
    * they stand for are thick and white, on a planet that dims by a third as it recedes.
@@ -957,13 +1000,12 @@ export class CloudSystem {
     const marchIndex = this.core.sequenceIndex() >> 2;
     const sub = taaJitter(marchIndex, 8);
     u.set('cloudJitter', sub[0], sub[1], (marchIndex * 0.6180339887498949) % 1);
-    u.set('cloudHigh', params.highThicknessMinM, params.highThicknessMaxM, params.highExtinctionMin, params.highExtinctionMax);
-    u.set('cloudHigh2', params.highCoverageStart, params.highCoverageFull, params.deepCoverageStart, params.deepCoverageFull);
-    u.set('cloudDeep', params.deepExtinction, params.groundAlbedo, params.ambientScale, params.multiScatterGain);
+    u.set('cloudHigh', params.highThicknessMinM, params.highThicknessMaxM, params.highOpticalDepth, params.highCoverage);
+    u.set('cloudHigh2', params.deepCoverageStart, params.deepCoverageFull, 0, 0);
+    u.set('cloudDeep', params.groundAlbedo, params.ambientScale, params.multiScatterGain, 0);
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
-    const halfH = Math.ceil(frame.renderSize[1] / 2);
-    const pixelAngle = (2 * Math.tan(frame.camera.fovY / 2)) / halfH;
+    const pixelAngle = halfPixelAngle(frame);
     u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, pixelAngle);
     const rings = this.level('ringSize', 'ringTexelM', 'rings');
     this.field.configure(rings[0]!, rings[1]!, rings[2]!, params.lowScale);
@@ -1005,21 +1047,22 @@ export class CloudSystem {
 
     // Cloud shadows for the deferred lighting, the atmosphere march and the clouds themselves.
     // (Where no shadow map reaches a closed deck of the low clouds counts by its depth to the light that it passes on: of a high sun's
-    // light the ground gets 1 / (1 + depth / 2) + 0.08, of its beam exp(-4 depth).)
-    const depthOf = (extinction: number, thickness: number): number => 0.015 * extinction * Math.max(thickness, 0);
+    // light the ground gets 1 / (1 + depth / 2) + 0.08, of its beam exp(-4 depth); tall systems fitted to the sheets under closed cover.)
     const far = {
       bodyIndex: body.bodyIndex,
       layerRadius: R + params.bottomAltitude + 0.5 * params.lowThicknessM,
-      opticalDepth: depthOf(params.lowExtinction, params.lowThicknessM),
+      opticalDepth: 0.015 * params.lowExtinction * params.lowThicknessM,
       coverageGain: params.lowCoverageGain,
       fairWeather: FAIR_MEAN * params.fairWeatherCoverage,
       tallFrom: params.deepCoverageStart,
-      tallDepth: depthOf(params.deepExtinction, params.topAltitude - params.bottomAltitude - params.lowThicknessM),
+      tallDepth: 0.225 * params.highOpticalDepth * sheetRoom(params),
     };
     u.set('far', far.layerRadius);
     // (Of a body beside the picture nothing is drawn that its near shadow could fall on; the far law stays, for the light probe asks it.)
-    if (body.bounds === null) this.dropShadow(u);
-    this.placement = body.bounds === null ? null : this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
+    this.beside = body.bounds === null;
+    this.eyeOver = (cameraInSphereSpace(pose, def)?.altitude ?? pose.cameraAltitude) > params.topAltitude - 1;
+    if (this.beside) this.dropShadow(u);
+    this.placement = this.beside ? null : this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
     this.shadowOn = this.placement !== null;
     const p = this.placement;
     this.core.setCloudShadowParams({
@@ -1141,10 +1184,16 @@ export class CloudSystem {
       full = true;
     }
     if (coarse) steps = Math.max(8, Math.round(steps / 2));
+    // (Nor may a zoom leave it with the shade of both kinds of cloud, those that are marched and those that are sheets, in one place.)
+    const pixelAngle = halfPixelAngle(frame);
+    if (!(Math.abs(Math.log2(pixelAngle / this.shadowPixel)) < 0.3)) {
+      this.shadowPixel = pixelAngle;
+      full = true;
+    }
     u.set('shadowOrigin', originRelCam.x, originRelCam.y, originRelCam.z, he);
     u.set('shadowU', axisU.x, axisU.y, axisU.z, steps);
     u.set('shadowV', axisV.x, axisV.y, axisV.z, scale);
-    u.set('shadowL', dir.x, dir.y, dir.z);
+    u.set('shadowL', dir.x, dir.y, dir.z, this.shadowPixel);
     this.shadowFull = full;
     this.shadowShift = shift;
     this.shadowRounds = rounds;
@@ -1179,10 +1228,11 @@ export class CloudSystem {
     this.lastMarchFrame = -10;
     this.shadowValid = false;
     // (What has hysteresis starts from nothing: the extent of the shadow map, its ratio along v, its coarse
-    // step count. After this they are functions of the scene, as on a fresh page.)
+    // step count, the pixel it was marched for. After this they are functions of the scene, as on a fresh page.)
     this.shadowHalfExtent = 0;
     this.shadowVScale = 1;
     this.shadowCoarse = false;
+    this.shadowPixel = 0;
     this.anchorFixed = null;
     this.lightChange.fill(0);
     this.lastSunFixed = null;
@@ -1222,6 +1272,9 @@ export class CloudSystem {
         { binding: 6, resource: this.momentTexView },
         { binding: 7, resource: this.ctx.resources.get('scene.depthHalf') },
         { binding: 9, resource: this.coverageWideNow },
+        { binding: 15, resource: this.windTile },
+        { binding: 16, resource: this.sheetSampler },
+        { binding: 17, resource: this.puffTile },
         ...field,
       ],
     });
@@ -1234,9 +1287,11 @@ export class CloudSystem {
         { binding: 2, resource: this.baseNoise },
         { binding: 4, resource: tables.transmittance },
         { binding: 5, resource: tables.irradiance },
-        { binding: 6, resource: this.momentTexView },
         { binding: 7, resource: this.ctx.resources.get('scene.depth') },
         { binding: 9, resource: this.coverageWideNow },
+        { binding: 15, resource: this.windTile },
+        { binding: 16, resource: this.sheetSampler },
+        { binding: 17, resource: this.puffTile },
         ...field,
       ],
     });
@@ -1255,7 +1310,7 @@ export class CloudSystem {
         ],
       }),
     );
-    const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 9, resource: this.coverageWideNow }, ...field];
+    const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 9, resource: this.coverageWideNow }, { binding: 15, resource: this.windTile }, { binding: 16, resource: this.sheetSampler }, { binding: 17, resource: this.puffTile }, ...field];
     this.shadowGroup = this.device.createBindGroup({ label: `${this.id}.cloudShadow`, layout: this.shadowLayout, entries: shadowInputs });
     this.momentMipGroups = this.momentMipViews.slice(0, -1).map((view, i) => this.device.createBindGroup({ label: `${this.id}.cloudShadowMips${i}`, layout: this.momentMipLayout, entries: [{ binding: 0, resource: view }] }));
     this.shadowFilterGroup = this.device.createBindGroup({ label: `${this.id}.cloudShadowFilter`, layout: this.shadowFilterLayout, entries: [u, { binding: 1, resource: this.shadowTexView }] });
@@ -1273,7 +1328,11 @@ export class CloudSystem {
    */
   compute(frame: FrameContext, encoder: GPUCommandEncoder, on: boolean): void {
     if (!on) return;
-    this.field.render(frame, encoder, { version: this.resourceVersion, atmo: this.uniformBuffer, coverage: this.coverageNow, coverageWide: this.coverageWideNow, base: this.baseNoise, billow: this.billowNoise, warp: this.warpNoise });
+    if (this.beside) {
+      this.field.forget();
+      return;
+    }
+    this.field.render(frame, encoder, { version: this.resourceVersion, atmo: this.uniformBuffer, coverage: this.coverageNow, coverageWide: this.coverageWideNow, base: this.baseNoise, windTile: this.windTile, sheetSampler: this.sheetSampler, billow: this.billowNoise, warp: this.warpNoise });
     if (!this.shadowOn || this.shadowRests) return;
     this.ensureGroups({ transmittance: this.ctx.resources.get('atmosphere.transmittanceLut'), irradiance: this.ctx.resources.get('atmosphere.skyIrradianceLut') });
     const n = this.shadowSize;
@@ -1358,7 +1417,7 @@ export class CloudSystem {
         timestampWrites: this.ctx.perf.gpuPass(`${this.id}.cloudMarch`) as GPURenderPassTimestampWrites | undefined,
       });
       pass.setBindGroup(0, frame.frameBindGroup);
-      pass.setPipeline(this.marchPipeline.get());
+      pass.setPipeline(this.marchPipelines[this.eyeOver ? 'above' : 'below'].get());
       pass.setBindGroup(1, this.marchGroup!);
       pass.setScissorRect(...scissorOf(bounds, this.quarterColor.size[0], this.quarterColor.size[1], 3));
       pass.draw(3);
@@ -1458,7 +1517,7 @@ export class CloudSystem {
 
   dispose(): void {
     this.disposed = true;
-    this.noiseWorker?.terminate();
+    for (const w of [this.noiseWorker, ...this.tileWorkers]) w?.terminate();
     this.field.dispose();
     for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, this.motion, ...this.geoms, ...this.histories]) t.destroy();
     this.fineColor.destroy();

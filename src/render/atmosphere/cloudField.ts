@@ -24,8 +24,9 @@ const TEXEL_ANGLE = 0.002;
 const RING_STEP = 8;
 /** A ring is drawn again band by band, for the weather moves over the plumes. */
 const BANDS = 16;
-/** Width (m) of the finest weather ring, whatever its texels: a quarter as many along a side as a column ring has. */
+/** Width (m) of the finest weather ring, whatever its texels: three for every eight of a column ring along a side, and no more than this. */
 const WEATHER_WIDTH = 115200;
+const WEATHER_MOST = 192;
 /**
  * Angle (rad) the eye may move from the anchor of the plane the rings lie in. Near the ground the smaller one: a
  * cloud is drawn from slightly other texels after a new anchor, which nobody may see on one that is close.
@@ -67,6 +68,8 @@ export interface CloudFieldViews {
   coverage: GPUTextureView;
   coverageWide: GPUTextureView;
   base: GPUTextureView;
+  windTile: GPUTextureView;
+  sheetSampler: GPUSampler;
   billow: GPUTextureView;
   warp: GPUTextureView;
 }
@@ -138,12 +141,12 @@ export class CloudField {
   private first = 0;
   private last = 0;
   private readonly centres: Centre[] = [];
-  private weatherCentre: Centre = { x: 0, y: 0 };
+  private readonly weatherCentres: Centre[] = [];
   private turn = 0;
   // --- what the textures hold: per layer the ring and where it was drawn
   private drawn: (Centre & { ring: number })[] = [];
-  private weatherDrawn: Centre = { x: 0, y: 0 };
-  private groups: { key: string; base: GPUBindGroup; weather: GPUBindGroup; plumes: GPUBindGroup[]; draw: GPUBindGroup[]; layers: GPUTextureView[] } | null = null;
+  private weatherDrawn: (Centre | undefined)[] = [];
+  private groups: { key: string; base: GPUBindGroup; weather: GPUBindGroup[]; plumes: GPUBindGroup[]; draw: GPUBindGroup[]; layers: GPUTextureView[] } | null = null;
 
   constructor(
     private readonly ctx: RenderContext,
@@ -160,8 +163,8 @@ export class CloudField {
     const tex = (binding: number, visibility: number, viewDimension: GPUTextureViewDimension = '2d'): GPUBindGroupLayoutEntry => ({ binding, visibility, texture: { sampleType: 'float', viewDimension } });
     const buf = (binding: number, visibility: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility, buffer: { type } });
     const layout = (name: string, entries: GPUBindGroupLayoutEntry[]): GPUBindGroupLayout => device.createBindGroupLayout({ label: `${id}.cloudField.${name}`, entries });
-    this.baseLayout = layout('base', [buf(0, C | F, 'uniform'), tex(1, C | F), tex(2, C | F, '3d'), tex(9, C | F)]);
-    this.weatherLayout = layout('weather', [buf(0, C, 'uniform'), { binding: 2, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '2d-array' } }]);
+    this.baseLayout = layout('base', [buf(0, C | F, 'uniform'), tex(1, C | F), tex(2, C | F, '3d'), tex(9, C | F), tex(15, C | F), { binding: 16, visibility: C | F, sampler: {} }]);
+    this.weatherLayout = layout('weather', [buf(0, C, 'uniform'), buf(1, C, 'uniform'), { binding: 2, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '2d-array' } }]);
     this.plumeLayout = layout('plumes', [buf(0, C, 'uniform'), buf(1, C, 'uniform'), tex(3, C, '3d'), buf(4, C, 'read-only-storage'), buf(5, C, 'storage')]);
     this.drawLayout = layout('draw', [buf(0, F, 'uniform'), buf(1, F, 'uniform'), tex(3, F, '3d'), buf(4, F, 'read-only-storage'), buf(5, F, 'read-only-storage'), tex(6, F, '3d')]);
     const compute = (name: string, code: string, own: GPUBindGroupLayout): Tracked<GPUComputePipeline> => {
@@ -210,7 +213,7 @@ export class CloudField {
     this.scale = scale;
     this.columns = this.core.createTextureChecked({ label: `${this.id}.cloudField.columns`, format: 'rg16float', size: [size, size, kept], usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
     this.columnsView = this.columns.createView({ dimension: '2d-array' });
-    this.weatherSize = size / 4;
+    this.weatherSize = Math.min(8 * Math.floor((3 * size) / 64), WEATHER_MOST);
     this.weather = this.core.createTextureChecked({ label: `${this.id}.cloudField.weather`, format: 'rgba16float', size: [this.weatherSize, this.weatherSize, 2 * FIELD_WEATHER_RINGS], usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
     this.weatherView = this.weather.createView({ dimension: '2d-array' });
     let record = 0;
@@ -250,6 +253,7 @@ export class CloudField {
   /** Nothing of the cache holds any more: the next frame draws all of it. */
   forget(): void {
     this.drawn = [];
+    this.weatherDrawn = [];
   }
 
   /** As if it had never been used. */
@@ -318,8 +322,7 @@ export class CloudField {
     }
     for (let i = 0; i < FIELD_WEATHER_RINGS; i++) {
       const texel = (WEATHER_WIDTH / this.weatherSize) * 2 ** i;
-      const c = centre(texel, 1);
-      if (i === 0) this.weatherCentre = c;
+      const c = (this.weatherCentres[i] = centre(texel, 1));
       put(c.x, c.y, texel, FIELD_REACH * this.weatherSize * texel);
     }
 
@@ -378,8 +381,8 @@ export class CloudField {
     const plumes = { buffer: this.plumeBuffer! };
     return (this.groups = {
       key,
-      base: group(this.baseLayout, { 0: { buffer: views.atmo }, 1: views.coverage, 2: views.base, 9: views.coverageWide }),
-      weather: group(this.weatherLayout, { 0: own, 2: this.weatherView! }),
+      base: group(this.baseLayout, { 0: { buffer: views.atmo }, 1: views.coverage, 2: views.base, 9: views.coverageWide, 15: views.windTile, 16: views.sheetSampler }),
+      weather: Array.from({ length: FIELD_WEATHER_RINGS }, (_, i) => group(this.weatherLayout, { 0: own, 1: ring(i), 2: this.weatherView! })),
       plumes: FIELD_PLUMES.map((_, k) => group(this.plumeLayout, { 0: own, 1: ring(k), 3: views.warp, 4: rows, 5: plumes })),
       draw: Array.from({ length: FIELD_RINGS }, (_, i) => group(this.drawLayout, { 0: own, 1: ring(i), 3: views.warp, 4: rows, 5: plumes, 6: views.billow })),
       layers: Array.from({ length: this.kept }, (_, i) => this.columns!.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })),
@@ -400,20 +403,26 @@ export class CloudField {
       return d?.ring === i ? d : null;
     };
     const past = (a: Centre, b: Centre, by: number): boolean => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > by;
-    let fresh = this.turn % 2 === 1 && !past(this.weatherDrawn, this.weatherCentre, 2);
+    // (Of the weather's rings each half as often as the one inside it, unless the eye has moved by some of its texels.)
+    const weather = this.weatherCentres.flatMap((c, i) => (!this.weatherDrawn[i] || past(this.weatherDrawn[i]!, c, 2) || this.turn % 2 ** (i + 1) === 0 ? [i] : []));
+    // (How far, in texels, a ring may lag behind its place: the eye stands up to half a step beside that, and no texel is read that was not drawn.)
+    const lag = Math.min(RING_STEP, (0.5 - FIELD_REACH) * this.size - RING_STEP / 2 - 1);
+    let fresh = !weather.length;
     for (let i = this.first; i <= this.last; i++) {
       const d = held(i);
-      if (!d || past(d, this.centres[i]!, RING_STEP)) fresh = false;
+      if (!d || past(d, this.centres[i]!, lag)) fresh = false;
     }
     if (fresh) return;
-    this.weatherDrawn = this.weatherCentre;
+    for (const i of weather) this.weatherDrawn[i] = this.weatherCentres[i];
     const label = `${this.id}.cloudFieldPlumes`;
     const pass = encoder.beginComputePass({ label, timestampWrites: this.ctx.perf.gpuPass(label) as GPUComputePassTimestampWrites | undefined });
     pass.setBindGroup(0, frame.frameBindGroup);
     pass.setBindGroup(1, groups.base);
     pass.setPipeline(this.weatherPipeline.get());
-    pass.setBindGroup(2, groups.weather);
-    pass.dispatchWorkgroups(this.weatherSize / 8, this.weatherSize / 8, FIELD_WEATHER_RINGS);
+    for (const i of weather) {
+      pass.setBindGroup(2, groups.weather[i]!);
+      pass.dispatchWorkgroups(this.weatherSize / 8, this.weatherSize / 8);
+    }
     pass.setPipeline(this.plumePipeline.get());
     for (const [k, window] of this.windows.entries()) {
       if (window.rows === 0) continue;

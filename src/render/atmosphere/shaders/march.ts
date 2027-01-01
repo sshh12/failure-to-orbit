@@ -12,7 +12,7 @@
  * Composite: per full-resolution pixel, each of the four surrounding half-resolution texels gives its two
  * candidates; the value at the pixel's own depth is interpolated between them, the taps are blended with
  * bilinear x depth-agreement weights (nearest-depth fallback), and one dual-source blend writes
- * add + mul x destination.
+ * add + mul x destination. Where no depth edge is near, the far candidates come through a cubic filter instead (atmoSharp).
  */
 import { ATMO_UNIFORM_WGSL } from '../uniforms';
 import { OVERHEAD_WGSL } from './overhead';
@@ -115,6 +115,37 @@ fn atmoCloudPassOnRay(bi: u32, d: vec3f, ray: AtmoRay, s: f32, span: f32) -> f32
   return mix(a.far.y, atmoCloudPass(a.tau, a.diffuse), a.near);
 }
 `;
+
+/** A texture of half the picture's size, enlarged without the loss of a bilinear filter. */
+const SHARP_WGSL = /* wgsl */ `
+/// The texture through a cubic filter (Catmull-Rom, five lookups), kept inside the range of the four texels around. Clouds come to the
+/// picture through two half-size textures: a bilinear filter at each would take a third of their detail of four to eight pixels.
+fn atmoSharp(tex: texture_2d<f32>, uv: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(tex));
+  let pos = uv * size;
+  let c1 = floor(pos - 0.5) + 0.5;
+  let f = pos - c1;
+  let w0 = -0.5 * f * (1.0 - f) * (1.0 - f);
+  let w3 = -0.5 * f * f * (1.0 - f);
+  let w12 = 1.0 - w0 - w3;
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let a = (c1 - 1.0) / size;
+  let m = (c1 + w2 / w12) / size;
+  let b = (c1 + 2.0) / size;
+  let k = array<f32, 5>(w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y, w12.x * w3.y);
+  let sum = textureSampleLevel(tex, linearClamp, vec2f(m.x, a.y), 0.0) * k[0]
+          + textureSampleLevel(tex, linearClamp, vec2f(a.x, m.y), 0.0) * k[1]
+          + textureSampleLevel(tex, linearClamp, m, 0.0) * k[2]
+          + textureSampleLevel(tex, linearClamp, vec2f(b.x, m.y), 0.0) * k[3]
+          + textureSampleLevel(tex, linearClamp, vec2f(m.x, b.y), 0.0) * k[4];
+  let i = vec2i(c1);
+  let last = vec2i(size) - 1;
+  let q0 = textureLoad(tex, clamp(i, vec2i(0), last), 0);
+  let q1 = textureLoad(tex, clamp(i + vec2i(1, 0), vec2i(0), last), 0);
+  let q2 = textureLoad(tex, clamp(i + vec2i(0, 1), vec2i(0), last), 0);
+  let q3 = textureLoad(tex, clamp(i + vec2i(1, 1), vec2i(0), last), 0);
+  return clamp(sum / (k[0] + k[1] + k[2] + k[3] + k[4]), min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+}`;
 
 /**
  * The march. Bindings (group 1): 0 = AtmoU, 1 = transmittance, 2 = multi-scattering (texture_2d_array),
@@ -237,6 +268,7 @@ ${
 }
 }
 
+${fine ? '' : SHARP_WGSL}
 @fragment fn fs(in: FullscreenOut) -> MarchOut {
 ${
   fine
@@ -286,7 +318,7 @@ ${
   // The cloud buffers live on the unjittered pixel lattice: look them up where this (jittered) ray points.
   let uvCloud = in.uv - frame.jitter.xy * frame.renderSize.zw;
   let cloudSize = vec2i(textureDimensions(cloudGeomTex));
-  let cloud = textureSampleLevel(cloudTex, linearClamp, uvCloud, 0.0);
+  let cloud = atmoSharp(cloudTex, uvCloud);
   // r = where the cloud begins along the ray, g = where it ends, b = its opacity-weighted mean distance:
   // read with the same four texels and weights as the radiance (over those that hold a cloud), so that
   // wherever the radiance has cloud there is a distance for it, and the far and the near candidate below
@@ -509,6 +541,7 @@ ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(5) var sceneDepthTex: texture_depth_2d;
 @group(1) @binding(6) var<uniform> atmo: AtmoU;
 ${out}
+${SHARP_WGSL}
 /// The bilinear weight of the k-th of four texels around a point.
 fn compositeShare(fr: vec2f, k: i32) -> f32 { return select(1.0 - fr.x, fr.x, (k & 1) == 1) * select(1.0 - fr.y, fr.y, k > 1); }
 
@@ -526,6 +559,7 @@ fn compositeShare(fr: vec2f, k: i32) -> f32 { return select(1.0 - fr.x, fr.x, (k
   var depths: array<vec2f, 4>;
   var diffs: array<f32, 4>;
   var uniformDepth = true;
+  var smoothHere = true;
   var plane = 0.0;   // the depth here of the plane through the four (stored depths are linear over the screen on a plane)
   for (var k = 0; k < 4; k++) {
     let ip = clamp(vec2i(base) + vec2i(k & 1, k >> 1), vec2i(0), size - 1);
@@ -538,18 +572,20 @@ fn compositeShare(fr: vec2f, k: i32) -> f32 { return select(1.0 - fr.x, fr.x, (k
     let inside = min(max(zFull - zN, 0.0), max(zF - zFull, 0.0));
     diffs[k] = min((below + above + inside) / max(min(zFull, zF), 1e-3), 1000.0);
     uniformDepth = uniformDepth && dh.r == dh.g && diffs[k] < 2.0e-4;
+    smoothHere = smoothHere && dh.r > 0.0 && zF - zN < 0.05 * zN;
     plane += 0.5 * (dh.r + dh.g) * compositeShare(fr, k);
-  }
-  // Most of the frame: sky, and surfaces without a depth edge nearby. All four texels agree with the pixel,
-  // the weights below reduce to bilinear ones, and the filtering sampler does the same in two lookups.
-  if (uniformDepth) {
-    return pack(textureSampleLevel(addFarTex, linearClamp, in.uv, 0.0).rgb, textureSampleLevel(mulFarTex, linearClamp, in.uv, 0.0).rgb);
   }
   // (A smooth surface that runs away from the eye is no edge, though its depth changes with every row: water towards the
   // horizon would show the clouds before it in doubled rows. It is curved, so by the square: a third of a percent is
   // nothing, a twentieth is an edge. Where it ends, the sky behind is no part of it.)
   let off = abs(plane - own) / max(own, 1e-12);
   let bend = 60.0 * off * off;
+  // Most of the frame: sky, and surfaces without a depth edge nearby. The four texels agree with the pixel, or lie with it on
+  // one smooth surface (a planet seen from orbit): the weights below come to bilinear ones, and the cubic filter keeps more of
+  // the detail. (Not at the outline of a mountain: the clouds behind it are not its own.)
+  if (uniformDepth || (smoothHere && bend < 1.0e-5)) {
+    return pack(atmoSharp(addFarTex, in.uv).rgb, atmoSharp(mulFarTex, in.uv).rgb);
+  }
   // (Nor is a horizon an edge that an eye over the bases of the clouds sees: what it sees there are the clouds before it.)
   let horizon = select(3.0e38, sqrt(2.0 * atmo.cloudShell.x * atmo.cloudShell.z), atmo.cloudShell.z > 0.0);
   var sumA = vec3f(0.0);

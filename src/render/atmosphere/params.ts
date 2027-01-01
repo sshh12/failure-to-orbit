@@ -47,15 +47,13 @@ export interface CloudParams {
   // --- upper body (altostratus, anvils) and where it reaches down to the low layer (nimbostratus, cumulonimbus)
   highThicknessMinM: number;
   highThicknessMaxM: number;
-  highExtinctionMin: number;
-  highExtinctionMax: number;
-  /** Map coverage at which the upper body appears / is complete (only where the map's cloud top leaves room above the low layer). */
-  highCoverageStart: number;
-  highCoverageFull: number;
+  /** Optical depth of its sheets under closed cover where they stand high: about the middle value (they spread from nothing to seven times this). */
+  highOpticalDepth: number;
+  /** Map coverage round which its sheets close (only where the map's cloud top leaves room above the low layer). */
+  highCoverage: number;
   /** Map coverage at which the upper body starts to reach down to the low layer / does. */
   deepCoverageStart: number;
   deepCoverageFull: number;
-  deepExtinction: number;
   /** Depth of the relief of the upper body's top, m (0.6 to 1.6 times this, growing with depth). */
   topReliefM: number;
 
@@ -91,11 +89,19 @@ export interface CloudParams {
   // --- motion (sim time)
   /** Eastward drift of the clouds through the weather map, which stays where it is, m/s at the equator. */
   noiseDriftMps: number;
-  /** Shear of the wind with altitude (m of drift per m of altitude), with which the upper body and the low clouds lean, and vertical evolution speed of the detail, m/s. */
+  /** Shear of the wind with altitude (m of drift per m of altitude), with which the clouds lean and the weather's sheets are drawn out, and vertical evolution speed of the detail, m/s. */
   windShear: number;
   detailRiseMps: number;
   /** Under a time warp of more than this the clouds of its beginning are held. */
   maxTimeRate: number;
+}
+
+/** How far the shell has room for sheets over the low clouds: 0 for a shallow one, which is fog or a deck and nothing else (`sheetRoom` of the shaders). */
+export function sheetRoom(p: CloudParams): number {
+  const depth = p.topAltitude - p.bottomAltitude;
+  const from = 0.8 * p.highThicknessMinM;
+  const t = Math.min(Math.max((depth - Math.min(depth, 1.5 * p.lowThicknessM) - from) / Math.max(0.8 * p.highThicknessMaxM - from, 200), 0), 1);
+  return t * t * (3 - 2 * t);
 }
 
 /** A low cloud that grows as high as it may, in units of `lowThicknessM`: 1.5 (the most that the shaders' cloudWeatherAt gives it) x 1.03 (the highest dome of a plume). */
@@ -124,13 +130,10 @@ const DEFAULTS: Omit<CloudParams, 'bottomAltitude' | 'topAltitude' | 'coverageMa
   lowDensityVariation: 1,
   highThicknessMinM: 600,
   highThicknessMaxM: 2600,
-  highExtinctionMin: 0.0015,
-  highExtinctionMax: 0.012,
-  highCoverageStart: 0.45,
-  highCoverageFull: 0.9,
+  highOpticalDepth: 12.4,
+  highCoverage: 0.64,
   deepCoverageStart: 0.72,
   deepCoverageFull: 0.95,
-  deepExtinction: 0.02,
   topReliefM: 600,
   phaseG1: 0.8,
   phaseG2: -0.3,
@@ -194,9 +197,7 @@ export function resolveCloudParams(def: CloudRenderDef): { params: CloudParams; 
   range('lowThinDensity', 0.01, 1);
   range('lowDensityVariation', 0, 3);
   range('lowExtinction', 1e-5, 1);
-  range('deepExtinction', 1e-5, 1);
-  range('highExtinctionMin', 1e-6, 1);
-  range('highExtinctionMax', out.highExtinctionMin, 1);
+  range('highOpticalDepth', 0.01, 1000);
   range('phaseG1', 0, 0.98);
   range('phaseG2', -0.98, 0);
   range('phaseMix', 0, 1);

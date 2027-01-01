@@ -974,10 +974,11 @@ fn missRadiance(d: vec3f, texelAngle: f32) -> vec3f {
       // (As the sky table has it: under a broken cover the sides of the clouds close the view towards the horizon.)
       let shut = roof * (1.0 - pow(1.0 - min(cover, 0.98), 1.0 / max(dot(d, nq), 0.2)));
       T *= 1.0 - shut;
-      // For a camera under the clouds' base the sky table holds these same clouds, and a second layer over them
-      // would be one too many. For a camera above the base it holds none, and the probe may still lie under them.
+      // For a camera under the clouds' base the sky table holds these same clouds, and a second layer over them would be one
+      // too many. The higher it stands in them the less of them the table holds, and the probe may still lie under them.
       // (The probe is made before the frame's sky table: the one it reads is the last frame's, from the last eye.)
-      if (length(b.prevCenter.xyz) >= b.misc.z) {
+      let bare = layerUnder(bi, length(b.prevCenter.xyz));
+      if (bare > 0.0) {
         // Their under-side, close to what the table draws: the share of the sun's light that a closed layer passes on
         // and half the sky's light from its sides.
         // In front of it lies the air of the way there, whose own light is the clear sky's.
@@ -986,7 +987,7 @@ fn missRadiance(d: vec3f, texelAngle: f32) -> vec3f {
         let beams = sunDirect(bi, i, q, nq, rLayer) * (max(muS, 0.0) * cloudFarLight(1.0, max(muS, 0.05)).y) + shineOnLevel(transmittanceLut, bi, rLayer, nq, sky) * cloudFarLight(1.0, CLOUD_DIFFUSE_MU).y;
         let base = beams + 0.5 * (sky + skyShineIrradiance(skyIrradianceLut, bi, rLayer, nq, sky).e);
         let front = min(air / max(atmosphereSunTransmittance(transmittanceLut, bi, rLayer, dot(d, nq)), vec3f(1e-6)), vec3f(1.0));
-        L = mix(L, base / PI, shut * front);
+        L = mix(L, base / PI, shut * bare * front);
       }
     }
   }
