@@ -656,6 +656,14 @@ describe('a town', () => {
     expect([drawn().length, made()]).toEqual([2, 2]);
     await c.settle({ distance: 30, standing: joined([]) });
     expect(drawn()).toEqual([]);
+    // A town one comes back to has its tunnels as soon as its houses, whatever else of the picture is still on its way.
+    await c.settle({ distance: 30, standing: one });
+    c.picture.whole = false;
+    for (let i = 0; i < 5; i++) c.frame({ distance: 30, standing: { vehicle: HOUSE, things: 0 } });
+    expect(c.of('vehicle')).toEqual([]);
+    for (let i = 0; i < 3; i++) c.frame({ distance: 30, standing: one });
+    expect(named(c.of('vehicle'), HOUSE_HULL).length).toBeGreaterThan(0);
+    expect(drawn()).toHaveLength(1);
   });
 
   /** Where a thing stands that is so many metres to the side of the row, under it and behind it. */
