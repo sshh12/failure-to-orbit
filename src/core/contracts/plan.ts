@@ -180,6 +180,11 @@ export interface PlanState {
    * at, turned: its centre of mass and its axes, from those of the whole and in them.
    */
   apart?: Pick<PlanState, 'dockedTo' | 'loads' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
+  /**
+   * Of a craft with a hull where there is a sea. held: by its lines at a quay, by its anchor, or not. quay: from its port and its starboard side
+   * to the nearest pier, m; Infinity: none is near.
+   */
+  afloat?: { held: 'berth' | 'anchor' | null; quay: [port: number, starboard: number] };
   /** Set while its engines burn on through the next press of the stage key: kg that press throws away (a tower, a fairing), counted in the dry of `stages[0]`. */
   shell?: number;
 }
@@ -297,6 +302,8 @@ export interface SeenCraft {
   w: Vec3;
   body: BodyId;
   radius: number;
+  /** What it takes up of the water, about `r` and along `q`, m. Absent: it has no hull. */
+  waterline?: { length: number; beam: number };
   ports: SeenPort[];
 }
 
@@ -339,6 +346,8 @@ export interface PlanWorld {
    * in full, felt by the coarse map alone: whoever goes there asks again on the way. why: one sentence for the player.
    */
   route(use: 'taxi' | 'road' | 'sea', body: BodyId, from: Vec3, to: Vec3, caps: Capabilities): { points: Vec3[]; widths: number[]; unseen: number } | { why: string };
+  /** From each of these places to the nearest thing built that is in the way of that use, or `most`, m; 0: it stands there. */
+  room(use: 'taxi' | 'road' | 'sea', body: BodyId, places: readonly Vec3[], most: number): number[];
 }
 
 /** The planner: pure, whole, called again at every engage, failed guard, leg end and change of goal. */
