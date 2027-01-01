@@ -214,13 +214,16 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
           park: flag,
         }),
       ),
-      drive: optional(record({ power: positive, force: positive, topSpeed: positive, eta: fraction, mode: oneOf('open', 'locked', 'hub'), needs, burn: from0 })),
+      drive: optional(record({ power: positive, force: positive, topSpeed: positive, eta: fraction, mode: oneOf('open', 'locked', 'hub'), needs, burn: from0, fuel: optional(text) })),
       steer: optional(record({ max: positive, rate: positive, crab: optional(flag) })),
       lateral: positive,
+      // (Laid in once the tyres are read: a file need not state it.)
+      tread: optional(holds(isObject, 'what "tyre" names')),
     },
     whole: (m) => {
       const ids = new Set(m.wheels.map((w) => w.id));
       if (ids.size < m.wheels.length) return 'two of its wheels have one id';
+      if (m.drive && m.drive.burn > 0 && m.drive.fuel === undefined) return 'it burns something ("burn") and names no "fuel"';
       const lone = m.wheels.find((w) => w.pair !== undefined && !ids.has(w.pair));
       return lone ? `wheel "${lone.id}" is paired with "${lone.pair}", which it does not have` : null;
     },
