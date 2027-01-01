@@ -91,6 +91,9 @@ describe('a car that nobody drives', () => {
     expect(north).toBeLessThan(48);
     expect(yard.at('car').speed).toBeLessThan(0.05);
     expect(pilot.record.leg?.say).toBe('Something is in the way: waiting.');
+    yard.run(60);
+    expect(pilot.end).toBe(null);
+    expect(flat(yard.at('car').p)[1]).toBeLessThan(48);
     sky.about = cars;
     yard.run(60);
     expect(pilot.end).toEqual({ kind: 'done' });

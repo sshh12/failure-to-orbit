@@ -27,10 +27,10 @@ const goalTo = (body: string, { p, heading }: Stand): Goal => {
   return { kind: 'reach', at: { kind: 'point', body, lat: Math.asin(up.z), lon: Math.atan2(up.y, up.x), heading }, arrive: 'stop' };
 };
 
-/** The library with the jeep on a battery: it drives where there is no air. */
+/** The library with the jeep on a battery and a motor in each wheel: it drives where there is no air, and where it weighs so little that a wheel hangs over every hollow. */
 function withBattery(defs: DefLibrary): DefLibrary {
   const all = structuredClone(defs);
-  for (const part of all.vehicles['jeep']!.parts) for (const m of all.parts[part.def]!.modules) if (m.type === 'wheels') Object.assign((m as WheelsModuleDef).drive!, { needs: 'charge', burn: 0, fuel: undefined });
+  for (const part of all.vehicles['jeep']!.parts) for (const m of all.parts[part.def]!.modules) if (m.type === 'wheels') Object.assign((m as WheelsModuleDef).drive!, { needs: 'charge', mode: 'hub', burn: 0, fuel: undefined });
   return all;
 }
 

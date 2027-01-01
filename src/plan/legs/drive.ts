@@ -52,10 +52,12 @@ const POINTS = 8;
 const USED = 3;
 /** Farther beside its line than this, m, it is not on it any more. */
 const STRAY = 4;
-/** It should be going and is not: m/s, and s until that is said. */
+/** It should be going, m/s, and comes no farther than this, m (with a wheel in the air it may rock where it is): s until that is said. */
 const GOES = 0.15;
-const MOVES = 0.05;
+const FARTHER = 0.5;
 const STUCK = 15;
+/** Slower than this, m/s, it rests. */
+const MOVES = 0.05;
 /** Between two looks at what is in the way, ticks; looked at is the way it takes to stop and so much more, m and s. */
 const LOOKS = 12;
 const FURTHER = 15;
@@ -147,10 +149,11 @@ class Drives {
   private pressed = -Infinity;
   /** It has gone anywhere since it set out. */
   private moved = false;
-  /** Ticks since which it is at the end of a stretch, does not move though it should, and something is in its way. */
+  /** Ticks since which it is at the end of a stretch, and something is in its way. */
   private there: number | null = null;
-  private stuck: number | null = null;
   private blocked: number | null = null;
+  /** Since when, and from which place of the stretch, it does not get on though it should. */
+  private stuck: { tick: number; s: number } | null = null;
   /** Tick at which it was given this way, or last asked for a new one. */
   private asked: number | null = null;
 
@@ -246,8 +249,9 @@ class Drives {
     const rests = Math.abs(goes) < MOVES;
     this.moved ||= !rests;
     this.blocked = this.free - this.s < NEAR && rests ? (this.blocked ?? tick) : rests && this.free !== Infinity ? this.blocked : null;
-    this.stuck = placeOn(this.track, this.s - this.from).speed > GOES && rests ? (this.stuck ?? tick) : null;
-    if (this.stuck !== null && tick - this.stuck > ticks(STUCK)) return { no: 'It does not get away from where it stands.' };
+    if (this.blocked !== null || placeOn(this.track, this.s - this.from).speed <= GOES) this.stuck = null;
+    else if (this.stuck === null || Math.abs(this.s - this.stuck.s) > FARTHER) this.stuck = { tick, s: this.s };
+    if (this.stuck !== null && tick - this.stuck.tick > ticks(STUCK)) return { no: 'It does not get away from where it stands.' };
     if (this.blocked !== null) {
       const since = tick - this.blocked;
       if (since > ticks(SAYS)) out.say = BLOCKED;
