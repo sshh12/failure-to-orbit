@@ -53,8 +53,8 @@
       { "piece": "box", "at": [1.3278, -1.55, 1.7304], "rotDeg": [37.5, 0, 90], "material": "@trim", "args": {"size": [1.9, 0.14, 0.014]} },
       { "piece": "box", "at": [-1.3278, 1.55, 1.7304], "rotDeg": [37.5, 0, -90], "material": "@trim", "args": {"size": [1.9, 0.14, 0.014]} },
       { "piece": "box", "at": [-1.3278, -1.55, 1.7304], "rotDeg": [37.5, 0, -90], "material": "@trim", "args": {"size": [1.9, 0.14, 0.014]} },
-      { "piece": "ring", "zone": "hull.room", "at": [2, 0, 0], "rotDeg": [0, 0, -90], "materials": {"body": "alu-machined", "seal": "rubber", "mark": "alu-machined"}, "args": {"radius": 1.46, "depth": 0.2} },
-      { "piece": "ring", "zone": "hull.room", "at": [-2, 0, 0], "rotDeg": [0, 0, 90], "materials": {"body": "alu-machined", "seal": "rubber", "mark": "alu-machined"}, "args": {"radius": 1.46, "depth": 0.2} },
+      { "piece": "ring", "at": [2, 0, 0], "rotDeg": [0, 0, -90], "materials": {"body": "alu-machined", "seal": "rubber", "mark": "alu-machined"}, "args": {"radius": 1.46, "depth": 0.2, "sleeve": true} },
+      { "piece": "ring", "at": [-2, 0, 0], "rotDeg": [0, 0, 90], "materials": {"body": "alu-machined", "seal": "rubber", "mark": "alu-machined"}, "args": {"radius": 1.46, "depth": 0.2, "sleeve": true} },
       { "piece": "text", "at": [1.7352, 2.12, 1.3315], "rotDeg": [52.5, 0, 90], "material": "steel-dark", "args": {"text": "NODE", "height": 0.23} },
       { "piece": "text", "at": [-1.7352, -2.12, 1.3315], "rotDeg": [52.5, 0, -90], "material": "steel-dark", "args": {"text": "NODE", "height": 0.23} }
     ]
