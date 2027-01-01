@@ -10,11 +10,11 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { cut, lengthOf } from '@/sim/world/strips';
 import { away, CORNER, type Country, type Lane, onPlane, type Use, Walls, type Xy } from './country';
 import type { Pose } from './laws/path';
-import type { Lie } from './lie';
+import { type Lie, STEP } from './lie';
 import { type Leg, type Mover, type No, Open } from './open';
 import { type Point, rounds, turned } from './turn';
 import { Turnabout, type Turned } from './turnabout';
-import { underfoot } from './underfoot';
+import { standsOn, underfoot } from './underfoot';
 
 export type Way = ReturnType<PlanWorld['route']>;
 
@@ -70,7 +70,7 @@ export const ON_GROUND = 0.25;
 /** Of its clearance: stones and hollows that it still comes over (`Lie.rough`). */
 const STONES = 0.34;
 /** So many ways are gone over for what hides on them. */
-const AGAIN = 4;
+const AGAIN = 6;
 /** By so much, m, its nose swings out of a turn. */
 const SWING = 1;
 
@@ -253,13 +253,23 @@ export function wayOver(c: Country, lie: Lie, use: Use, from: Vec3, to: Vec3, ca
   for (let n = 0; n < AGAIN; n++) {
     const way = wayFor({ ...c, walls }, lie, m, from, to, caps, as);
     if ('why' in way) return n === 0 ? way : { why: none };
-    const { rough, loose, bad, atEnd } = underfoot(lie, way.points.map((p, i) => ({ p, at: flat(p), width: way.widths[i]! })), m);
-    if (atEnd) return { why: TOO_ROUGH };
+    if (n === 0 && !standsOn(lie, underAt(to, as.to, m, caps.ground).map(flat), m.rough)) return { why: TOO_ROUGH };
+    const { rough, loose, bad } = underfoot(lie, way.points.map((p, i) => ({ p, at: flat(p), width: way.widths[i]! })), m);
     if (bad.length === 0) return { ...way, rough, loose };
     none = ROUGH_ROUND;
     walls = new Walls(bad.map((ring) => ({ line: ring.map((at) => overPlane(c.plane, c.body.radius, ...at)), solid: true, bridged: false, into: [] })), flat, walls);
   }
   return { why: none };
+}
+
+/** Points under a vehicle that stands with its axle at a place, from its tail to its nose; with no heading, round the axle. */
+function underAt(p: Vec3, heading: number | null, { width }: Mover, { ahead, behind }: NonNullable<Capabilities['ground']>): Vec3[] {
+  const { east, north } = tangentFrame(v3.normalize(p));
+  const [s, c] = [Math.sin(heading ?? 0), Math.cos(heading ?? 0)];
+  const [nose, right] = [v3.addScaled(v3.scale(east, s), north, c), v3.addScaled(v3.scale(east, c), north, -s)];
+  const [from, to] = heading === null ? [-width / 2, width / 2] : [-behind, ahead];
+  const n = Math.max(1, Math.ceil((to - from) / STEP));
+  return Array.from({ length: n + 1 }, (_, i) => v3.addScaled(p, nose, from + ((to - from) * i) / n)).flatMap((at) => [-width / 2, 0, width / 2].map((x) => v3.addScaled(at, right, x)));
 }
 
 function wayFor(c: Country, lie: Lie, m: Mover, from: Vec3, to: Vec3, caps: Capabilities, as?: Turning): Way {

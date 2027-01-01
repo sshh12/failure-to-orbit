@@ -27,9 +27,7 @@ const PASSED = 10;
 /** Nearer than this to its end a way without turns is rolled, m; a longer one is driven up to so far before the stand. */
 const ROLLED = 15;
 const LEAD = 7;
-/** On a slope of loose ground it does not stop before the stand, for it slides aside as it sets out again. So far before it, m, it is as
- * slow as it rolls onto one; and from so near it only sets itself right. */
-const LEAD_ON_SLIDES = 18;
+/** On a slope of loose ground it does not stop before the stand, for it slides aside as it sets out again; from so near, m, it only sets itself right. */
 const SETS_RIGHT = 60;
 const STRAIGHT = 15 * DEG;
 /** No faster than this backwards and coming by, m/s. */
@@ -40,6 +38,9 @@ const EVEN = 0.165;
 const JOLTS = 1.5;
 /** On loose ground it answers the wheel late, the later the less it weighs and the faster it goes: no more than so many seconds of its fall, or it weaves. */
 const LATE = 0.9;
+/** Backwards there, and so far before a stand, m, it is slower still: the slower it goes, the shorter the way on which it comes back onto its line. */
+const CREEPS = 0.4;
+const LEAD_ON_LOOSE = 18;
 /** Of its weight: pushed aside in bends, on loose ground too, slowed before them, slowed for what is in its way, brought to a stop, and to gather speed. */
 const IN_BENDS = 0.25;
 const ON_LOOSE = 0.1;
@@ -268,9 +269,10 @@ const toThere: Rung = (s, caps, w, goal, began) => {
 
   const top = (goal.kind === 'reach' ? goal.speed : undefined) ?? Infinity;
   const [paved, bare] = [Math.min(top, ON_ROAD * ground.road), Math.min(top, ON_GROUND * ground.rough * Math.min(1, Math.sqrt(on.pull / G0)))];
+  const rollsIn = Math.min(ROLLS_IN, top, loose[points.length - 2] ? CREEPS * on.pull : Infinity);
   const overAt = (i: number): number => Math.min(1, (EVEN * ground.clearance) / (rough[i] ?? 0)) ** JOLTS;
   const mostAt = (i: number): number => {
-    if (loose[i] && (back[i] || (slides && far - gone[i]! < LEAD_ON_SLIDES))) return Math.min(ROLLS_IN, top);
+    if (loose[i] && (back[i] || (place.heading !== null && far - gone[i]! < LEAD_ON_LOOSE))) return rollsIn;
     if (back[i]) return Math.min(BACKWARDS, top);
     if (widths[i]! > 0 && widths[i + 1]! > 0) return paved;
     return Math.max(Math.min(bare, CRAWLS), Math.min(loose[i] ? LATE * on.pull : Infinity, bare * overAt(i)));
@@ -279,7 +281,7 @@ const toThere: Rung = (s, caps, w, goal, began) => {
   const turns = points.length < 3 ? 0 : Math.max(...points.slice(1, -1).map((p, i) => (back[i] !== back[i + 1] ? Math.PI : v3.angle(v3.sub(p, points[i]!), v3.sub(points[i + 2]!, p)))));
   const at = goal.kind === 'reach' ? goal.at : null;
   if (place.heading !== null && far <= ROLLED && turns < STRAIGHT) {
-    const stretch = stretchOf(points, points.map(() => Math.min(ROLLS_IN, top)), { side: Infinity, slow: GENTLE, end: 0 }, back[0] ?? false);
+    const stretch = stretchOf(points, points.map(() => rollsIn), { side: Infinity, slow: GENTLE, end: 0 }, back[0] ?? false);
     return leg('park', 'Rolling onto its stand', 'Roll onto its stand', { at, needs: NEEDS, params: { ...drivingOf(s, caps, on, [stretch], { ends: 'parked', unseen: false }) }, entry: frameOf(s), exit: frameOf(s) });
   }
 

@@ -14,6 +14,8 @@ const STEEPER = { firm: 1.7, loose: 1.4 } as const;
 const ROUGHER = 1.8;
 /** Cells of one obstacle that are looked at, at the most: what is larger is felt from afar. */
 const MOST = 200;
+/** Cells round one in which the next are looked for at once: whoever is led round it comes by there. */
+const ROUND = 4;
 /** Nobody can lead it round what it stands on already, m. */
 const BEGINS = 6;
 
@@ -23,8 +25,6 @@ export interface Underfoot {
   loose: boolean[];
   /** What it does not get over, as rings. */
   bad: Xy[][];
-  /** Such ground is where it is to stand. */
-  atEnd: boolean;
 }
 
 interface Most {
@@ -46,13 +46,10 @@ export function underfoot(lie: Lie, points: readonly Point[], most: Most): Under
     return cell;
   };
   const found = new Set<string>();
-  const out: Underfoot = { rough: points.map(() => 0), loose: points.map(() => false), bad: [], atEnd: false };
-  const [first, last] = [points[0]!.at, points[points.length - 1]!.at];
-  // (Whatever side it comes from: the same place is always as good.)
-  const [i0, k0] = [Math.round(last[0] / CELL - 0.5), Math.round(last[1] / CELL - 0.5)];
-  const holds = lie.holds(last);
-  for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) out.atEnd ||= lie.whole(last) && feel(lie, i0 + i, k0 + k, holds, ROUGHER * most.rough).bad;
+  const out: Underfoot = { rough: points.map(() => 0), loose: points.map(() => false), bad: [] };
+  const first = points[0]!.at;
   const half = most.width / 2;
+  const met: [number, number][] = [];
   for (let n = 0; n + 1 < points.length; n++) {
     const [a, b] = [points[n]!, points[n + 1]!];
     const l = away(a.at, b.at);
@@ -67,15 +64,26 @@ export function underfoot(lie: Lie, points: readonly Point[], most: Most): Under
         const cell = cellAt(i, k);
         under.add(cell);
         if (!cell.bad || away(p, first) < BEGINS) continue;
-        if (!found.has(`${i},${k}`)) out.bad.push(...allOf(i, k, found, (x, y) => cellAt(x, y).bad));
+        if (found.has(`${i},${k}`)) continue;
+        met.push([i, k]);
+        out.bad.push(...allOf(i, k, found, (x, y) => cellAt(x, y).bad));
       }
     }
     let sum = 0;
     for (const { rough } of under) sum += rough ** 2;
     out.rough[n] = Math.sqrt(sum / under.size);
   }
+  for (const [x, y] of met) {
+    for (let i = x - ROUND; i <= x + ROUND; i++) {
+      for (let k = y - ROUND; k <= y + ROUND; k++) if (!found.has(`${i},${k}`) && cellAt(i, k).bad) out.bad.push(...allOf(i, k, found, (u, v) => cellAt(u, v).bad));
+    }
+  }
   return out;
 }
+
+/** Whether one stands well with these points under it: nowhere is it steeper than what holds it, or rougher than what it gets over. */
+export const standsOn = (lie: Lie, under: readonly Xy[], rough: number): boolean =>
+  under.every((p) => !lie.whole(p) || !feel(lie, Math.floor(p[0] / CELL), Math.floor(p[1] / CELL), lie.holds(p), ROUGHER * rough).bad);
 
 /** How steep a cell is over all, and by how much three steps in a row are off one line. */
 function feel(lie: Lie, i: number, k: number, grade: number, rough: number): { rough: number; bad: boolean } {

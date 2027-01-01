@@ -227,7 +227,7 @@ export class Flyer {
     this.began ??= plan.madeAt;
     const again = first.kind !== 'wait-for' && this.last?.kind === first.kind && plan.madeAt - this.last.from < ticks(SHORT);
     this.vain = again ? this.vain + 1 : 0;
-    if (this.vain >= MOST_VAIN || (this.tried.get(first.kind) ?? 0) >= (this.legs.get(first.kind)?.tries ?? Infinity)) {
+    if (this.vain >= MOST_VAIN || plan.legs.some(({ kind }) => (this.tried.get(kind) ?? 0) >= (this.legs.get(kind)?.tries ?? Infinity))) {
       if (this.giving === null) this.giveUp(NO_FURTHER);
       else this.end = { kind: 'failed', why: this.giving };
       return;
