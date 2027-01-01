@@ -1,6 +1,6 @@
 /**
- * Somebody gets up from behind a wheel, turns round and sits down again, with nothing but keys: what the page shows and what the
- * keys do are those of where they are, and a key held while sitting down does not drive off.
+ * Somebody walks to a car, sits down at its wheel and gets out again, with nothing but keys: what the page shows and what the keys
+ * do are those of where they are, and a key held while sitting down does not drive off.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
@@ -10,7 +10,9 @@ import { expect, saveScreenshot } from '../harness';
 import { settle } from '../app/menuDriver';
 import { arrive, launch, SHOTS, test } from './players';
 
-const CAR = 'jeeps-east#0';
+/** People come in here in one row with the cars. */
+const FIELD = 'west-field';
+const CAR = 'jeeps-west#0';
 const ROAD = JSON.parse(fs.readFileSync('data/defs/controls/road.json', 'utf8')) as { channels: { id: string }[] };
 const DRIVE = ROAD.channels.findIndex((c) => c.id === 'drive');
 
@@ -25,53 +27,63 @@ const reads = (page: Page) => page.locator('[data-testid="place-reads"]');
 const ship = (page: Page) => page.locator('.hud .bottom');
 const line = (page: Page) => page.locator('[data-testid="use-line"]');
 
-test('CLARA gets up from behind a wheel and sits down again by keys, and the key she holds drives nothing', async ({ browser }) => {
+/** Round to the right until the seat is what F does. */
+async function turnsToTheSeat(page: Page): Promise<void> {
+  await page.keyboard.down('ArrowRight');
+  await expect(line(page)).toContainText('Drive', { timeout: 20_000 });
+  await page.keyboard.up('ArrowRight');
+  await settle(page, 30);
+  await expect(line(page)).toContainText('Drive');
+}
+
+test('CLARA walks to a car, sits down at its wheel and gets out by keys, and the key she holds drives nothing', async ({ browser }) => {
   const clara = await arrive(browser, 'CLARA');
   const { page } = clara;
   await launch(clara, 0);
   await expect(ship(page)).toBeVisible();
 
-  // From her ship to a car on its stand.
-  expect(await page.evaluate((craft) => window.__test!.enter!({ kind: 'station', craft }), CAR)).toMatchObject({ ok: true });
-  await expect.poll(async () => (await now(page)).at, { timeout: 60_000, message: 'she is at the wheel' }).toBe(CAR);
+  // From her ship onto her feet.
+  expect(await page.evaluate((place) => window.__test!.enter!({ kind: 'place', place }), FIELD)).toMatchObject({ ok: true });
+  await expect.poll(async () => (await now(page)).stands, { timeout: 60_000, message: 'she stands in the field' }).toBe(true);
   await expect(reads(page)).toBeVisible();
   await expect(ship(page)).toBeHidden();
-  await expect(line(page)).toContainText('Leave');
-  await settle(page, 120);
-  await saveScreenshot(page, SHOTS, 'couch-1-sits');
-
-  // Out of it.
-  await page.keyboard.press('KeyF');
-  await expect.poll(async () => (await now(page)).stands, { timeout: 20_000, message: 'she stands' }).toBe(true);
-  expect((await now(page)).at).toBeNull();
   await expect.poll(async () => (await now(page)).view).toBe('walk');
+  await settle(page, 120);
+  await saveScreenshot(page, SHOTS, 'couch-1-stands');
 
-  // Round to the car, until its seat is what F does.
-  await page.keyboard.down('ArrowRight');
-  await expect(line(page)).toContainText('Drive', { timeout: 20_000 });
-  await page.keyboard.up('ArrowRight');
-  await settle(page, 60);
-  await saveScreenshot(page, SHOTS, 'couch-2-stands');
-  await expect(reads(page)).toBeVisible();
-  await expect(line(page)).toContainText('Drive');
+  // Along the row as far as the first car, and up to its seat.
+  await page.keyboard.down('KeyD');
+  await expect(line(page)).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(800);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1800);
+  await page.keyboard.up('KeyW');
+  await turnsToTheSeat(page);
+  await saveScreenshot(page, SHOTS, 'couch-2-at-the-car');
 
-  // Down again, with a key held that walks here and drives there.
+  // In, with a key held that walks here and drives there.
   await page.keyboard.down('KeyW');
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await now(page)).at, { timeout: 20_000, message: 'she sits' }).toBe(CAR);
+  await expect(line(page)).toContainText('Leave');
   for (let i = 0; i < 10; i++) {
     await settle(page, 12);
     expect((await now(page)).drive, 'the key she held while she sat down').toBe(0);
   }
-  await saveScreenshot(page, SHOTS, 'couch-3-sits-again');
+  await saveScreenshot(page, SHOTS, 'couch-3-sits');
   await page.keyboard.up('KeyW');
   await settle(page, 12);
   await page.keyboard.down('KeyW');
   await expect.poll(async () => (await now(page)).drive, { timeout: 10_000, message: 'pressed anew it drives' }).toBeGreaterThan(100);
   await page.keyboard.up('KeyW');
 
-  // And once more out, by the same key.
+  // And out, by the same key.
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await now(page)).stands, { timeout: 20_000, message: 'she stands' }).toBe(true);
+  expect((await now(page)).at).toBeNull();
+  await expect.poll(async () => (await now(page)).view).toBe('walk');
+  await settle(page, 60);
+  await saveScreenshot(page, SHOTS, 'couch-4-stands-again');
   expect(clara.errors).toEqual([]);
 });
