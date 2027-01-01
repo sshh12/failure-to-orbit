@@ -1536,7 +1536,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     // (With the link down it goes when that is back, before the button it was stated for, and the picture obeys it when the server has.)
     const online = this.client.phase === 'online';
     const input: OwnInput = { kind: 'controls', vesselId: place.vesselId, station: hand.station, controls: hand.controls };
-    const stamp = online ? this.replica.ownInput(own, input, stampAt) : this.replica.ownPending(own, input, ahead);
+    // (Not before the one that went last: a button sends the hand stamped for now while a late picture stands behind, and the next turn lies before that.)
+    const stamp = online ? this.replica.ownInput(own, input, this.client.inputs.stampOf(tick + stampAt) - tick) : this.replica.ownPending(own, input, ahead);
     if (stamp === null) return;
     if (seat !== null) this.firstLevers = 'said';
     if (online) this.queuedAt = tick;
