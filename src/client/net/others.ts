@@ -2,7 +2,7 @@
  * THE OTHERS ON FOOT IN THE PAGE'S OWN ISLAND. People who stand in each other part (src/sim/person/modes/stand.ts), so one's own body is
  * foreseen only where the others are about it as the server has them. That is told of a step which the page has behind it: they are put
  * where they were then and go on from there, whoever stood by standing and whoever walked by walking the same way. Beside the player the
- * island takes their steps since then again, and walks them on (`Island.page`). Who is out of everybody's way is left where they are.
+ * island takes their steps since then again, and walks them on (`Island.page`). Whoever walks far off is put there when they stand.
  */
 import type { FrameRef } from '@/core/contracts/frames';
 import type { ClockState } from '@/core/contracts/net';
@@ -63,7 +63,7 @@ export class OthersOnFoot implements Omit<OwnBody, 'judge'> {
     for (const { person } of this.others(island)) {
       const word = this.h.word(person.id, now.presence);
       if (word === null || word === this.heeded.get(person.id) || carried({ mode: word.mode, frame: word.ref })) continue;
-      if (isFar(own, word.ref, word.p) && isFar(own, person.frame, person.p)) continue;
+      if (v3.lenSq(word.v) > 0 && isFar(own, word.ref, word.p) && isFar(own, person.frame, person.p)) continue;
       this.heeded.set(person.id, word);
       const steps = now.presence - word.presence;
       this.put(island, person as Person, word, steps, now.tick - steps * cutStride(island.rate));
