@@ -5,6 +5,7 @@ import type { Vec3Tuple } from '../../src/core/math/vec3';
 import { argsOf, PIECES, type PieceContext } from '../../src/render/vehicle/kit';
 import { MeshBuilder } from '../../src/render/vehicle/geom/builder';
 import { HERE, libraryMaterial, shapeOf, type Numbering, type Piece, type Place } from './piece';
+import { RoomFaces } from './rooms';
 import { joined, partOf, turning, type Shape } from './shape';
 
 /** What a thing without a look is drawn with. */
@@ -12,7 +13,7 @@ const BARE = 'paint-grey';
 /** What one looks out through from inside. */
 const GLASS = new Set(['glass-clear', 'glass-tint']);
 
-/** Pieces on one joint and in one room are one; glass is by itself: it is drawn after everything else. */
+/** Pieces on one joint and in one room are one. Glass is by itself: it is drawn after everything else, and a window only while nobody sees into the room behind it. */
 export function thingPieces(form: FormDef, look: LookDef | null, numbers: Numbering): Piece[] {
   const groups = new Map<string, { joint: string | null; zone: string | null; glass: boolean; parts: { shape: Shape; at: Place }[] }>();
   const add = (joint: string | null, zone: string | null, glass: boolean, shape: Shape, at: Place): void => {
@@ -22,14 +23,20 @@ export function thingPieces(form: FormDef, look: LookDef | null, numbers: Number
     groups.set(key, g);
   };
   if (look && 'kit' in look.model) {
-    look.model.kit.forEach((piece, i) => {
-      const shape = made(form, piece, i, numbers);
+    const kit = look.model.kit.map((piece, i) => ({ piece, shape: made(form, piece, i, numbers), at: { p: piece.at, q: piece.turn } }));
+    const isGlass = (material: number): boolean => GLASS.has(numbers.list[material]!);
+    const shut = form.zones.length > 0 ? joined(kit.map(({ piece, shape, at }) => (piece.on === undefined ? { shape, at } : { shape: joined([{ shape, at }]), at: restOf(form, piece.on) }))) : null;
+    const faces = shut && new RoomFaces(form, shut, (t) => isGlass(shut.material[t]!));
+    for (const { piece, shape, at } of kit) {
       // A pane is made with its frame, which stays when the glass does not.
       for (const glass of [false, true]) {
-        const of = [...shape.material.keys()].filter((t) => GLASS.has(numbers.list[shape.material[t]!]!) === glass);
-        if (of.length > 0) add(piece.on ?? null, piece.zone, glass, partOf(shape, of), { p: piece.at, q: piece.turn });
+        const of = [...shape.material.keys()].filter((t) => isGlass(shape.material[t]!) === glass);
+        if (of.length === 0) continue;
+        const part = partOf(shape, of);
+        if (!faces || piece.on !== undefined || piece.zone !== null) add(piece.on ?? null, piece.zone, glass, part, at);
+        else for (const [zone, those] of faces.split(joined([{ shape: part, at }]), glass)) add(null, zone, glass, those, HERE);
       }
-    });
+    }
   } else if (look) {
     throw new Error(`the look of "${form.id}" is not made of pieces`);
   } else {
