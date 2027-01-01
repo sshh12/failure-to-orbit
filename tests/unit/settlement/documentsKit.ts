@@ -21,7 +21,7 @@ export function load(text: string, defs: DefLibrary): { vessel: Vessel; dropped:
 
 /** On an orbit, or falling through the air; let go of whatever held it. */
 export function free(v: Vessel, radius: number, speed: number): Vessel {
-  Object.assign(v, { r: { x: radius, y: 0, z: 0 }, v: { x: 0, y: speed, z: 0 }, q: quat.identity(), w: v3.zero(), hold: null, anchor: null, surface: 'none' });
+  Object.assign(v, { r: { x: radius, y: 0, z: 0 }, v: { x: 0, y: speed, z: 0 }, q: quat.identity(), w: v3.zero(), hold: null, surface: 'none' });
   return v;
 }
 

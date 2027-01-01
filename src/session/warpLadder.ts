@@ -15,6 +15,7 @@ import { lookAheadWarpIndex, maxWarpIndexForAltitude, nextWarpEvent, warpFactor,
 import type { ManeuverNode } from '@/core/contracts/sim';
 import type { BodyFrames, FarSet, IntegrationCause, Island } from '@/sim/island';
 import { WARP_CLAMP_RADAR_ALTITUDE } from '@/sim/island/terrainPolicy';
+import { landed } from '@/sim/support/hold';
 import { drivingWords, radarAltitude, structureOf } from '@/sim/vessel';
 import type { Planning, PlanSubject } from '@/sim/view/planning';
 import type { Presenter } from '@/sim/view/presenter';
@@ -172,7 +173,7 @@ export class WarpLadder {
       gone: !present,
       mustIntegrate: must,
       blocker,
-      held: v.hold !== null,
+      held: landed(v),
       rate: v3.len(v.w),
       railsWarpActive: w.railsWarpActive,
       ut: w.ut,

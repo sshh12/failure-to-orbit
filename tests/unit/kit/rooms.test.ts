@@ -6,6 +6,8 @@ import { loadDefs, resolveRefs } from '@/core/defs/loader';
 import { padsOf } from '@/core/defs/sites';
 import { expandForm, expandLook, type ExpandedForm } from '@/core/defs/things';
 import type { Vec3Tuple } from '@/core/math';
+import type { Piece } from '@/render/shared/human';
+import { girthOf, WARDROBE } from '@/render/shared/outfits';
 import { MeshBuilder, xf, type BuiltMesh, type Xf } from '@/render/vehicle/geom/builder';
 import { checkMesh, distanceToMesh } from '@/render/vehicle/geom/validate';
 import { argsOf, PIECES, type PieceContext } from '@/render/vehicle/kit';
@@ -375,16 +377,20 @@ describe('a person', () => {
     }
   });
 
-  const BUILDS = ['slim', 'middle', 'broad', 'stout'];
+  /** A piece as somebody of a build has it: it is made for the middle one and drawn wider or narrower. */
+  const worn = (mesh: BuiltMesh, part: Piece, girth: number): BuiltMesh => {
+    const wide = girthOf(part, girth);
+    return { ...mesh, positions: mesh.positions.map((x, i) => (i % 3 === 2 ? x : x * wide)) };
+  };
   /** Over the middle of the spine: the root of the neck and the middle of the back, where the head and the pack are held. */
   const NECK = 0.2;
   const BACK: Vec3Tuple = [-0.14, 0, 0.05];
 
   it('carries the pack on the back, with no daylight between', () => {
     for (const wear of ['soft-suit', 'hard-suit']) {
-      for (const build of BUILDS) {
+      for (const { id: build, girth } of WARDROBE.builds) {
         for (const level of LEVELS) {
-          const [chest, pack] = [make('person-part', { part: 'chest', wear, build }, level), make('person-part', { part: 'pack', wear, build }, level)];
+          const [chest, pack] = (['chest', 'pack'] as const).map((part) => worn(make('person-part', { part, wear }, level), part, girth)) as [BuiltMesh, BuiltMesh];
           for (const z of [-0.1, -0.03, 0.04, 0.11]) {
             for (const y of [-0.07, 0.003, 0.07]) {
               const back = hits(chest, [-1, y, z], [1, 0, 0])[0]! - 1;
@@ -400,9 +406,9 @@ describe('a person', () => {
 
   it('has the head on the neck at any distance', () => {
     for (const wear of WEAR) {
-      for (const build of BUILDS) {
+      for (const { id: build, girth } of WARDROBE.builds) {
         for (const level of LEVELS) {
-          const [chest, head] = [make('person-part', { part: 'chest', wear, build }, level), make('person-part', { part: 'head', wear, build }, level)];
+          const [chest, head] = (['chest', 'head'] as const).map((part) => worn(make('person-part', { part, wear }, level), part, girth)) as [BuiltMesh, BuiltMesh];
           const top = last(chest, [0.01, 0.01, 0], [0, 0, 1]);
           const chin = NECK - 1 + hits(head, [0.01, 0.01, -1], [0, 0, 1])[0]!;
           expect(chin, `${build} in ${wear} at level ${level}`).toBeLessThan(top - 0.005);
@@ -429,9 +435,9 @@ describe('a person', () => {
   });
 
   it('has a zip and straps that lie on the chest', () => {
-    for (const build of BUILDS) {
-      for (const [wear, face, y] of [['clothes', 'hard', 0.001], ['soft-suit', 'trim', 0.115 * { slim: 0.92, middle: 1, broad: 1.09, stout: 1.18 }[build]!]] as const) {
-        const [band, chest] = split('person-part', { part: 'chest', wear, build }, 0, face);
+    for (const { id: build, girth } of WARDROBE.builds) {
+      for (const [wear, face, y] of [['clothes', 'hard', 0.001], ['soft-suit', 'trim', 0.115 * girth]] as const) {
+        const [band, chest] = split('person-part', { part: 'chest', wear }, 0, face).map((mesh) => worn(mesh, 'chest', girth)) as [BuiltMesh, BuiltMesh];
         for (let z = -0.12; z < 0.18; z += 0.013) {
           const [out, into] = hits(band, [1, y, z], [-1, 0, 0]);
           const cloth = hits(chest, [1, y, z], [-1, 0, 0])[0]!;

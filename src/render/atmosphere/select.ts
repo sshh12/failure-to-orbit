@@ -72,14 +72,17 @@ export interface MarchBody extends AtmosphereLayer {
   distance: number;
   /** March samples for this body this frame. */
   steps: number;
-  /** NDC bounds of the shell (see sphereScreenBounds). */
-  bounds: [number, number, number, number] | 'full';
+  /**
+   * NDC bounds of the shell (see sphereScreenBounds); null: beside the picture. Nothing of it is marched then, but what
+   * the picture shows stands in its light, and the light probe asks its tables and its clouds.
+   */
+  bounds: [number, number, number, number] | 'full' | null;
 }
 
 export interface MarchSelection {
   /** Up to two bodies, nearest first. */
   bodies: MarchBody[];
-  /** NDC rectangle covering every selected shell, or null when nothing is selected. */
+  /** NDC rectangle covering every selected shell, or null when none reaches into the view. */
   bounds: [number, number, number, number] | null;
 }
 
@@ -97,10 +100,14 @@ export interface SelectOptions {
   maxBodies?: number;
 }
 
+/** From this many radii on a body lights as a lamp far off (the core's planetshine), and no probe asks for its air. */
+const LIGHTS_AROUND_R = 4;
+
 /**
  * Bodies whose atmosphere is marched this frame: the shell must reach into the view and be at least half a
- * pixel across. Sample counts scale with FrameContext.qualityScale and fall off linearly below
- * `fullStepsPx` of angular diameter (a few-pixel shell seen from another world needs 8 samples, not 24).
+ * pixel across. One that is so near that its light comes from all around is taken beside the picture as well.
+ * Sample counts scale with FrameContext.qualityScale and fall off linearly below `fullStepsPx` of angular
+ * diameter (a few-pixel shell seen from another world needs 8 samples, not 24).
  */
 export function selectMarchBodies(layers: readonly AtmosphereLayer[], bodies: readonly BodyPose[], defs: DefLibrary, view: ViewFrustum, opts: SelectOptions): MarchSelection {
   const minSteps = opts.minSteps ?? 8;
@@ -116,7 +123,7 @@ export function selectMarchBodies(layers: readonly AtmosphereLayer[], bodies: re
     const rt = def.shape ? top * shellBoundScale(def) : top;
     const distance = v3.len(pose.centerRelCam);
     const bounds = sphereScreenBounds(pose.centerRelCam, rt, view);
-    if (bounds === null) continue;
+    if (bounds === null && distance >= LIGHTS_AROUND_R * def.radius) continue;
     const diameterPx = distance <= rt ? Infinity : 2 * Math.asin(rt / distance) * pxPerRad;
     if (diameterPx < 0.5) continue;
     const scale = Math.min(1, Math.max(diameterPx / fullPx, minSteps / opts.baseSteps));
@@ -127,6 +134,7 @@ export function selectMarchBodies(layers: readonly AtmosphereLayer[], bodies: re
   const picked = found.slice(0, opts.maxBodies ?? 2);
   let rect: [number, number, number, number] | null = null;
   for (const b of picked) {
+    if (b.bounds === null) continue;
     const r: [number, number, number, number] = b.bounds === 'full' ? [-1, -1, 1, 1] : b.bounds;
     rect = rect ? [Math.min(rect[0], r[0]), Math.min(rect[1], r[1]), Math.max(rect[2], r[2]), Math.max(rect[3], r[3])] : r;
   }

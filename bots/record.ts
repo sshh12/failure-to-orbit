@@ -8,6 +8,8 @@ import path from 'node:path';
 export interface Journal {
   /** The step unless an earlier run finished it; its result is what that run got. A step that failed is taken again from the state the players are in. */
   step<T>(name: string, work: () => Promise<T>): Promise<T>;
+  /** What a step that is behind the run got; undefined: it is not. */
+  result<T>(name: string): T | undefined;
   note(what: string, facts?: unknown): void;
 }
 
@@ -70,6 +72,7 @@ export function openJournal(dir: string, facts: Record<string, unknown>, server:
     dir,
     facts: progress.facts,
     did: (name) => name in progress.done,
+    result: <T>(name: string) => progress.done[name]?.result as T | undefined,
     get begun() {
       return Object.keys(progress.done).length > 0;
     },

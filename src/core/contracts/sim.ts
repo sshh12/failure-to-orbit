@@ -770,6 +770,8 @@ export type SimEvent =
   | (EventBase & { type: 'engineIgnition'; partId: string })
   | (EventBase & { type: 'engineShutdown'; partId: string; flameout: boolean })
   | (EventBase & { type: 'clampsReleased' })
+  /** The engines did not come up to the thrust the clamps wait for: they hold, the engines are shut down and the stage can be fired again. */
+  | (EventBase & { type: 'clampsHeld' })
   | (EventBase & { type: 'decoupled'; partId: string; newVesselIds: string[] })
   | (EventBase & { type: 'fairingJettisoned'; partId: string; newVesselIds: string[] })
   | (EventBase & { type: 'lesFired'; partId: string })

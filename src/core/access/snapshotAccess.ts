@@ -308,3 +308,15 @@ export function cabinOf(vessel: VesselSnapshot): CabinRef | null {
   }
   return null;
 }
+
+/**
+ * The cabins of a snapshot, first the one whose turn it is: only one is drawn with its own panels and light, that of the vessel the eye is
+ * in, else of the one the view follows, else of the first that has one.
+ */
+export function cabinsInTurn(s: SimSnapshot, insideVesselId: string | null): { vessel: VesselSnapshot; cabin: CabinRef }[] {
+  const turn = ({ id }: VesselSnapshot): number => (id === insideVesselId ? 0 : id === s.followedVesselId ? 1 : 2);
+  return [...s.vessels].sort((a, b) => turn(a) - turn(b)).flatMap((vessel) => {
+    const cabin = cabinOf(vessel);
+    return cabin === null ? [] : [{ vessel, cabin }];
+  });
+}

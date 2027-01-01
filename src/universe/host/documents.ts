@@ -13,6 +13,7 @@ import { propagate, type Orbit } from '@/sim/orbit';
 import type { Holding } from '@/sim/settlement/craft';
 import { putHeld, type Vessel } from '@/sim/vessel';
 import { comStateOf, IslandEnv, orbitOf, type BodyFrames } from '@/sim/island';
+import { landed } from '@/sim/support/hold';
 import { deedOf, mayBeParked, parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument, type Writing } from '../documents';
 import { footprintOf, standing } from '../footprint';
 import type { LastPlace } from '../grounded';
@@ -106,7 +107,7 @@ export class VesselDocuments {
     const ut = read.doc.tick / TPS;
     if (vessel.hold !== null) {
       // (The air of its place is that above the ground there: the place first.)
-      vessel.r = quat.rotate(this.of.frames.orientAt(body, ut), vessel.anchor!.rFixed);
+      vessel.r = quat.rotate(this.of.frames.orientAt(body, ut), vessel.hold.p);
       putHeld(vessel, this.of.frames.aim(new IslandEnv(this.of.frames.terrain, null), body, vessel.r, ut));
     }
     vessel.sun = this.of.frames.sunSample(body, vessel.r, ut);
@@ -182,7 +183,7 @@ export class VesselDocuments {
 
   /** It is held, or it is on an orbit that meets nothing. */
   private staysHere(v: Vessel, body: string, tick: number): boolean {
-    if (v.hold !== null) return true;
+    if (landed(v)) return true;
     if (!mayBeParked(v)) return false;
     return keeps(this.of.frames, orbitOf(this.of.frames, body, comStateOf(v), tick / TPS));
   }
@@ -270,7 +271,7 @@ export function placeOf(written: VesselDoc, defs: DefLibrary, frames: BodyFrames
   }
   const { frame } = (doc.at as Extract<VesselDoc['at'], { hold: unknown }>).hold;
   if (frame.kind !== 'body') return null;
-  const { rFixed, qFixed } = vessel.anchor!;
+  const { p: rFixed, q: qFixed } = vessel.hold;
   const radius = v3.len(rFixed);
   const r = { x: Math.asin(rFixed.z / radius), y: Math.atan2(rFixed.y, rFixed.x), z: radius - frames.info(frame.body).radius };
   return { bodyId: frame.body, landed: true, at: () => ({ r, v: v3.zero() }), foot: { reach: footprintOf(vessel, qFixed, r.x, r.y), on: [], by: [], q: standing(qFixed) }, own, adrift: false, doc };

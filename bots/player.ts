@@ -6,14 +6,24 @@
 import type { FlightSession, ClientStores, SeatResult, SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { ControlInputs, PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { Orders } from '@/client/link';
+import type { GoalRecord } from '@/core/contracts/plan';
 import type { ShipRecord } from '@/core/contracts/net';
 import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { GoalMessage } from '@/core/contracts/wire';
 import { own, still, type Hand } from './pilots';
 
 /** What the link asks of its player: the levers of every control tick, and a look at every frame. */
 export interface AtTheControls {
   control(s: SimSnapshot, commands: PlayerCommands): ControlInputs | null;
   frame(s: SimSnapshot): void;
+}
+
+/** The page a player gives orders from. Closed, the player's session is over, and what was ordered goes on without. */
+export interface Page {
+  readonly orders: Orders;
+  close(): void;
+  open(): Promise<void>;
 }
 
 export interface PlayerLink {
@@ -31,6 +41,8 @@ export interface PlayerLink {
   /** The player sits in this vessel from now on, and takes the seat again whenever the link was lost; null: in none. */
   sits(vessel: { vesselId: string; name: string } | null): void;
   drive(by: AtTheControls): void;
+  /** What a player can have done without them; absent: this link carries only who flies. */
+  readonly page?: Page;
   /** The connection ends. `forGood`: the account too. */
   close(forGood: boolean): Promise<void>;
 }
@@ -108,6 +120,15 @@ export class Player implements AtTheControls {
   get fleet(): readonly ShipRecord[] {
     return this.link.stores.ships.get();
   }
+  /** What the player has the server do, in the order it was asked for. */
+  get goals(): readonly GoalRecord[] {
+    return this.page.orders.goals.get();
+  }
+  get page(): Page {
+    const { page } = this.link;
+    if (!page) throw new Error(`${this.callsign} can give no orders`);
+    return page;
+  }
   shipOf(craftId: string): ShipRecord | undefined {
     return this.fleet.find((s) => s.craftId === craftId);
   }
@@ -140,6 +161,12 @@ export class Player implements AtTheControls {
   async admitted(): Promise<boolean> {
     await this.until('let in', () => this.online || this.link.stores.link.get().state === 'queued', BACK_S);
     return this.online;
+  }
+
+  /** A goal is given, or changed; rejects with the server's reason. */
+  async order(ask: GoalMessage['ask']): Promise<void> {
+    const r = await this.page.orders.goal(ask);
+    if (!r.ok) throw new Error(`${this.callsign}: ${r.reason}`);
   }
 
   /** A new ship on a pad, with the player in it. Returns its craft id. */

@@ -43,7 +43,7 @@ export interface PersonSnapshot {
   /** Rad: clockwise from above from the frame's zero direction, and up from level. */
   heading: number;
   pitch: number;
-  /** Body axes in the frame while afloat. */
+  /** Body axes in the frame while afloat, as those of `poseRoot`: x ahead. */
   q: Quat | null;
   /** Felt acceleration in body axes, m/s^2: how they lean. */
   felt: Vec3;

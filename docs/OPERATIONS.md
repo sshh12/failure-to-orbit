@@ -30,6 +30,7 @@ npm run stack -- status [name] | down [name | --all]
 npm run stack -- --page=dev -- npx tsx bots/run.ts launch         # ten launch at once and reach orbit: about 11 minutes
 npm run stack -- --page=dev -- npx tsx bots/run.ts dock           # two launch, meet and dock
 npx tsx bots/run.ts dock --base=<page> --run=<name> --leave-standing
+npx tsx bots/run.ts station --base=<page> --plan=plain-station --site=madrakah  # five launches make a station, in some days of the live clock
 npx tsx bots/observe.ts <page> [--names] [--bodies=all] [--json]  # what is where, from the public documents
 ```
 
@@ -37,6 +38,11 @@ npx tsx bots/observe.ts <page> [--names] [--bodies=all] [--json]  # what is wher
   into their accounts: never print or commit them. The same command again goes on where the run was broken off.
 - A run ends by scrapping every ship and deleting every account, unless it is told `--leave-standing`. One that failed, or was
   broken off in the middle of that, leaves the rest for its next start.
+- `station` is built by goals: the server flies it, and the run only looks in: every five minutes while something flies, else when the next
+  piece is due, after six hours at the latest. It waits for a server that is away, and may be stopped at any time; the same command again
+  looks in again (within a week: then the server forgets which goals are done). A launch waits for the ground to turn under the station's
+  orbit, once a day, and nobody can scrap a piece in orbit: the station stays, and its owner's account with it. So does a tug that was
+  given up before it had let go of its piece.
 - What they shed on the way up is debris: it goes after 2 hours, on a stack with the local rules never.
 - Definitions and ground come from the server; the program is this checkout's. Against a hosted server run them from the
   commit it was deployed from. One address may hold 12 sessions there (`SESSIONS_PER_ADDRESS`; more of them for an hour: section 5)

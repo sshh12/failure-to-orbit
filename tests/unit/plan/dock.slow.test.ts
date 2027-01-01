@@ -250,6 +250,13 @@ describe('a slot of a plan in orbit', () => {
     expect(sky.craft('load')!.ports.find((p) => p.key.part === 'b')!.peer).toEqual({ craft: 'station', part: ENDS[0] });
   }, 900_000);
 
+  it('a piece held by the very port it is to dock with is refused before anything moves', () => {
+    const sky = new Sky(s, [station(ENDS), put(carrier('load'), { x: 700, y: -500, z: 200 })], 'earth', {
+      resolve: () => ({ ...place, slot: { by: null, dock: { host: { craft: 'station', part: ENDS[0]! }, own: 'a' }, orbit: null } }),
+    });
+    expect(sky.plan('mine', goal)).toMatchObject({ ok: false, reason: 'It holds what it brings by the port that is to dock.' });
+  });
+
   it('without one: it is flown to the orbit of the plan, and its books are asked to enter it', () => {
     let by: string | null = null;
     const altitude = HEIGHT + 40e3;

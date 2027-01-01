@@ -141,7 +141,6 @@ export function placeUpright(vessel: Vessel, env: VesselEnvironment, altitude: n
   vessel.v = v3.cross(env.spin, vessel.r);
   vessel.q = q;
   vessel.w = quat.rotateInv(q, env.spin);
-  vessel.anchor = null;
 }
 
 export interface RunResult {

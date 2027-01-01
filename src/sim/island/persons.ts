@@ -13,6 +13,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Profile } from '../control/stations';
+import { onFeet } from '../person/afloat';
 import { decodePerson } from '../person/codec';
 import { handOver, sameFrame } from '../person/frames';
 import { handsOf, heldTo, letGoOf, newHands } from '../person/hands';
@@ -25,6 +26,7 @@ import { findPart, findPartOfLineage, nameOfPart, samePart } from '../vessel/ids
 import type { AdvanceReport, InputReceipt, IslandInput, SomebodyHere } from './api';
 import type { Way } from './boarding';
 import { tendDoors } from './doorways';
+import { fetchedTo } from './fetched';
 import { handsBefore, sitDown, vacated } from './inputs';
 import type { IslandImpl } from './island';
 import { driveJoint } from './joints';
@@ -230,6 +232,10 @@ function stepOne(island: IslandImpl, s: Somebody, at: Surroundings, rules: Perso
   const much = hurtBy(e.blow, rules);
   if (much >= 1) decide(island, s, { op: 'lost', cause: 'fall' });
   else if (much > 0) decide(island, s, { op: 'hurt', hurt: much, cause: 'fall' });
+  if (p.mode !== 'swim' || p.timers.water > 0) return;
+  const way = fetchedTo(island, s);
+  if (typeof way === 'string') p.timers.water = rules.rescue.after;
+  else carryOut(island, s, way);
 }
 
 /** The part somebody is in may be of another craft since a division, and their seat another one. Nobody moves by it. */
@@ -506,6 +512,7 @@ export function applyDeed(island: IslandImpl, account: string, op: PersonOp): st
       if (way !== null) begin(p, way);
       else {
         into(p, op.frame, at);
+        onFeet(p);
         p.p = v3.clone(op.p);
         p.v = v3.zero();
         p.mode = 'stand';
@@ -530,6 +537,8 @@ export function applyDeed(island: IslandImpl, account: string, op: PersonOp): st
       if (at.now(op.frame) === null) return 'There is no such place here';
       getUp(island, s);
       into(p, op.frame, at);
+      // (They are put there by their soles.)
+      onFeet(p);
       p.p = v3.clone(op.p);
       p.body.hurt = p.timers.hurt = p.k = 0;
       const up = op.frame.kind === 'body' ? v3.normalize(op.p) : at.room(op.frame, op.p)?.up;

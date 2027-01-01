@@ -1,6 +1,7 @@
 /** KNOCKED OVER: thrown about like anybody in the air, sliding where there is a floor, and nothing the hands ask counts until it is over. */
 import type { Person, PersonRules } from '@/core/contracts/person';
 import { v3 } from '@/core/math/vec3';
+import { onFeet } from '../afloat';
 import { begin, gettingUp } from '../hold';
 import { newFloor, soles, speedOf, travel } from '../mover';
 import type { Stride } from '../stride';
@@ -13,9 +14,9 @@ const HURT_FOR = 10;
 const floor = newFloor();
 
 export function fallDown(p: Person): void {
+  onFeet(p);
   p.mode = 'down';
   p.hold = null;
-  p.q = null;
   p.timers.still = p.timers.tip = p.timers.coyote = 0;
 }
 
@@ -25,11 +26,11 @@ export function hurtBy(speed: number, { fall }: PersonRules): number {
 }
 const fallsAt = ({ fall }: PersonRules): number => (fall.hurt - fall.fine) / (fall.down - fall.fine);
 
-/** They are hurt so much. Whoever sits stays in their seat. */
+/** They are hurt so much. Whoever sits stays in their seat, and nobody lies down in deep water: it bears them. */
 export function hurt(p: Person, much: number, rules: PersonRules): void {
   p.body.hurt = Math.max(p.body.hurt, much);
   p.timers.hurt = HURT_FOR;
-  if (much > fallsAt(rules) && p.mode !== 'station') fallDown(p);
+  if (much > fallsAt(rules) && p.mode !== 'station' && p.mode !== 'swim') fallDown(p);
 }
 
 export function down(s: Stride): void {
