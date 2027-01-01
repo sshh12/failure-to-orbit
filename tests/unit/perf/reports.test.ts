@@ -45,6 +45,8 @@ describe("the operator's tables", () => {
     expect(part(text, 'BY DEVICE')[1]).toContain('intel gen-12lp, Windows, Chrome 143');
     expect(part(text, 'BY COMMIT')[0]).toMatch(/^bbb/);
     expect(part(text, 'BY PASS')[0]).toMatch(/^core\.gbuffer\s+arm/);
+    expect(part(text, 'THE FIRST SCENE ONCE MORE')).toHaveLength(3);
+    expect(part(text, 'THE START OF THE PAGE')[0]).toMatch(/^picture/);
     expect(part(text, 'TESTS THAT DID NOT')).toEqual([expect.stringContaining('page gone: Low over the sea')]);
   });
 

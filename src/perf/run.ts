@@ -40,7 +40,7 @@ export interface PerfHost {
   ready(): boolean;
   /** The ship flies. */
   go(): void;
-  /** Programs built for the graphics card since the last `place`. */
+  /** Programs built for the graphics card since the last `place`, or since the change of setting before it. */
   pipelines(): [count: number, ms: number, longest: number];
   measure(): { stop(): Promise<Measured> };
   /** The browser has taken the graphics card; whether the page got over it. */

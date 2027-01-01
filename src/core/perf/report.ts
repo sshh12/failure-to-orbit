@@ -56,7 +56,7 @@ export interface SceneReport {
   /** The page's script in a frame: middle and 95 %, whole (`all`) and by phase, ms. */
   cpu: Record<string, [number, number]>;
   gpu: { by: GpuMethod; all: [number, number] | null; passes: Record<string, number> };
-  /** Programs for the graphics card that were built for it, how long until the last stood, and the longest, ms. */
+  /** Programs for the graphics card that were built for it beyond those of the page's start (`load`), how long until the last stood, and the longest, ms. */
   pipelines: [count: number, ms: number, longest: number];
   /** MB by pool, and of the page's script where the browser says it. */
   memory: Record<string, number>;

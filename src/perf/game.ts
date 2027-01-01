@@ -107,6 +107,7 @@ export function createPerformance(g: GameScene): PerformancePart {
     const tierNow = (): GraphicsTier => (picture().full ? 'full' : 'lite');
     let ownTier: GraphicsTier | null = null;
     let asked = 0;
+    let changed = false;
     let flying = false;
     let lit = false;
     let putBack: (() => void) | null = null;
@@ -128,7 +129,9 @@ export function createPerformance(g: GameScene): PerformancePart {
       measuring = true;
       ownTier ??= tierNow();
       flying = false;
-      programs.reset();
+      // (What a change of the graphics has built counts with the scene that comes after it.)
+      if (row === null || !changed) programs.reset();
+      if (row) changed = false;
       putBack?.();
       putBack = null;
       freeze();
@@ -170,6 +173,12 @@ export function createPerformance(g: GameScene): PerformancePart {
       load: () => {
         const t = g.begin?.timeline();
         const marks: Record<string, number | null | undefined> = { renderer: t?.core.to, graphics: t?.graphics?.to, 'first frame': t?.firstFrame, play: t?.play, picture: t?.picture };
+        // (Most programs are built ahead, at the page's start: how many, and how long any of them was on its way.)
+        const built = t?.compilations ?? [];
+        if (built.length > 0) {
+          marks['pipelines'] = built[built.length - 1]![1];
+          marks['pipelines ms'] = built.reduce((sum, [at, , pending], i) => sum + (pending > 0 && built[i + 1] ? built[i + 1]![0] - at : 0), 0);
+        }
         return Object.fromEntries(Object.entries(marks).flatMap(([name, ms]) => (typeof ms === 'number' && ms >= 0 ? [[name, Math.round(ms)]] : [])));
       },
       line: () => {
@@ -186,6 +195,7 @@ export function createPerformance(g: GameScene): PerformancePart {
       },
       async use(setting) {
         const mine = ++asked;
+        changed = true;
         const tier = setting ? (setting.renderer === 'full' ? 'full' : 'lite') : (ownTier ?? tierNow());
         await picture().trial(tier);
         if (mine !== asked) return;

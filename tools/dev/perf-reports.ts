@@ -85,6 +85,16 @@ export function overview(kept: readonly Kept[], most: number): string {
     return [...key.split('\n'), of.length, tenth(middle(of.map((p) => p.ms))), tenth(worst.ms), worst.l.scene];
   });
   passRows.sort((a, b) => (b[3] as number) - (a[3] as number));
+  const heat = kept.flatMap(({ commit, report: r }) =>
+    r.rounds.flatMap((x): (string | number)[][] => {
+      const [first, again] = [x.scenes[0], x.again];
+      return first && again && first.frame[0] > 0 && again.frame[0] > 0 ? [[deviceName(r), settingOf(x), commit, first.frame[0], again.frame[0], Math.round((again.frame[0] / first.frame[0] - 1) * 100)]] : [];
+    }),
+  );
+  heat.sort((a, b) => (b[5] as number) - (a[5] as number));
+  const marks = kept.flatMap(({ commit, report: r }) => Object.entries(r.load).map(([mark, n]) => ({ mark, n, device: deviceName(r), commit })));
+  const starts = groups(marks, (m) => `${m.mark}\n${m.device}`).map(([key, of]): (string | number)[] => [...key.split('\n'), of.length, Math.round(middle(of.map((m) => m.n))), Math.max(...of.map((m) => m.n))]);
+  starts.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || (b[3] as number) - (a[3] as number));
   const broken = kept.filter(({ report: r }) => r.at !== null || r.ended === 'broken').map(({ commit, report: r }) => [deviceName(r), commit, r.at !== null ? `page gone: ${r.at}` : 'broken', r.said.join('; '), r.id]);
   return [
     `${kept.length} reports of ${new Set(kept.map((k) => deviceName(k.report))).size} devices, ${new Set(kept.map((k) => k.commit)).size} commits; times in ms`,
@@ -94,6 +104,8 @@ export function overview(kept: readonly Kept[], most: number): string {
     grouped('BY COMMIT', ['commit', 'setting'], lines, (l) => [l.commit, l.setting], most),
     grouped('DEVICE AND SCENE', ['device', 'setting', 'scene'], lines, (l) => [l.device, l.setting, l.scene], most),
     table('BY PASS OF THE GRAPHICS CARD', ['pass', 'device', 'n', 'middle', 'most', 'in scene'], passRows, most),
+    table('THE FIRST SCENE ONCE MORE AT THE END (heat)', ['device', 'setting', 'commit', 'first', 'again', '%'], heat, most),
+    table('THE START OF THE PAGE (ms from its opening; pipelines: how many)', ['mark', 'device', 'n', 'middle', 'most'], starts, most),
   ].join('\n\n');
 }
 
