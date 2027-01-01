@@ -24,6 +24,7 @@
     "simTop": 140000,
     "gamma": 1.4,
     "gasConstant": 287.053,
+    "oxygen": 0.2095,
     "heating": {
       "kConv": 0.00017415,
       "radiative": {

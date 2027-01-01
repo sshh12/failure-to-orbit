@@ -7,9 +7,10 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
 import { holdHere } from '@/sim/support/hold';
-import { assembleVessel, computeMassProps, seededCraftIds, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, seededCraftIds, type Vessel, vesselClearance } from '@/sim/vessel';
 import { flatTerrain } from '../session/fixtures';
 import { islandAt, setup, TICK0, type Setup } from '../sim-island/helpers';
+import { lander, siteOn } from '../sim-island/town';
 
 type Size = [x: number, y: number, z: number];
 
@@ -160,6 +161,21 @@ export function setDown(s: Setup, island: Island, kind: string, id: string, x: n
   v.r = v3.add(v.r, over);
   v.v = v3.add(v.v, v3.cross(quat.rotate(hull.q, hull.w), over));
   island.add(v);
+}
+
+/** A lander over the hull's deck, its legs `gap` from it, coming down on it at `speed`. */
+export function overDeck(d: Setup, island: Island, gap: number, speed = 0): Vessel {
+  const hull = island.member('hull')!.vessel;
+  const v = lander(d, siteOn(d, 'moon'), 0, 0, 0, v3.zero());
+  v.q = quat.normalize(quat.mul(hull.q, quat.fromTo({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 })));
+  const put = (z: number): void => {
+    v.r = v3.add(hull.r, quat.rotate(hull.q, { x: 4, y: 0, z }));
+  };
+  put(DECK_TOP + 20);
+  put(DECK_TOP + 20 - vesselClearance(hull, v) + gap);
+  v.v = v3.add(v3.add(hull.v, v3.cross(quat.rotate(hull.q, hull.w), v3.sub(v.r, hull.r))), quat.rotate(hull.q, { x: 0, y: 0, z: -speed }));
+  v.w = quat.rotateInv(v.q, quat.rotate(hull.q, hull.w));
+  return v;
 }
 
 /** Where a member's origin is in another's axes. */

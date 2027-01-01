@@ -329,6 +329,7 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'enter', person: new Uint8Array([1, 2, 250]) },
     { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', path: 'side', station: 4, from: 112_588_900_010 } },
     { ...at, kind: 'joint', key, joint: 'door', to: -0.5 },
+    { ...at, kind: 'upright', key },
   ];
   const inputs = (): IslandInput[] => [
     { ...at, kind: 'flow', start: { id: 2, from: 'a', to: 'b', mix: [{ resource: 'lox', share: 0.7 }, { resource: 'rp1', share: 0.3 }], kg: null, by: PILOT } },

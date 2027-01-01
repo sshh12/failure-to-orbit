@@ -49,6 +49,7 @@ import type {
   PartDef,
   ResourceDef,
   ScenarioDef,
+  TyreDef,
   VehicleKind,
   VehicleDef,
 } from '../contracts/defs';
@@ -759,6 +760,8 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   }
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
   const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, controls, schemes, gear, scenarios, sections, ...(materials ? { materials } : {}) };
+  // (A part is all that the simulation is handed of a wheel. A tyre there is not is refused above.)
+  for (const { modules } of Object.values(parts)) for (const m of modules) if (m.type === 'wheels') m.tread = sections[`tyres/${m.tyre}`] as TyreDef;
   validateLibrary(lib);
   lib.plans = await loadDir<TownPlan>(source, files, 'plans');
   checkPlans(lib, (file, what) => {

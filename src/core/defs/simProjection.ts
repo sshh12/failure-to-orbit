@@ -17,6 +17,9 @@
  *                (the interior's id); the `label` of a stage group; the `label` and `icon` of a stage; the
  *                `name` of a crew member; `access`, `slotClass`, `bays` and `handling` (who may use it, where it fits, what
  *                it was measured to do: asked of the definitions when a deed or a plan needs them).
+ *                `handling` is out though the law of an aircraft flies by it in the step: measured anew it makes no
+ *                stored craft unreadable, but that craft flies otherwise from then on, under the same hash. Page and
+ *                server have the same numbers all the same (`hashLibrary`); a recorded flight is recorded anew.
  *   ModuleDef    command: `cockpit`, `sensorCamera`, and of each seat `lookDir` and `upDir` (where the camera
  *                looks). A seat's `id` and `pos` stay in: the crew's g dose is taken at the seat.
  *                engine: `plume` and `sound` (references to a visual and to audio).
