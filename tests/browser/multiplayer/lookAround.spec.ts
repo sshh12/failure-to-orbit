@@ -141,8 +141,10 @@ test('NORA looks around by mouse and keys, sees her ship in orbit from beside it
   const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [{ form: 'vehicles', orbit, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: await accountOf(page), name: 'Curlew' }] }] });
   const ship = made[0]!.vesselId;
   await openShips(p);
-  await page.locator(`[data-focus="ship-${ship}"]`).waitFor({ timeout: 60_000 });
-  await press(page, `ship-${ship}`);
+  const row = page.locator(`[data-focus="ship-${ship}"]`);
+  await row.waitFor({ timeout: 60_000 });
+  // (A click on the one that is chosen flies it.)
+  if (!(await row.evaluate((e) => e.classList.contains('is-selected')))) await press(page, `ship-${ship}`);
   await press(page, 'ship-track');
   await waitMain(page, 'flight', 120_000);
   await expect.poll(async () => (await eyeOf(page, ship)).toShip, { timeout: 60_000, message: 'the camera is beside the ship' }).toBeLessThan(200);

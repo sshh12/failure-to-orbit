@@ -184,6 +184,30 @@ describe('the camera of whoever only looks on', () => {
     });
   });
 
+  it('reads how high it is also while it goes round something', () => {
+    const eye = new Onlook(defs, hills());
+    let t = atPad(eye);
+    eye.press('auto');
+    t = film(eye, t, 0.1, () => undefined);
+    eye.release();
+    t = film(eye, t, 6, () => undefined);
+    expect(eye.views.mode).toBe('orbit');
+    const began = eye.looking.reading.height;
+    // Over it, and then down to the ground.
+    const wipe = (up: number): void => {
+      eye.player.finger(2, { x: 450, y: 180 });
+      t = film(eye, t, 1, (s) => {
+        eye.player.drag(2, 0, up);
+        expect(eye.looking.reading.height).toBeCloseTo(over(s, eye.camera!.positionRoot), 1);
+      });
+      eye.player.lift(2);
+    };
+    wipe(-2);
+    expect(eye.looking.reading.height).toBeGreaterThan(began + 20);
+    wipe(4);
+    expect(eye.looking.reading.height).toBeLessThan(2);
+  });
+
   it('comes along with a station at eight kilometres a second, which then stands still in the picture, and leaves it again without a jump', () => {
     const eye = new Onlook(defs, hills());
     const s0 = world(0);

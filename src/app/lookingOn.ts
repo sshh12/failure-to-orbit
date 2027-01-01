@@ -68,6 +68,8 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   let sought: { craft: string; name: string; for: number; back?: boolean; again?: boolean } | null = null;
   /** What is gone round once the camera is there. */
   let after: Aim | null = null;
+  /** The camera goes round something, as of the last picture: it stands still beside that, and outside. */
+  let rounds = false;
   /** What the hands still pushed when a word sent the camera off, the least of it since: that does not call it back, nor does a stick on its way to rest. */
   let still: Vec3 | null = null;
   const pushes = (push: Vec3): Vec3 => {
@@ -125,7 +127,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   return {
     rigs: [free, orbit],
     get reading() {
-      return { speed: free.speed, height: free.height, zone: free.zone };
+      return rounds ? { speed: 0, height: orbit.height, zone: null } : { speed: free.speed, height: free.height, zone: free.zone };
     },
     begin(from, to, name, s, views) {
       been.clear();
@@ -191,6 +193,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     },
     tell(s, views, realDt) {
       for (const rig of [free, orbit]) rig.saw(s);
+      rounds = views.mode === 'orbit';
       // (Also in the picture in which it is found: from the next one on the camera says where it goes.)
       const seeks: View | null = sought && { mode: 'follow', craft: sought.craft };
       if (sought) {
