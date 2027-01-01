@@ -297,8 +297,8 @@ export class Riders {
         const was = this.was(id, tick);
         return was === null ? [] : [v3.dist(p, was)];
       }
-      // (One's own page is ahead of the server: the last of its pictures are of what has not been yet.)
-      if (tick > steps[steps.length - 1]![0]) return [];
+      // (One's own page is ahead of the server and shows at the end what has not been yet, and others show at first what was before this was written down.)
+      if (tick > steps[steps.length - 1]![0] || tick - ON_FOOT.before < steps[0]![0]) return [];
       let off = Infinity;
       let i = Math.max(1, steps.findIndex(([t]) => t > tick - ON_FOOT.before));
       for (; i < steps.length && steps[i - 1]![0] < tick + ON_FOOT.after; i++) {

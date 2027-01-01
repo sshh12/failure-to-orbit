@@ -10,5 +10,6 @@ it('on a deck at sea nobody who walks, drives or taxis is put elsewhere under th
   expect(scene.late).toBeGreaterThan(0);
   for (const r of RIDERS) expect(scene.put(r).largest, r).toBeLessThan(0.001);
   expect(Math.max(...scene.lag)).toBeLessThanOrEqual(8);
+  for (const viewer of ['car', 'jet'] as const) expect(scene.off(viewer, 'walker').length, viewer).toBeGreaterThan(100);
   for (const viewer of ['car', 'jet'] as const) expect(share(scene.off(viewer, 'walker'), 0.99), viewer).toBeLessThan(0.005);
 }, 600_000);
