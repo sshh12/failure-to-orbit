@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createArrivals, LARGE_BYTES, type Arrival } from '@/app/arrivals';
 import { createLoadQueue, FIRST_MINUTE_MS } from '@/app/load';
+import type { PictureFeatures } from '@/app/picture';
 
 function page() {
   let now = 0;
@@ -95,5 +96,36 @@ describe("the page's table", () => {
     p.arrivals.step(CALM);
     expect(p.asked).toEqual(['the whole body', 'sounds']);
     expect(p.arrivals.isIn('the whole body')).toBe(true);
+  });
+
+  it('asks a renderer that is made unseen for the place the player is at, also one chosen meanwhile, and for the other places once it is seen', async () => {
+    const p = page();
+    const coming = {} as PictureFeatures;
+    const ofComing: string[] = [];
+    const drawn = (what: string, ofPicture: Arrival['ofPicture'] = 'then'): Arrival => ({ what, moment: 'controllable', bytes: 1, needsScene: true, ofPicture, ask: async (of) => void (of === coming && ofComing.push(what)) });
+    const steps = async (): Promise<void> => {
+      for (let i = 0; i < 8; i++) {
+        p.arrivals.step(CALM);
+        await Promise.resolve();
+      }
+    };
+    p.arrivals.add(drawn('the fleet'), drawn('the cabin', 'first'));
+    p.arrivals.goTo(drawn('pad 1'));
+    await steps();
+    p.arrivals.goTo(drawn('pad 2'));
+    await steps();
+    p.arrivals.nextPicture(coming);
+    await steps();
+    expect(ofComing).toEqual(['pad 2', 'the cabin']);
+    p.arrivals.goTo(drawn('pad 3'));
+    await steps();
+    expect(ofComing).toEqual(['pad 2', 'the cabin', 'pad 3']);
+    p.arrivals.nextPicture(coming, true);
+    await steps();
+    expect(ofComing).toEqual(['pad 2', 'the cabin', 'pad 3', 'the fleet', 'pad 1']);
+    p.arrivals.nextPicture(null);
+    p.arrivals.goTo(drawn('pad 4'));
+    await steps();
+    expect(ofComing).toHaveLength(5);
   });
 });

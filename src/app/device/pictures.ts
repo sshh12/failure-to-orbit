@@ -241,7 +241,7 @@ export function createPictures(o: PicturesOptions): Pictures {
         await still(nextFrame());
       }
       step('its features started');
-      void deps.arrivals.askAgain(stage.features, () => mine === turn && !stopped);
+      deps.arrivals.nextPicture(stage.features);
       await still(stage.startProfile(scene!));
       const { renderer } = stage.picture;
       await still(renderer.warm());
@@ -264,6 +264,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(nextFrame());
       await still(nextFrame());
       now = stage;
+      deps.arrivals.nextPicture(stage.features, true);
       other = { stage: from, part: 'goes' };
       easing = { ev: from.picture.renderer.exposureInfo().ev100, left: EXPOSURE_S };
       floorFor = 0;
@@ -274,6 +275,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     } catch (e) {
       if (stage && stage !== now) {
         if (other?.stage === stage) other = null;
+        deps.arrivals.nextPicture(null);
         dropQuietly(stage);
       }
       if (!(e instanceof Overtaken)) throw e;
@@ -377,6 +379,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     console.warn(`[app] ${words}`);
     blind = true;
     other = null;
+    deps.arrivals.nextPicture(null);
     overtake();
     fade?.cancel();
     giveUpFull('The browser lost the graphics card on this visit. Lite graphics are used until the page is loaded again.');

@@ -61,14 +61,22 @@ describe('the simple picture and the full one', () => {
     h.game.stop();
   });
 
-  it('the full one has the craft and the pad of the menu before it is seen', async () => {
+  it('the full one has the craft and the pad of the menu before it is seen, and only then the whole fleet and the other pads', async () => {
     const h = await open('', { goesOn: true });
-    const places = (): string[] => h.picture.asked.filter((x) => /^(craft|pad) /.test(x));
-    await page.until(() => places().length > 1, 600);
-    expect(await page.until(() => h.picture.last!.by === 'full', 3000)).toBe(true);
-    const all = places();
-    expect(all.length).toBeGreaterThan(2);
-    for (const what of new Set(all)) expect(all.filter((x) => x === what).length, what).toBe(2);
+    const times = (): Record<string, number> => {
+      const n: Record<string, number> = {};
+      for (const x of h.picture.asked) if (/^(craft|pad) /.test(x)) n[x] = (n[x] ?? 0) + 1;
+      return n;
+    };
+    await page.until(() => document.documentElement.dataset['graphics'] === 'full', 3000);
+    const before = times();
+    const twice = Object.keys(before).filter((x) => before[x] === 2);
+    expect(twice).toEqual([expect.stringMatching(/^craft (?!all)/), expect.stringMatching(/^pad /)]);
+    expect(before['craft all']).toBe(1);
+    await page.frames(120);
+    const all = times();
+    expect(Object.keys(all).length).toBeGreaterThan(3);
+    for (const what of Object.keys(all)) expect(all[what], what).toBe(2);
     h.game.stop();
   });
 

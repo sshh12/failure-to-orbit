@@ -33,6 +33,11 @@ export interface Arrival {
   ask(of?: PictureFeatures): Promise<unknown>;
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
+  /**
+   * The features of a renderer that takes the place of another are asked for it too: 'first' before it is seen, 'then' once it
+   * is, for until then both are held and everything that was asked for is waited for. What belongs to the place the player is at is first as well.
+   */
+  ofPicture?: 'first' | 'then';
   /** Memory it holds when it is in, bytes: what only makes things better is left out where that does not fit. */
   holds?: number;
 }
@@ -54,8 +59,10 @@ export interface Arrivals {
   step(state: { scene: boolean; calm: boolean; line?: RoundTrip | null }): void;
   /** The player no longer goes there: what is only `ahead` and has not been asked for is taken off the table. */
   forget(...what: string[]): void;
-  /** Another renderer is to take the place of this one: what the page has asked of the scene is asked of its features too, one thing after another. */
-  askAgain(of: PictureFeatures, wanted: () => boolean): Promise<void>;
+  /** The player goes to a place, or is there: these rows are its. */
+  goTo(...rows: Arrival[]): void;
+  /** Another renderer is made behind the one on the screen (null: no longer), or is `seen` from now on. Its features are asked for what the page has asked of the other's, one thing after another. */
+  nextPicture(of: PictureFeatures | null, seen?: boolean): void;
   /** Its answer is here. */
   isIn(what: string): boolean;
   report(): ArrivalReport[];
@@ -66,6 +73,21 @@ const laneOf = (row: Arrival): Lane => (row.moment === 'clickable' ? 'now' : row
 export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
   const rows: (Arrival & ArrivalReport & { lane: Lane | null })[] = [];
   let scene = false;
+  /** The rows of the place the player is at. */
+  let here: ReadonlySet<string> = new Set();
+  let next: { of: PictureFeatures; seen: boolean; asked: Set<string>; busy: boolean } | null = null;
+  /** The next row, if any, that the coming renderer has not been asked for. */
+  const askNext = (calm: boolean): void => {
+    const to = next;
+    if (!to || to.busy) return;
+    const due = rows.filter((r) => r.ofPicture && r.askedAt !== null && !to.asked.has(r.what) && (to.seen ? calm : r.ofPicture === 'first' || here.has(r.what)));
+    const row = due.sort((a, b) => Number(here.has(b.what)) - Number(here.has(a.what)) || MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment))[0];
+    if (!row) return;
+    to.asked.add(row.what);
+    to.busy = true;
+    const over = (): void => void (to.busy = false);
+    row.ask(to.of).then(over, over);
+  };
   /** Hand the queue what can be asked for, and what has become more pressing. */
   const hand = (): void => {
     rows.forEach((row, by) => {
@@ -82,6 +104,8 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
         ...(row.holds !== undefined ? { holds: row.holds } : {}),
         run: () => {
           row.askedAt = now();
+          // (Of the one that is seen: a row that is asked for from now on goes to no other.)
+          if (next?.seen) next.asked.add(row.what);
           return row.ask();
         },
       });
@@ -90,19 +114,25 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
       answer.then(answered, answered);
     });
   };
+  const add = (...more: Arrival[]): void => {
+    for (const row of more) {
+      const known = rows.find((r) => r.what === row.what);
+      if (!known) rows.push({ ...row, askedAt: null, inAt: null, lane: null });
+      else if (MOMENTS.indexOf(row.moment) < MOMENTS.indexOf(known.moment)) known.moment = row.moment;
+    }
+    hand();
+  };
   return {
-    add(...more) {
-      for (const row of more) {
-        const known = rows.find((r) => r.what === row.what);
-        if (!known) rows.push({ ...row, askedAt: null, inAt: null, lane: null });
-        else if (MOMENTS.indexOf(row.moment) < MOMENTS.indexOf(known.moment)) known.moment = row.moment;
-      }
-      hand();
+    add,
+    goTo(...place) {
+      here = new Set(place.map((r) => r.what));
+      add(...place);
     },
     step(state) {
       scene = state.scene;
       hand();
       queue.step({ calm: state.calm, line: state.line ?? null });
+      askNext(state.calm);
     },
     forget(...what) {
       for (const w of what) {
@@ -112,12 +142,10 @@ export function createArrivals(queue: LoadQueue, now: () => number): Arrivals {
         queue.forget(w);
       }
     },
-    async askAgain(of, wanted) {
-      const asked = rows.filter((r) => r.needsScene && r.askedAt !== null).sort((a, b) => MOMENTS.indexOf(a.moment) - MOMENTS.indexOf(b.moment));
-      for (const row of asked) {
-        if (!wanted()) return;
-        await row.ask(of).catch(() => undefined);
-      }
+    nextPicture(of, seen = false) {
+      if (of === null) next = null;
+      else if (next?.of === of) next.seen = seen;
+      else next = { of, seen, asked: new Set(), busy: false };
     },
     isIn: (what) => rows.some((r) => r.what === what && r.inAt !== null),
     report: () => rows.map(({ what, moment, bytes, askedAt, inAt }) => ({ what, moment, bytes, askedAt, inAt })),
