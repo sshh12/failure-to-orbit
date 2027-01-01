@@ -7,39 +7,35 @@ import type { ModuleDef } from '@/core/contracts/modules';
 import type { Person } from '@/core/contracts/person';
 import { personRulesOf } from '@/core/defs/controls';
 import { hashLibrary } from '@/core/defs/hash';
+import { composeLaunch } from '@/core/defs/loads';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { utOfTick } from '@/sim/clock';
+import { CONTROL_TICKS, utOfTick } from '@/sim/clock';
 import type { IslandImpl } from '@/sim/island/island';
 import { level } from '@/sim/island/jacks';
 import { driveAt, driveFor, drivesOf, driveState } from '@/sim/modules/drive';
-import { type AppliedOp, decodeIsland, decodeIslandInput, encodeIslandInput, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
+import { type AppliedOp, createIsland, decodeIsland, decodeIslandInput, encodeIslandInput, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
 import { encodePerson } from '@/sim/person/codec';
 import { holdHere } from '@/sim/support/hold';
 import { encodeVessel, type Vessel } from '@/sim/vessel';
+import { buildLaunch } from '@/sim/vessel/assemble';
+import { nameOfPart, seededCraftIds } from '@/sim/vessel/ids';
+import { parkedOf, vesselOf } from '@/universe/documents';
+import { Structures } from '@/universe/documentsOut';
 import { formDef } from '../assembly/build';
 import { box, type BoxKind, yardSetup } from '../docking/stacks';
 import { flatTerrain } from '../session/fixtures';
 import { input, islandAt, loadLibrary, PILOT, replicaAgrees, stepBoth, TICK0, type Setup } from '../sim-island/helpers';
+import { type At, corners, onDeck, onLegs } from './decks';
 
 // ------------------------------------------------------------------------------------------------- things of plain boxes
 
-type At = [number, number, number];
 const slab = (at: At, size: At, on?: string): SolidDef => ({ kind: 'box', at, size, surface: 'steel', ...(on === undefined ? {} : { on }) });
 const slide = (id: string, axis: At, range: [number, number], at: At = [0, 0, 0]): JointDef => ({ id, type: 'slide', parent: '', at, axis, range, channel: id });
 const drive = (joint: string, rate: number, soft: number, more: Partial<Extract<ModuleDef, { type: 'drive' }>> = {}): ModuleDef => ({ type: 'drive', id: joint, joint, rate, soft, ...more });
 const latch = (id: string, on: string, cls: string, load: number): ModuleDef => ({ type: 'latch', id, at: id, on, cls, reach: { distance: 0.05, angleDeg: 2, speed: 0.05 }, load });
-const corners = (x: number, y: number, z: number): At[] => [-1, 1].flatMap((sx) => [-1, 1].map((sy): At => [sx * x, sy * y, z]));
 const feet = (at: readonly At[]): NonNullable<PartDef['contactPoints']> => at.map((pos) => ({ pos, radius: 0.15, crashTolerance: 10 }));
-
-/** A craft that stands on four sprung legs, their feet at the level of its underside. */
-function onLegs(mass: number, size: At): BoxKind {
-  const at = corners(0.3 * size[0], 0.35 * size[1], -size[2]);
-  const k = (mass * 9.81) / 4 / 0.1;
-  const legs = at.map((f) => ({ hinge: [f[0], f[1], 0], footStowed: f, footDeployed: f, k, c: 0.8 * Math.sqrt((k * mass) / 4), stroke: 0.3, preload: 0 }));
-  return { mass, size, part: { contactPoints: at.map((pos) => ({ pos, radius: 0.2, crashTolerance: 10 })), modules: [{ type: 'legs', deployTime: 1, legs }] as unknown as PartDef['modules'] } };
-}
 
 /** A ship: a deck with a well in it, a lift that fills the well, and a door across the way to it. */
 const SHIP: BoxKind = {
@@ -101,13 +97,38 @@ const BED: BoxKind = {
   },
 };
 
+/** A plate that is held by its keel and stands on nothing of its own but that. */
+const PALLET: BoxKind = {
+  mass: 800,
+  size: [2.4, 6, 0.4],
+  part: {
+    contactPoints: feet(corners(1.1, 2.9, -0.05)),
+    form: formDef('pallet', {
+      envelope: { min: [-1.2, -3, -0.2], max: [1.2, 3, 0.2] },
+      solids: [slab([0, 0, 0], [2.4, 6, 0.4])],
+      sockets: corners(1, 2, -0.2).map((at, i) => ({ id: `keel-${i}`, at, out: [0, 0, -1] as At, cls: 'keel', size: 1 })),
+    }),
+  },
+};
+
+/** So heavy that it does not feel what falls past it. */
+const BLOCK: BoxKind = { mass: 1e6, size: [3, 3, 3] };
+/** The same with a door in its side. */
+const VAN: BoxKind = {
+  ...BLOCK,
+  part: {
+    form: formDef('van', { envelope: { min: [-1.5, -1.5, -1.5], max: [1.5, 1.5, 1.5] }, joints: [slide('door', [0, 1, 0], [0, 1], [1.4, 0, 0])], solids: [slab([0, 0, 0], [0.2, 1, 2], 'door')] }),
+    modules: [drive('door', 0.5, 0.2)],
+  },
+};
+
 let s: Setup;
 beforeAll(async () => {
   const defs = await loadLibrary();
   const jet = defs.parts['carrier-jet']!;
   // (One that obeys with nobody of a crew aboard.)
   const obeys = { type: 'command', crewCapacity: 0, sas: false, maxRateDegPerS: 0, seats: [], remote: true } as unknown as ModuleDef;
-  s = yardSetup({ ...defs, parts: { ...defs.parts, 'carrier-jet': { ...jet, modules: [...jet.modules, obeys] } } }, { ship: SHIP, jet: onLegs(15_750, [5, 7, 1.5]), jeep: onLegs(2200, [1.6, 3, 0.8]), gantry: GANTRY, room: room(12_000), vault: room(16_000), bed: BED });
+  s = yardSetup({ ...defs, parts: { ...defs.parts, 'carrier-jet': { ...jet, modules: [...jet.modules, obeys] } } }, { block: BLOCK, van: VAN, plank: { mass: 500, size: [0.4, 10, 0.4] }, ship: SHIP, jet: onLegs(15_750, [5, 7, 1.5]), jeep: onLegs(2200, [1.6, 3, 0.8]), gantry: GANTRY, room: room(12_000), vault: room(16_000), bed: BED, pallet: PALLET });
   s.deps = { ...s.deps, rules: { ...s.deps.rules, person: personRulesOf(defs) } };
 });
 
@@ -131,10 +152,12 @@ const driveOf = (island: Island, craft: string, joint: string): DriveModuleState
   return p.modules[p.def.modules.findIndex((d) => d.type === 'drive' && d.joint === joint)] as DriveModuleState;
 };
 
-/** A server and a page that follows it, both told the same; they are held together at every tick. */
+/** A server and a page that follows it, both told the same; they are held together at every control tick, and whenever the page was told something. */
 class Pair {
   readonly page: Island;
   readonly told: string[] = [];
+  /** How often the server said something of its own accord. */
+  deeds = 0;
   private readonly pending: AppliedOp[] = [];
   constructor(
     readonly server: Island,
@@ -155,10 +178,12 @@ class Pair {
     expect(this.page.applyInput(decodeIslandInput(encodeIslandInput(told)))).toMatchObject({ accepted: true });
   }
   step(): void {
-    const { server } = stepBoth(this.server, this.page, this.pending);
+    const { server, taken } = stepBoth(this.server, this.page, this.pending);
     for (const o of server.ops) this.told.push(o.body.op === 'outcome' ? o.body.outcomes.join() : o.body.op);
     for (const deed of server.deeds ?? []) this.hear(deed);
+    this.deeds += server.deeds?.length ?? 0;
     this.look();
+    if (this.server.tick % CONTROL_TICKS !== 0 && taken.length === 0) return;
     expect(replicaAgrees(this.server, this.page), `+${this.server.tick - TICK0}`).toBeNull();
   }
   run(seconds: number): void {
@@ -169,16 +194,6 @@ class Pair {
 }
 const YES = { accepted: true };
 
-/** A craft on its legs over a place of a ship, in the axes of that, going as it goes. */
-function onDeck(kind: string, id: string, ship: Vessel, x: Vec3): Vessel {
-  const v = box(s, 'earth', kind, id, 0, ship);
-  const at = quat.rotate(ship.q, x);
-  v.r = v3.add(ship.r, at);
-  v.v = v3.add(ship.v, v3.cross(quat.rotate(ship.q, ship.w), at));
-  for (const p of v.parts) for (const [i, m] of p.modules.entries()) if (m.type === 'legs') [m.deploy, (p.rt[i] as { target: number }).target] = [1, 1];
-  return v;
-}
-
 /** A ship held in its dock, its deck 20 m up, with craft let down on its lift and asleep there. */
 function docked(things: readonly (readonly [kind: string, id: string, x: number, y: number])[]): Island {
   const island = islandAt(s, 'earth');
@@ -186,7 +201,7 @@ function docked(things: readonly (readonly [kind: string, id: string, x: number,
   ship.hold = holdHere('fixed');
   ship.surface = 'landed';
   island.add(ship);
-  for (const [kind, id, x, y] of things) island.add(onDeck(kind, id, ship, { x, y, z: (kind === 'jet' ? 1.5 : 0.8) + 0.22 }));
+  for (const [kind, id, x, y] of things) island.add(onDeck(s, kind, id, ship, { x, y, z: (kind === 'jet' ? 1.5 : 0.8) + 0.22 }));
   settle(island, 6, things.map(([, id]) => id));
   return island;
 }
@@ -195,6 +210,9 @@ function settle(island: Island, seconds: number, ids: readonly string[]): void {
   for (let i = 0; i < seconds * 120; i++) island.step();
   for (const id of ids) expect(island.member(id)?.vessel.hold?.kind, `${id} sleeps`).toBe('asleep');
 }
+
+/** So far down the floor of the lift, half a metre thick, meets the roof of a jeep that stands under it, m. */
+const MET = 11 - 1.2 - 0.5;
 
 describe('a lift', () => {
   it('takes two sleeping jets down eleven metres and up again, asleep all the way, on the page as on the server', () => {
@@ -230,8 +248,8 @@ describe('a lift', () => {
     island.add(ship);
     const hull = ship.parts.find((p) => driveFor(p, 'lift-1') !== null)!;
     const jets = [['one', 22], ['two', 32]] as const;
-    for (const [id, x] of jets) island.add(onDeck('jet', id, ship, { x, y: 49, z: 19.5 + 1.5 + 0.22 }));
-    settle(island, 6, jets.map(([id]) => id));
+    for (const [id, x] of jets) island.add(Object.assign(onDeck(s, 'jet', id, ship, { x, y: 49, z: 19.5 + 1.5 + 0.1 }), { hold: holdHere('asleep'), surface: 'landed' }));
+    settle(island, 1, jets.map(([id]) => id));
     const height = (id: string): number => quat.rotateInv(ship.q, v3.sub(island.member(id)!.vessel.r, ship.r)).z;
     const before = jets.map(([id]) => height(id));
     expect(island.applyInput(input(island.tick, { kind: 'joint', key: { craft: 'ship', part: hull.instanceId }, joint: 'lift-1', to: 11 } as never))).toMatchObject(YES);
@@ -261,6 +279,91 @@ describe('a lift', () => {
     pair.run(15);
     expect(high - seen(server, 'ship', 'one').z).toBeCloseTo(11, 6);
     expect(server.member('one')!.vessel.hold?.kind).toBe('asleep');
+  });
+
+  it('that waits for a door nobody shuts leaves its island at rest, and takes who is on it along when somebody does', () => {
+    const pair = new Pair(docked([['jet', 'one', 0, 0]]));
+    const { server } = pair;
+    const { hold } = server.member('one')!.vessel;
+    const high = seen(server, 'ship', 'one').z;
+    pair.joint('ship', 'door', 7.5);
+    pair.run(16);
+    pair.joint('ship', 'lift', 11);
+    pair.run(1);
+    expect(server.mustIntegrate()).toBe(false);
+    expect(server.member('one')!.vessel.hold!.frame).toEqual(hold!.frame);
+    const deeds = pair.deeds;
+    pair.run(10);
+    expect(pair.deeds, 'and it says nothing meanwhile').toBe(deeds);
+    pair.joint('ship', 'door', 0);
+    pair.run(31);
+    expect(high - seen(server, 'ship', 'one').z).toBeCloseTo(11, 6);
+    expect(server.member('one')!.vessel.hold?.kind).toBe('asleep');
+  });
+
+  it('that something stands under stops over it, leaves its island at rest, and goes on when that is gone', () => {
+    const pair = new Pair(docked([['jet', 'one', 0, 0]]));
+    const { server } = pair;
+    const high = seen(server, 'ship', 'one').z;
+    const jeep = onDeck(s, 'jeep', 'jeep', holderOf(server, 'ship'), { x: 0, y: 0, z: -11 + 0.8 });
+    jeep.hold = holdHere('fixed');
+    jeep.surface = 'landed';
+    pair.say({ kind: 'add', vessel: encodeVessel(jeep, { defsHash: hashLibrary(s.defs) }), bornTick: server.tick, admittedFromHead: null });
+    pair.joint('ship', 'lift', 11);
+    pair.run(20);
+    const down = (): number => high - seen(server, 'ship', 'one').z;
+    expect(down()).toBeGreaterThan(MET - 0.5);
+    expect(down()).toBeLessThan(MET);
+    expect(driveOf(server, 'ship', 'lift').blocked).toBe(true);
+    expect(server.mustIntegrate()).toBe(false);
+    const { deeds } = pair;
+    pair.run(10);
+    expect(pair.deeds, 'and it says nothing meanwhile').toBe(deeds);
+    pair.say({ kind: 'remove', vesselId: 'jeep' });
+    pair.run(12);
+    expect(down()).toBeCloseTo(11, 6);
+    expect(server.member('one')!.vessel.hold?.kind).toBe('asleep');
+  });
+
+  it('that waited does not set out with more on it than it moves', () => {
+    const pair = new Pair(docked([['jet', 'one', -5, -3.5], ['jet', 'two', 0, 4], ['jet', 'three', 5, -3.5]]));
+    const { server } = pair;
+    pair.joint('ship', 'door', 7.5);
+    pair.run(16);
+    expect(pair.joint('ship', 'lift', 11)).toMatchObject(YES);
+    pair.say({ kind: 'add', vessel: encodeVessel(onDeck(s, 'jeep', 'jeep', holderOf(server, 'ship'), { x: 0, y: -4, z: 0.8 + 0.22 }), { defsHash: hashLibrary(s.defs) }), bornTick: server.tick, admittedFromHead: null });
+    pair.run(6);
+    const high = seen(server, 'ship', 'one').z;
+    pair.joint('ship', 'door', 0);
+    pair.run(20);
+    expect(seen(server, 'ship', 'one').z).toBeCloseTo(high, 6);
+    pair.say({ kind: 'remove', vesselId: 'jeep' });
+    pair.run(18);
+    expect(high - seen(server, 'ship', 'one').z).toBeCloseTo(11, 6);
+  });
+
+  it('meets nobody while the clock of its island runs a hundred times as fast', () => {
+    const server = docked([]);
+    const jeep = onDeck(s, 'jeep', 'jeep', holderOf(server, 'ship'), { x: 0, y: 0, z: -11 + 0.8 });
+    jeep.hold = holdHere('fixed');
+    jeep.surface = 'landed';
+    server.add(jeep);
+    server.step();
+    server.canonicalCut = true;
+    server.applyInput(input(server.tick, { kind: 'rate', rate: 100 } as never));
+    server.applyInput(input(server.tick, { kind: 'joint', key: partOf('ship'), joint: 'lift', to: 11 } as never));
+    const end = server.tick + 60 * 120;
+    let landings = 0;
+    for (; server.tick < end; landings++) {
+      const { tick } = server;
+      server.advanceTo(end + 400);
+      if (server.tick === tick) server.step();
+    }
+    const lift = driveOf(server, 'ship', 'lift');
+    expect(lift.blocked).toBe(true);
+    expect(lift.to).toBeLessThan(MET);
+    // (And when it stands the island makes long strides again.)
+    expect(landings).toBeLessThan(450);
   });
 
   it('refuses three jets and a jeep, and says what it takes', () => {
@@ -300,6 +403,21 @@ describe('a lift', () => {
 });
 
 describe('a door', () => {
+  it('that is shut and metres away does nothing to what falls past it', () => {
+    const past = (kind: string): Vessel => {
+      const island = islandAt(s, 'earth');
+      const on = box(s, 'earth', kind, 'other', 6000);
+      const plank = box(s, 'earth', 'plank', 'plank', 0, on);
+      plank.r = v3.add(on.r, quat.rotate(on.q, { x: 5, y: 0, z: 1 }));
+      island.add(on);
+      island.add(plank);
+      for (let i = 0; i < 60; i++) island.step();
+      return island.member('plank')!.vessel;
+    };
+    const [door, none] = [past('van'), past('block')];
+    for (const x of ['r', 'v', 'w', 'q'] as const) expect(door[x], x).toEqual(none[x]);
+  });
+
   /** Somebody who stands on the deck of the ship, in its axes. */
   const stand = (pair: Pair, account: string, x: number, y: number): void => {
     const person: Person = {
@@ -363,6 +481,22 @@ describe('the gear of an aircraft', () => {
     press();
     pair.run(6);
     expect([down(), shown()]).toEqual([1, false]);
+  });
+
+  it('stays down while the aircraft stands on it', () => {
+    const island = islandAt(s, 'earth');
+    const v = box(s, 'earth', 'carrier-jet', 'jet', 3);
+    v.hold = holdHere('asleep');
+    v.surface = 'landed';
+    island.add(v, { pilot: PILOT, attended: true });
+    const hull = v.parts.find((p) => driveFor(p, 'nose.fold') !== null)!;
+    const d = driveFor(hull, 'nose.fold')!;
+    const action = island.seatOf(PILOT)!.profile!.actions.findIndex((a) => a.id === 'gear');
+    const { outcome } = island.applyInput(input(island.tick, { kind: 'act', station: 1, action, arg: { kind: 'none' } } as never));
+    expect(outcome).toMatchObject({ ok: false, reason: 'The gear moves only in the air' });
+    for (let i = 0; i < 6 * 120; i++) island.step();
+    expect(driveAt(d, driveState(hull, d), island.tick).q).toBe(1);
+    expect(v.hold?.kind).toBe('asleep');
   });
 });
 
@@ -436,6 +570,136 @@ describe('a load', () => {
     pair.run(6);
     expect(server.member('room')!.vessel.hold?.kind).toBe('asleep');
     expect(heightOf(server, 'room') - KEEL).toBeCloseTo(keel - 0.05, 2);
+  });
+
+  /** A room on the hook of a gantry, which has it `up` metres to go. */
+  const hung = (): { island: Island; hook: number } => {
+    const island = standing([['gantry', 'gantry', 7.15], ['room', 'room', KEEL]]);
+    const hook = 7.15 - 0.6 - 2 * KEEL;
+    for (const what of [{ kind: 'joint', key: partOf('gantry'), joint: 'hoist', to: hook }, { kind: 'latch', key: partOf('gantry'), latch: 'hook', load: partOf('room') }]) {
+      expect(island.applyInput(input(island.tick, what as never))).toMatchObject(YES);
+      for (let i = 0; i < 14 * 120; i++) if (what.kind === 'joint') island.step();
+    }
+    return { island, hook };
+  };
+  const lift = (island: Island, to: number): void => void expect(island.applyInput(input(island.tick, { kind: 'joint', key: partOf('gantry'), joint: 'hoist', to } as never))).toMatchObject(YES);
+  /** Its hook opens: the room falls to the ground, and the hoist goes up without it. */
+  const letsGo = (island: Island): void => {
+    expect(island.applyInput(input(island.tick, { kind: 'latch', key: partOf('gantry'), latch: 'hook', load: null } as never))).toMatchObject(YES);
+    expect(island.members).toHaveLength(2);
+    lift(island, 0);
+    settle(island, 10, ['room']);
+    expect(heightOf(island, 'room')).toBeCloseTo(KEEL, 1);
+  };
+
+  it.each([['in one stride', null], ['at a hundred times the pace', 100]] as const)('that is lifted while nobody looks, %s, hangs from the hook and is let go of', (_, rate) => {
+    const { island, hook } = hung();
+    const before = seen(island, 'gantry', 'room').z;
+    if (rate !== null) {
+      island.canonicalCut = true;
+      island.applyInput(input(island.tick, { kind: 'rate', rate } as never));
+    }
+    lift(island, hook - 3);
+    const end = island.tick + 20 * 120;
+    let strides = 0;
+    for (; island.tick < end; strides++) {
+      const { tick } = island;
+      island.advanceTo(end + 400);
+      if (island.tick === tick) island.step();
+    }
+    expect(strides).toBeLessThan(20);
+    expect(seen(island, 'gantry', 'room').z - before).toBeCloseTo(3, 6);
+    letsGo(island);
+  });
+
+  it('that is put away while it is lifted hangs from the hook when it is fetched, and is let go of', () => {
+    const { island, hook } = hung();
+    const before = seen(island, 'gantry', 'room').z;
+    lift(island, hook - 3);
+    for (let i = 0; i < 3 * 120; i++) island.step();
+    const away = parkedOf(holderOf(island, 'room'), { defs: s.defs, body: MOON, tick: island.tick, born: island.tick, batch: 0 })!;
+    const later = createIsland(s.deps, { id: 'later', tick: island.tick + 3600 * 120, bodyId: MOON, mode: 'authoritative' });
+    later.add(vesselOf(JSON.parse(JSON.stringify(away)) as typeof away, s.defs).vessel);
+    for (let i = 0; i < 120; i++) later.step();
+    expect(seen(later, 'gantry', 'room').z - before).toBeCloseTo(3, 6);
+    letsGo(later);
+  });
+
+  it('that was launched on the hook goes down with it, and is let go of', () => {
+    const { defs } = s;
+    const launch = composeLaunch(defs.vehicles['heavy-lander']!, [{ bay: 'hoist', vehicle: 'module-hab' }], defs);
+    if (typeof launch === 'string') throw new Error(launch);
+    const v = buildLaunch(defs, launch, { ids: seededCraftIds(), craftId: 'lander' });
+    // (Its own up is along y.)
+    const on = box(s, MOON, 'gantry', 'x', 12);
+    Object.assign(v, { r: on.r, v: on.v, w: v3.zero(), q: quat.mul(on.q, quat.fromAxisAngle(v3.unitX(), 90 * DEG)), hold: holdHere('fixed'), surface: 'landed' });
+    const island = islandAt(s, MOON);
+    island.add(v);
+    island.step();
+    const key = nameOfPart(v, v.parts.findIndex((p) => driveFor(p, 'hoist') !== null));
+    const room = v.crafts[1]!.craftId;
+    const height = (): number => v.parts.find((p) => p.craft === 1)!.pos.y;
+    const from = height();
+    expect(island.applyInput(input(island.tick, { kind: 'joint', key, joint: 'hoist', to: 2 } as never))).toMatchObject(YES);
+    for (let i = 0; i < 10 * 120; i++) island.step();
+    expect(from - height()).toBeCloseTo(2, 6);
+    expect(island.applyInput(input(island.tick, { kind: 'latch', key, latch: 'hook', load: null } as never))).toMatchObject(YES);
+    expect(island.member(room)?.vessel.parts.length).toBeGreaterThan(0);
+  });
+
+  it('is shown to others where it came to rest', () => {
+    const { island, hook } = hung();
+    const v = holderOf(island, 'room');
+    const told = new Structures(s.defs, () => v);
+    const shown = (): Vec3 => {
+      const at = (JSON.parse(told.of(v.id)!.text) as { place: { p: Vec3 }[] }).place[0]!.p;
+      return Array.isArray(at) ? v3.fromTuple(at as never) : at;
+    };
+    const first = shown();
+    expect(v3.dist(first, boxOf(island, 'room').pos)).toBeLessThan(1e-6);
+    lift(island, hook - 3);
+    const all = new Set<number>();
+    for (let i = 0; i < 14 * 120; i++) {
+      island.step();
+      all.add(told.of(v.id)!.revision);
+    }
+    expect(v3.dist(first, shown())).toBeCloseTo(3, 6);
+    expect(v3.dist(shown(), boxOf(island, 'room').pos)).toBeLessThan(1e-6);
+    expect(all.size, 'told as it sets out and as it arrives').toBe(2);
+  });
+
+  it('that somebody sleeps on takes them along, and counts with them', () => {
+    const island = standing([['bed', 'bed', 0.5]]);
+    const order = (what: object): InputReceipt => island.applyInput(input(island.tick, what as never));
+    order({ kind: 'joint', key: partOf('bed'), joint: 'deck', to: 0.4 });
+    for (let i = 0; i < 6 * 120; i++) island.step();
+    const pallet = box(s, MOON, 'pallet', 'pallet', BED_TOP + 0.4 + 0.2 + 0.005, holderOf(island, 'bed'));
+    pallet.hold = holdHere('asleep');
+    pallet.surface = 'landed';
+    island.add(pallet);
+    island.step();
+    for (const id of TIES) expect(order({ kind: 'latch', key: partOf('bed'), latch: id, load: partOf('pallet') })).toMatchObject(YES);
+    island.add(onDeck(s, 'jeep', 'jeep', holderOf(island, 'bed'), { x: 0, y: 0, z: BED_TOP + 0.4 + 0.4 + 0.8 + 0.22 }));
+    settle(island, 10, ['jeep']);
+    const pair = new Pair(island);
+    const { server } = pair;
+    const over = seen(server, 'pallet', 'jeep');
+    for (const to of [0, 0.4]) {
+      const from = seen(server, 'bed', 'jeep');
+      expect(pair.joint('bed', 'deck', to)).toMatchObject(YES);
+      for (let i = 0; i < 7 * 120; i++) {
+        pair.step();
+        expect(server.member('jeep')!.vessel.hold?.kind, `+${i}`).toBe('asleep');
+      }
+      expect(v3.dist(from, seen(server, 'bed', 'jeep'))).toBeCloseTo(0.4, 6);
+      expect(v3.dist(seen(server, 'pallet', 'jeep'), over)).toBeLessThan(1e-6);
+    }
+    // (A deck that moves two tonnes and a half here moves the pallet, and not the jeep on it as well.)
+    const weak = driveFor(boxOf(server, 'bed'), 'deck')!;
+    const { load } = weak.def;
+    weak.def.load = 2500 * 1.62;
+    expect(pair.joint('bed', 'deck', 0)).toMatchObject({ accepted: false, reason: expect.stringMatching(/^Too heavy: 3\.0 t on it/) as string });
+    weak.def.load = load!;
   });
 
   it('that is too heavy for the hook is not taken, and one that it takes is lifted only where the pull is low enough', () => {

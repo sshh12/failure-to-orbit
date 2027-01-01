@@ -1,7 +1,7 @@
 /** What holds a load. That it holds one is a link of the vessel, and where the load goes with it is ../vessel/branch.ts; the module says that it is shut. */
 import type { LatchModuleState } from '@/core/contracts/machines';
 import { CONTROL_TICKS, nearestTick } from '../clock';
-import { moveBranches } from '../vessel/branch';
+import { moveBranches, settleLatches } from '../vessel/branch';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 import { fast, inner, type KindOf, SAVED } from './kind';
@@ -26,17 +26,12 @@ export function carryLoads(v: Vessel, ut: number): void {
 
 export const latch: KindOf<'latch'> = {
   type: 'latch',
-  create: () => ({ type: 'latch', closed: false, held: [0, 0, 0, 0, 0, 0, 1] }),
-  fields: () => [fast('closed', 'bool', SAVED), inner('held', 'f64', { length: 7, save: true })],
+  create: () => ({ type: 'latch', closed: false, load: null, held: [0, 0, 0, 0, 0, 0, 1] }),
+  fields: () => [fast('closed', 'bool', SAVED), inner('load', 'text', { none: true, save: true }), inner('held', 'f64', { length: 7, save: true })],
   fit(s, { part, mod, state }) {
     s.fitted.latch.push({ part, mod, state });
   },
   set: {
-    // (The load broke off, or was let go of by the link alone.)
-    settle(vessel) {
-      vessel.parts.forEach((p, i) => {
-        for (const m of p.modules) if (m.type === 'latch' && m.closed && !vessel.links.some((l) => l.join === 'latch' && l.a === i)) m.closed = false;
-      });
-    },
+    settle: settleLatches,
   },
 };

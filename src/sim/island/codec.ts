@@ -69,8 +69,8 @@ const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter',
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
 const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
-/** Of a joint that was sent somewhere, and one that something is in the way of. */
-const MET = ['', 'halt', 'stop'] as const;
+/** Of a joint that was sent somewhere, one that something is in the way of, and one that goes on. */
+const MET = ['', 'halt', 'stop', 'go'] as const;
 const ARG_KINDS: readonly ActionArg['kind'][] = ['none', 'number', 'part', 'partNumber', 'use'];
 
 const indexIn = <T>(list: readonly T[], x: T, what: string): number => {

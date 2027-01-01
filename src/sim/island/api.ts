@@ -298,8 +298,11 @@ export type IslandInput =
   | (InputBase & { kind: 'flow'; drop: number })
   /** What came of what somebody did, judged by the server: a replay applies it and judges nothing. */
   | (InputBase & { kind: 'person'; account: string; op: PersonOp })
-  /** The same of a joint of a craft: it moves to `to`. `met`: something is in its way, so it comes to rest first, as it can or dead where it is. */
-  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number; met?: 'halt' | 'stop' })
+  /**
+   * The same of a joint of a craft: it moves to `to`. `met`: something is in the way of one that is going there, so it comes to rest, as
+   * it can ('halt') or dead where it is ('stop'); or what it stood waiting for is so, and it goes on ('go').
+   */
+  | (InputBase & { kind: 'joint'; key: PartKey; joint: string; to: number; met?: 'halt' | 'stop' | 'go' })
   /** A latch of a craft closes on a part, which with all that it is one craft with becomes a load of the vessel, or lets go of what it holds (`load` null). */
   | (InputBase & { kind: 'latch'; key: PartKey; latch: string; load: PartKey | null });
 

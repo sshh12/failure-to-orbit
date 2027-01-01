@@ -369,9 +369,9 @@ export interface DriveModuleState {
   since: number;
   /** Where it goes on to once it has stopped at `to`: it was sent elsewhere on its way, or somebody was in it. */
   next: number | null;
-  /** Somebody or something is in its way, or too much is on it: it tries again after a while. */
+  /** Somebody or something is in its way, or too much is on it: it comes to rest, and stands there until the server sends it on. */
   blocked: boolean;
-  /** It stands at `from` until what it waits for is so (`waits`). */
+  /** It stands at `from` until what it waits for is so (`waits`) and the server sends it off. */
   waiting: boolean;
 }
 
@@ -391,7 +391,9 @@ export interface LatchModuleDef extends ModuleDefBase {
 export interface LatchModuleState {
   type: 'latch';
   closed: boolean;
-  /** Where the part it holds stands in the axes of the joint `on` (of its own part without one): place and turn, x y z, x y z w. */
+  /** The part it holds, `craftId/instanceId`; null while it is open. */
+  load: string | null;
+  /** Where that part stands in the axes of the joint `on` (of its own part without one): place and turn, x y z, x y z w. */
   held: number[];
 }
 

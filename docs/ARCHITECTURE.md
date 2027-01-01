@@ -116,7 +116,8 @@ disturbed (on the ground; on what moves: W2; wheels, ships, aircraft: W3).
 
 A powered joint takes along whoever is held on it and, as a branch of its vessel, whatever its latches hold. Where all of that is follows
 from what the joint was last sent to do and from the tick, so nothing is told while it moves. Only the server judges whether a load
-is too heavy or somebody is in the way, and says so with an input.
+is too heavy or somebody is in the way, and says so with an input; so it does when one that had to wait or was stopped goes on. Until
+then it stands, what is on it lies on something at rest, and its island need not be stepped.
 
 A **person** is not a rigid body, but a small state in a frame, stepped at 30 Hz against forms, and one entity whether they walk, sit,
 float or sleep (W2). A dock, a split or an anchoring changes their frame and not their place. While nobody steps them they are a

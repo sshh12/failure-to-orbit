@@ -1,7 +1,9 @@
 /** WHERE THE JOINTS OF A PART STAND: as its modules say, and those with a drive by the drive's own law, at any tick. */
 import type { PartChannels } from '@/core/contracts/form';
 import type { Motion, Pose } from '@/core/contracts/frames';
+import type { DriveModuleState } from '@/core/contracts/machines';
 import type { JointDrive } from '@/core/contracts/settlement';
+import { waitsFor } from '@/core/form/air';
 import { drivePose } from '@/core/form/drive';
 import { jointPose } from '@/core/form/pose';
 import { quat } from '@/core/math/quat';
@@ -9,7 +11,7 @@ import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND } from '../clock';
 import { turnRate } from '../frames/ref';
 import { channelsOf } from '../modules';
-import { aimOf, driveFor, drivesOf, driveState, goes, hinderDrive, runDrives, sendDrive, underWay } from '../modules/drive';
+import { aimOf, drivenChannels, driveFor, type DriveOf, drivesOf, driveState, goes, hinderDrive, runDrives, sendDrive, sendOn, underWay } from '../modules/drive';
 import { moveBranches } from '../vessel/branch';
 import { structureOf } from '../vessel/structure';
 import type { PartRuntime, Vessel } from '../vessel/types';
@@ -61,12 +63,11 @@ export function jointGoes(p: PartRuntime, joint: string | undefined, tick: numbe
   return false;
 }
 
-/** Whether a joint is on its way, or will be by itself: it waits for something, or has turned back. */
+/** Whether a joint is on its way, or will be by itself: it is turning. */
 export function jointStirs(p: PartRuntime, joint: string | undefined, tick: number): boolean {
   if (joint === undefined) return false;
   for (const d of drivesOf(p.def)) {
-    const s = driveState(p, d);
-    if (!s.waiting && !underWay(d, s, tick)) continue;
+    if (!underWay(d, driveState(p, d), tick)) continue;
     for (const j of chainOf(p, joint)) if (j.channel === d.hung.channel) return true;
   }
   return false;
@@ -111,18 +112,21 @@ export function doorOf(p: PartRuntime, id: string, told?: { craft: string; drive
   return { joint: joint.id, open, wide: Math.abs(to - from) >= WIDE * Math.abs(open - from), opens: told === undefined && def.waits === undefined };
 }
 
-/** Send a joint of a part of a craft on its way from where it is; `met`: something is in its way, and it stops as it can, or dead. Null, or why not. */
-export function driveJoint(p: PartRuntime, joint: string, to: number, tick: number, met?: 'halt' | 'stop'): string | null {
-  const d = driveFor(p, joint);
-  if (d === null || !Number.isFinite(to)) return 'Nothing moves that';
-  if (met === undefined) sendDrive(d, driveState(p, d), to, tick);
-  else hinderDrive(d, driveState(p, d), tick, met === 'stop');
-  return null;
+/** Why a drive of a vessel does not set out yet; null: it waits for nothing, or that is so. */
+export const waitsYet = (v: Vessel, p: PartRuntime, d: DriveOf, tick: number): string | null =>
+  d.def.waits === undefined ? null : waitsFor(d.def, p.def.form!, drivenChannels(p, tick), v.aero.pressure, drivenChannels(p, tick, true));
+
+/** A drive of a vessel, whose state is `s`, is sent on its way from where it is; `met`: something is in its way, and it stops as it can, or dead, or it goes on. */
+export function driveJoint(v: Vessel, p: PartRuntime, d: DriveOf, s: DriveModuleState, to: number, tick: number, met?: 'halt' | 'stop' | 'go'): void {
+  if (met === undefined) {
+    if (sendDrive(d, s, to, tick) && s.waiting && waitsYet(v, p, d, tick) === null) sendOn(d, s, tick);
+  } else if (met === 'go') sendOn(d, s, tick);
+  else hinderDrive(d, s, tick, met === 'stop');
 }
 
 /** The joints of a vessel that is not stepped: what its drives do by themselves, and what hangs from them. */
 export function keepJoints(v: Vessel, tick: number): void {
   if (v.parts.length === 0) return;
-  runDrives(structureOf(v), v.parts, tick, v.aero.pressure);
+  runDrives(structureOf(v), tick);
   moveBranches(v, structureOf(v), tick);
 }

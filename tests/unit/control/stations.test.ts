@@ -330,6 +330,7 @@ describe("the bytes of the island's inputs", () => {
     { ...at, kind: 'person', account: MATE, op: { op: 'station', key, item: 'cdr', path: 'side', station: 4, from: 112_588_900_010 } },
     { ...at, kind: 'joint', key, joint: 'door', to: -0.5 },
     { ...at, kind: 'joint', key, joint: 'door', to: 0.5, met: 'halt' },
+    { ...at, kind: 'joint', key, joint: 'door', to: 0.5, met: 'go' },
     { ...at, kind: 'latch', key, latch: 'hook', load: key },
     { ...at, kind: 'latch', key, latch: 'hook', load: null },
   ];

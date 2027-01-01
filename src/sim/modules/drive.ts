@@ -3,12 +3,14 @@
  * and of the tick (src/core/form/drive.ts), so whoever asks at the same instant has it at the same place, and nothing is told while it
  * moves. Sent elsewhere on its way it comes to rest first and goes on from there: what stands on it is never thrown.
  *
+ * One that waits for something, or that something is in the way of, stands still until it is told to go on (../island/drives.ts): what is on
+ * it lies on something that rests, however long that takes.
+ *
  * All a drive keeps are whole steps of its fields' quantum: a page that is told of it has it to the bit.
  */
 import type { PartDef } from '@/core/contracts/defs';
 import type { FormDef, JointDef, PartChannels } from '@/core/contracts/form';
 import type { DriveModuleDef, DriveModuleState } from '@/core/contracts/machines';
-import { waitsFor } from '@/core/form/air';
 import { type DriveState, driveAfter, driveRate, driveTime, haltDrive, newDriveState } from '@/core/form/drive';
 import { nearestTick, TICKS_PER_SECOND } from '../clock';
 import type { Structure } from '../vessel/structure';
@@ -32,8 +34,6 @@ declare module '../vessel/structure' {
 
 /** Of m, degrees or a share: what a drive is told and told of. */
 const QUANTUM = 1e-3;
-/** One that met somebody tries again after this many ticks. */
-const TRY_AGAIN = 2 * TICKS_PER_SECOND;
 
 /** A drive in its part's definition: its place among the modules, the joint it moves and where that rests. */
 export interface DriveOf {
@@ -91,8 +91,11 @@ function within(j: JointDef, to: number): number {
   return whole(ends === null ? to : Math.min(Math.max(to, Math.min(...ends)), Math.max(...ends)));
 }
 
-/** The tick from which a drive goes on to `next`: the first it stands still at, or some time later if somebody was in its way. */
-const turnsAt = ({ def }: DriveOf, s: DriveModuleState): number => s.since + Math.ceil(driveTime(s, def.soft) * TICKS_PER_SECOND - QUANTUM) + (s.blocked ? TRY_AGAIN : 0);
+/** The first tick a drive stands still at, where it turns if it is to go on. */
+const turnsAt = ({ def }: DriveOf, s: DriveModuleState): number => s.since + Math.ceil(driveTime(s, def.soft) * TICKS_PER_SECOND - QUANTUM);
+
+/** Once it stands still it goes on to `next` by itself. */
+const turns = (s: DriveModuleState): boolean => s.next !== null && !s.blocked;
 
 const second = { from: 0, to: 0, rate: 0 };
 
@@ -105,11 +108,11 @@ export function driveAt(d: DriveOf, s: DriveModuleState, tick: number, out: Driv
     return out;
   }
   // (What it would wait for before it goes on is looked at when it is there.)
-  if (s.next !== null && d.def.waits === undefined) {
+  if (turns(s) && d.def.waits === undefined) {
     const turn = turnsAt(d, s);
     if (tick > turn) {
       second.from = s.to;
-      second.to = s.next;
+      second.to = s.next!;
       second.rate = s.rate;
       return driveAfter(second, d.def.soft, (tick - turn) / TICKS_PER_SECOND, out);
     }
@@ -124,16 +127,19 @@ export const aimOf = (d: DriveOf, s: DriveModuleState): number => (s.rate === 0 
 export function goes(d: DriveOf, s: DriveModuleState, tick: number): boolean {
   if (s.rate === 0 || s.waiting) return false;
   if (tick < s.since + driveTime(s, d.def.soft) * TICKS_PER_SECOND) return s.from !== s.to;
-  if (s.next === null || d.def.waits !== undefined) return false;
+  if (!turns(s) || d.def.waits !== undefined) return false;
   const turn = turnsAt(d, s);
   second.from = s.to;
-  second.to = s.next;
+  second.to = s.next!;
   second.rate = s.rate;
   return tick >= turn && tick < turn + driveTime(second, d.def.soft) * TICKS_PER_SECOND;
 }
 
 /** It moves, or will by itself: what it does next is its vessel's step to do. */
-export const underWay = (d: DriveOf, s: DriveModuleState, tick: number): boolean => s.next !== null || goes(d, s, tick);
+export const underWay = (d: DriveOf, s: DriveModuleState, tick: number): boolean => turns(s) || goes(d, s, tick);
+
+/** It stands and is not where it was sent: it waits for something, or something was in its way. */
+export const held = (d: DriveOf, s: DriveModuleState, tick: number): boolean => s.waiting || (s.blocked && !goes(d, s, tick));
 
 function begin(d: DriveOf, s: DriveModuleState, from: number, to: number, tick: number): void {
   s.from = from;
@@ -156,9 +162,9 @@ function halted(d: DriveOf, s: DriveModuleState, tick: number): number {
 
 /** What was due to go on has gone on. */
 function turnOver(d: DriveOf, s: DriveModuleState, tick: number): void {
-  if (s.next === null) return;
+  if (!turns(s)) return;
   const turn = turnsAt(d, s);
-  if (tick >= turn) begin(d, s, s.to, s.next, turn);
+  if (tick >= turn) begin(d, s, s.to, s.next!, turn);
 }
 
 /** Send a joint to `to` from where it is. False: it is on its way there, or there. */
@@ -190,7 +196,7 @@ export const sendDriveAt = (d: DriveOf, s: DriveModuleState, to: number, ut: num
 /** How far a drive that is stopped now runs on: where it comes to rest. */
 export const restsAt = (d: DriveOf, s: DriveModuleState, tick: number): number => (s.next !== null ? s.to : halted(d, s, tick));
 
-/** Something is in its way: it stops, `dead` where it is or as it can, and tries again. */
+/** Something is in its way: it stops, `dead` where it is or as it can, and stands there. */
 export function hinderDrive(d: DriveOf, s: DriveModuleState, tick: number, dead: boolean): void {
   turnOver(d, s, tick);
   const aim = aimOf(d, s);
@@ -204,31 +210,22 @@ export function hinderDrive(d: DriveOf, s: DriveModuleState, tick: number, dead:
   s.waiting = false;
 }
 
+/** One that stands and is not where it was sent sets out from there. */
+export function sendOn(d: DriveOf, s: DriveModuleState, tick: number): void {
+  if (!held(d, s, tick)) return;
+  begin(d, s, whole(driveAt(d, s, tick).q), aimOf(d, s), tick);
+  s.waiting = false;
+}
+
 /** The channels of the joints a part drives, at a tick; `aims`: where they are sent. */
 export function drivenChannels(p: PartRuntime, tick: number, aims = false): PartChannels {
   const list = drivesOf(p.def);
   return { names: list.map((d) => d.hung.channel), values: Float64Array.from(list, (d) => (aims ? aimOf(d, driveState(p, d)) : driveAt(d, driveState(p, d), tick).q)) };
 }
 
-/** What a drive does by itself at a tick: it turns back, and begins when what it waits for is so. `outside`: the air about the craft, Pa. */
-export function runDrive(p: PartRuntime, d: DriveOf, tick: number, outside: number): void {
-  const s = driveState(p, d);
-  turnOver(d, s, tick);
-  if (!s.waiting || waitsFor(d.def, p.def.form!, drivenChannels(p, tick), outside, drivenChannels(p, tick, true)) !== null) return;
-  s.waiting = false;
-  s.since = tick;
-}
-
-/** The drives of a vessel do what they do by themselves, for one that is not stepped. */
-export function runDrives(st: Structure, parts: readonly PartRuntime[], tick: number, outside: number): void {
-  for (const { part, of } of st.fitted.drive) runDrive(parts[part]!, of, tick, outside);
-}
-
-/** Some joint of the vessel is under way at a tick, or will be. */
-export function drivesGo(st: Structure, tick: number): boolean {
-  const { drive: list } = st.fitted;
-  for (let i = 0; i < list.length; i++) if (underWay(list[i]!.of, list[i]!.state, tick)) return true;
-  return false;
+/** The drives of a vessel that is not stepped do what they do by themselves: they turn. */
+export function runDrives(st: Structure, tick: number): void {
+  for (const { of, state } of st.fitted.drive) turnOver(of, state, tick);
 }
 
 export const drive: KindOf<'drive'> = {
@@ -266,7 +263,7 @@ export const drive: KindOf<'drive'> = {
     const d = ref.of;
     const tick = nearestTick(c.step.ut);
     if (def.bind?.['to'] !== undefined) sendDrive(d, state, c.input('to'), tick);
-    if (state.next !== null || state.waiting) runDrive(c.part, d, tick, c.step.pressure);
+    turnOver(d, state, tick);
     ref.lifts = d.bears && underWay(d, state, tick);
   },
   set: {

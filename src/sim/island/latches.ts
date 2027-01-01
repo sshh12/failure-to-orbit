@@ -13,15 +13,15 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { bears } from './supports';
 import { computeMassProps, structureOf, type Vessel } from '../vessel';
-import { heldAt, jointOfLatch, linkOfLatch, loadWith, massOf, takeHold } from '../vessel/branch';
+import { closeLatch, jointOfLatch, linkOfLatch, loadWith, massOf, takeHold } from '../vessel/branch';
 import { addLink, dockMerge, undock } from '../vessel/dock';
-import { findPart, nameOfPart, partKeyOf } from '../vessel/ids';
+import { findPart, nameOfPart, partKeyOf, samePart } from '../vessel/ids';
 import type { StepContext } from '../vessel/types';
 import type { IslandInput } from './api';
 import { standsAlone } from './carriers';
 import { absorbed, divided } from './divisions';
 import type { IslandImpl } from './island';
-import { partMotion } from './joints';
+import { jointStirs, partMotion } from './joints';
 import { afterStructureChange, fresh, type Rec } from './members';
 import { settlePumps } from './pumps';
 import { envAt } from './reference';
@@ -130,7 +130,7 @@ function relinked(island: IslandImpl, rec: Rec): void {
 }
 
 function close(island: IslandImpl, l: Latch, other: Rec, part: number): void {
-  const { rec, m, state } = l;
+  const { rec, m } = l;
   const { vessel: v } = rec;
   let load = part;
   if (other === rec) addLink(v, l.part, part, 'latch');
@@ -148,21 +148,25 @@ function close(island: IslandImpl, l: Latch, other: Rec, part: number): void {
     rec.pilot = pilot;
     pushEvents(island, [{ type: 'docked', ut: island.ut, vesselId: v.id, partId: own, otherPartId: theirs, absorbedVesselId: absorbedId }]);
   }
-  state.held = heldAt(v, l.part, m, load, island.tick);
-  state.closed = true;
-  const link = v.links.findIndex((x) => x.join === 'latch' && x.a === l.part && x.b === load);
-  takeHold(v, l.part, m, link, island.tick);
+  closeLatch(v, l.part, m, load, island.tick);
+  takeHold(v, l.part, m, linkOfLatch(v, l.part, m), island.tick);
   relinked(island, rec);
 }
 
 function open(island: IslandImpl, l: Latch): void {
   const { rec, part, m, state } = l;
   const { vessel: v } = rec;
-  const link = linkOfLatch(v, part, m, island.tick);
+  const link = linkOfLatch(v, part, m);
   // (Several latches of one part may hold one load: the last of them lets it go.)
-  const shared = v.parts[part]!.def.modules.some((d, i) => i !== m && d.type === 'latch' && link >= 0 && linkOfLatch(v, part, i, island.tick) === link);
+  const shared = v.parts[part]!.def.modules.some((d, i) => i !== m && d.type === 'latch' && linkOfLatch(v, part, i) === link);
   state.closed = false;
+  state.load = null;
   if (link < 0 || shared) return relinked(island, rec);
+  // (Whoever sleeps on a load under way is tied to the joint that has it: they stay with the load.)
+  const [p, joint] = [v.parts[part]!, jointOfLatch(v.parts[part]!, m)];
+  const key = nameOfPart(v, part);
+  const onIt = ({ vessel: { hold: h } }: Rec): boolean => h?.kind === 'asleep' && h.frame.kind === 'part' && samePart(key, h.frame) && h.frame.joint === joint;
+  if (jointStirs(p, joint, island.tick)) for (const x of island.active) if (onIt(x)) wakeNow(island, x);
   settlePumps(island, rec);
   const ctx: StepContext = { ut: island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
   const { helm, id } = v;

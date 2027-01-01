@@ -34,7 +34,7 @@ import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
 import { partDryMass } from '../vessel/massProps';
 import type { Probe } from '../vessel/structure';
-import { collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
+import { type ColliderSet, colliderSet, collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
 import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
 import type { IslandEnv } from './environment';
@@ -485,21 +485,33 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   return on;
 }
 
-/** Some floor that moves in a carrier is within reach of a craft: it stands on that, or may in this tick. */
-function jointNear(v: Vessel, stand: Stand, most: number): boolean {
+const pose = newRelPose();
+const shapes = new WeakMap<Stand['placed'][number]['group'], ColliderSet>();
+
+/** How near a craft comes to what moves in a carrier, m: its hull, and the feet that reach out of that. Infinity: not within `limit`. */
+function jointGap(v: Vessel, turn: ReturnType<typeof mat3.fromQuat>, stand: Stand, limit: number): number {
+  let gap = Infinity;
   for (const { at, group } of stand.placed) {
     if (at === undefined || group.pieces.length === 0) continue;
     const f = at(0);
     if (f === null) continue;
     const b = group.tree.bounds;
-    const x = quat.rotateInv(f.r, v3.sub(v.r, f.o));
-    const out = v3.len({ x: Math.max(b[0]! - x.x, 0, x.x - b[3]!), y: Math.max(b[1]! - x.y, 0, x.y - b[4]!), z: Math.max(b[2]! - x.z, 0, x.z - b[5]!) });
-    if (out < radiusOf(v) + most) return true;
+    const outside = (p: Vec3): number => {
+      const x = quat.rotateInv(f.r, v3.sub(p, f.o));
+      return v3.len({ x: Math.max(b[0]! - x.x, 0, x.x - b[3]!), y: Math.max(b[1]! - x.y, 0, x.y - b[4]!), z: Math.max(b[2]! - x.z, 0, x.z - b[5]!) });
+    };
+    if (outside(v.r) > radiusOf(v) + limit) continue;
+    moduleFeet(structureOf(v), (foot) => {
+      const d = outside(v3.add(v.r, quat.rotate(v.q, foot))) - foot.radius;
+      if (d < Math.min(gap, limit)) gap = d;
+    });
+    let set = shapes.get(group);
+    if (set === undefined) shapes.set(group, (set = colliderSet(group.pieces)));
+    relPoseOf(turn, mat3.fromQuat(f.r), f.o.x - v.r.x, f.o.y - v.r.y, f.o.z - v.r.z, pose);
+    walkPairs(collidersOf(v), set, pose, Math.min(gap, limit), (h) => (gap = Math.min(gap, h.dist)));
   }
-  return false;
+  return gap;
 }
-
-const pose = newRelPose();
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
@@ -526,13 +538,12 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     });
     const stand = standOf(island, d.rec);
     // (The solids of a vessel are those that stay where they are in it: a lift is known by its floor alone.)
-    const joint = gap > most && jointNear(v, stand, most);
-    if (gap > most + SIGHT && !joint) continue;
+    const nearest = gap > most ? Math.min(gap, jointGap(v, m, stand, most + SIGHT)) : gap;
+    if (nearest > most + SIGHT) continue;
     list.push(stand);
     under.push(d);
-    if (joint) touching = true;
+    if (nearest <= most) touching = true;
     if (gap > most) continue;
-    touching = true;
     if (as === '' && island.recordOps && island.mode === 'authoritative') metOn(island, d.rec, rec);
     // (What is a wall only because it is held is met as what was built is, from tick to tick anew: so a page has it to the bit.)
     if (d.way === 'wall') decks.push({ rec: d.rec, wall: { name: d.rec.vessel.id + as, kept: as === '' && outweighs(island, d.rec.vessel, v), set, at: (sub) => island.carrying.frames.of(d.rec, sub), spares: onItsPad } });

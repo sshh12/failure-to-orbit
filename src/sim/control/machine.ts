@@ -50,6 +50,9 @@ const drivesBy = (vessel: Vessel, craft: number, channel: string): { of: DriveOf
         }),
   );
 
+/** A drive is where it is sent to within this, of its channel. */
+const SAME = 1e-3;
+
 const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
   mode: {
     whole: true,
@@ -81,8 +84,11 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
     write: (vessel, craft, value, ut, emit) => {
       const down = legsDeployed(vessel, craft);
       if (down === null) {
-        const drives = drivesBy(vessel, craft, 'gear');
-        for (const d of drives) sendDriveAt(d.of, d.state, d.to(value !== 0 ? 1 : 0), ut);
+        const drives = drivesBy(vessel, craft, 'gear').map((d) => ({ ...d, end: d.to(value !== 0 ? 1 : 0) }));
+        // (It would fold under the craft's weight, or come out into the ground.)
+        const stands = vessel.hold !== null || vessel.contact.anyContact;
+        if (stands && drives.some((d) => d.of.bears && Math.abs(aimOf(d.of, d.state) - d.end) > SAME)) return 'The gear moves only in the air';
+        for (const d of drives) sendDriveAt(d.of, d.state, d.end, ut);
         return drives.length > 0 ? null : 'No landing legs';
       }
       if (down !== (value !== 0)) for (const e of toggleLegs(vessel, ut, craft)) emit(e);

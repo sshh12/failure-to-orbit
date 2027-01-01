@@ -12,14 +12,13 @@ import { jointPose } from '@/core/form/pose';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { drivenChannels, drivesOf, driveState, goes, jointAtMark } from '../modules/drive';
+import { findPartByKey, findPartOfLineage, partKeyOf } from './ids';
 import { partMass } from './massProps';
 import type { Structure } from './structure';
 import type { PartRuntime, Vessel } from './types';
 
 /** Steps to a metre, and to the whole of a turn's numbers. */
 const GRID = 2 ** 30;
-/** A load is this near to where its latch has it, m: the latch goes on while the load is only put there thirty times a second. */
-const NEAR = 0.5;
 
 const step = (x: number): number => Math.round(x * GRID) / GRID + 0;
 const steps = (p: Vec3): Vec3 => ({ x: step(p.x), y: step(p.y), z: step(p.z) });
@@ -51,7 +50,7 @@ export const jointOfLatch = (p: PartRuntime, m: number): string | undefined => {
 };
 
 /** Where in the axes of a latch's joint a part stands, as the latch keeps it when it closes on it. */
-export function heldAt(v: Vessel, holder: number, m: number, part: number, tick: number): number[] {
+function heldAt(v: Vessel, holder: number, m: number, part: number, tick: number): number[] {
   const p = v.parts[holder]!;
   const { p: at, q } = settled(within(jointIn(p, jointOfLatch(p, m), tick), poseOf(v.parts[part]!)));
   return [at.x, at.y, at.z, q.x, q.y, q.z, q.w];
@@ -62,21 +61,34 @@ const heldPose = ({ held: h }: LatchModuleState): Pose => ({ p: { x: h[0]!, y: h
 /** Where a closed latch has the part it holds at a tick. */
 const loadPose = (p: PartRuntime, m: number, tick: number): Pose => placed(jointIn(p, jointOfLatch(p, m), tick), heldPose(p.modules[m] as LatchModuleState));
 
+const linkTo = (v: Vessel, holder: number, part: number): number => (part < 0 ? -1 : v.links.findIndex((l) => l.join === 'latch' && l.a === holder && l.b === part));
+
 /** The link by which latch `m` of part `holder` holds its load; -1: it holds none. */
-export function linkOfLatch(v: Vessel, holder: number, m: number, tick: number): number {
-  const p = v.parts[holder]!;
-  if ((p.modules[m] as LatchModuleState | undefined)?.closed !== true) return -1;
-  let best = -1;
-  let least = NEAR;
-  let at: Vec3 | null = null;
-  for (let i = 0; i < v.links.length; i++) {
-    const l = v.links[i]!;
-    if (l.join !== 'latch' || l.a !== holder) continue;
-    at ??= loadPose(p, m, tick).p;
-    const d = v3.dist(at, v.parts[l.b]!.pos);
-    if (d < least) [best, least] = [i, d];
-  }
-  return best;
+export function linkOfLatch(v: Vessel, holder: number, m: number): number {
+  const s = v.parts[holder]!.modules[m] as LatchModuleState | undefined;
+  return s?.closed !== true || s.load === null ? -1 : linkTo(v, holder, findPartByKey(v, s.load));
+}
+
+/** A latch closes on a part that it is linked to, where that stands. */
+export function closeLatch(v: Vessel, holder: number, m: number, part: number, tick: number): void {
+  const s = v.parts[holder]!.modules[m] as LatchModuleState;
+  s.closed = true;
+  s.load = partKeyOf(v, part);
+  s.held = heldAt(v, holder, m, part, tick);
+}
+
+/** The parts of a vessel have changed: a latch whose load is gone is open, and one whose load is of another craft now knows it by its new name. */
+export function settleLatches(v: Vessel): void {
+  v.parts.forEach((p, i) => {
+    for (const s of p.modules) {
+      if (s.type !== 'latch' || !s.closed) continue;
+      const load = s.load ?? '';
+      let part = findPartByKey(v, load);
+      if (part < 0) part = findPartOfLineage(v, load.slice(0, load.indexOf('/')), load.slice(load.indexOf('/') + 1));
+      s.closed = linkTo(v, i, part) >= 0;
+      s.load = s.closed ? partKeyOf(v, part) : null;
+    }
+  });
 }
 
 /** The parts that go with the held side of a link; null: they hang from the rest of the vessel by more than it, or are its root. */
@@ -106,17 +118,18 @@ export function loadWith(v: Vessel, part: number): number[] {
   return [...seen];
 }
 
-/** What hangs from the joints that go with one drive of a part: the branches its latches hold, and whether each is free to go. */
-export function loadsOn(v: Vessel, part: number, moves: (joint: string) => boolean, tick: number): { parts: number[]; free: boolean }[] {
+/** What hangs from the joints that go with one drive of a part: the branches its latches hold, the joint each hangs from, and whether it is free to go. */
+export function loadsOn(v: Vessel, part: number, moves: (joint: string) => boolean): { parts: number[]; on: string; free: boolean }[] {
   const p = v.parts[part]!;
   const at = p.def.modules.flatMap((d, m) => {
-    const link = d.type === 'latch' ? linkOfLatch(v, part, m, tick) : -1;
-    const on = jointOfLatch(p, m);
-    return link < 0 ? [] : [{ link, goes: on !== undefined && moves(on) }];
+    const link = d.type === 'latch' ? linkOfLatch(v, part, m) : -1;
+    return link < 0 ? [] : [{ link, on: jointOfLatch(p, m) }];
   });
-  return [...new Set(at.filter((x) => x.goes).map((x) => x.link))].map((link) => {
+  const goes = (on: string | undefined): on is string => on !== undefined && moves(on);
+  const links = new Map(at.flatMap(({ link, on }) => (goes(on) ? [[link, on] as const] : [])));
+  return [...links].map(([link, on]) => {
     const parts = branchOf(v, link);
-    return { parts: parts ?? [v.links[link]!.b], free: parts !== null && at.every((x) => x.link !== link || x.goes) };
+    return { parts: parts ?? [v.links[link]!.b], on, free: parts !== null && at.every((x) => x.link !== link || goes(x.on)) };
   });
 }
 
@@ -147,15 +160,21 @@ export function takeHold(v: Vessel, holder: number, m: number, link: number, tic
   if (put(v, holder, m, link, tick)) v.struct = null;
 }
 
+/** The vessels some load of which was under way when it was last put. */
+const carrying = new WeakSet<Vessel>();
+/** A load of a vessel is on its way with the joint it hangs from: where it stands in the vessel is no news until it has arrived. */
+export const loadUnderWay = (v: Vessel): boolean => carrying.has(v);
+
 /**
  * The loads of a vessel are put where their latches are at a tick. A vessel that is held meets nothing by its own points, so its
  * structure stays and says that something in it has moved (`Structure.moved`); it is made again when the load has arrived.
  */
 export function moveBranches(v: Vessel, st: Structure, tick: number): void {
   const { latch: list } = st.fitted;
+  carrying.delete(v);
   if (list.length === 0) return;
   // (What hangs from a load goes after it.)
-  const at = list.flatMap((l) => (l.state.closed ? [{ ...l, link: linkOfLatch(v, l.part, l.mod, tick) }] : [])).filter((l) => l.link >= 0);
+  const at = list.flatMap((l) => (l.state.closed ? [{ ...l, link: linkOfLatch(v, l.part, l.mod) }] : [])).filter((l) => l.link >= 0);
   if (at.length > 1) at.sort((x, y) => (branchOf(v, y.link)?.length ?? 0) - (branchOf(v, x.link)?.length ?? 0));
   const done = new Set<number>();
   let moved = false;
@@ -166,6 +185,7 @@ export function moveBranches(v: Vessel, st: Structure, tick: number): void {
     if (put(v, part, mod, link, tick)) moved = true;
     under ||= drivesOf(v.parts[part]!.def).some((d) => goes(d, driveState(v.parts[part]!, d), tick));
   }
+  if (under) carrying.add(v);
   if (!moved) return;
   if (under && v.hold !== null) st.moved++;
   else v.struct = null;
