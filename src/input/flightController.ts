@@ -1,57 +1,36 @@
 /**
- * FlightController: the ActiveController for flying a vessel. Maps one InputFrame to ControlInputs (attitude
- * and translation axes, the integrated throttle lever) and PlayerCommands (one call per ButtonAction).
+ * The controls of a craft that is flown: what the hands push and where they have the lever become its `ControlInputs`, and
+ * every press of the page's own words a command (one call each).
  *
- * - Throttle lever: integrated from the throttleRate axis at THROTTLE_RATE (0.5 per second); Z = full, X = cut.
- *   While `ctx.pointerCaptured` is true (the map view owns the pointer: hovering a node handle, dragging,
- *   typing in the node panel) the throttleRate axis is ignored, so the node editor's Shift/Ctrl drag
- *   modifiers can never move the throttle.
- * - Fine control only toggles the sim flag; the input scaling is the simulation's job.
- * - View, HUD, flight-menu and cockpit-display actions are not the controller's: the app routes them to the view
- *   manager, HUD and cockpit; the actions about other pilots go to src/app/friends.ts.
- * - Refused commands (warp limits, staging lockout, no node for maneuver hold...) are reported through
- *   `notify`, which the app connects to Hud.notify.
+ * - The lever stands where it was put last, by the hands or by whoever flew before them; presses of full and cut are above
+ *   what the hands say of it in the same frame.
+ * - Fine control only toggles the simulation's flag; the scaling is the simulation's job.
+ * - Views, the HUD, the flight menu and the cockpit's displays are not here: the app routes them.
+ * - Refused commands (warp limits, staging lockout, no node for a hold) are told through `notify`, also when the server
+ *   refuses only later.
  */
-import type { ActiveController, ButtonAction, CommandResult, ControlContext, ControlInputs, InputFrame, NavballMode, PlayerCommands, SasMode } from '@/core/contracts/controls';
+import type { ButtonAction, CommandResult, ControlInputs, NavballMode, PlayerCommands, SasMode } from '@/core/contracts/controls';
 import type { SimSnapshot } from '@/core/contracts/sim';
-
-/** Throttle lever travel per second of real time with the throttle key held. */
-export const THROTTLE_RATE = 0.5;
+import type { FlightInputFrame } from './inputCore';
 
 export interface FlightControllerOptions {
   /** Sink for refusal messages (Hud.notify). */
   notify?: (message: string) => void;
-  /** Lever rate per second (default THROTTLE_RATE). */
-  throttleRate?: number;
 }
 
-export interface FlightController extends ActiveController {
-  readonly kind: 'flight';
-  /** Current lever position, 0..1. */
+export interface FlightController {
+  /** Where the lever stands, 0..1. */
   readonly throttle: number;
-  /** Set the lever (the test API and the app's own throttle UI write here, like a held key would). */
   setThrottle(value: number): void;
+  /** What became of something that was asked: told when it is refused, at once or when the server answers. */
+  report(what: string, r: CommandResult): void;
+  /** The server's answers in a snapshot; `update` hears them itself. */
+  hear(snapshot: SimSnapshot): void;
+  /** One frame, before the simulation moves. */
+  update(input: Pick<FlightInputFrame, 'pressed' | 'axes' | 'lever'>, snapshot: SimSnapshot, commands: PlayerCommands): ControlInputs;
 }
 
 const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
-
-const CONTROLLER_ACTIONS: ReadonlySet<string> = new Set<ButtonAction>([
-  'stage',
-  'abort',
-  'throttleFull',
-  'throttleCut',
-  'toggleSas',
-  'toggleRcs',
-  'toggleLegs',
-  'toggleLights',
-  'toggleFineControl',
-  'toggleNavballMode',
-  'warpUp',
-  'warpDown',
-  'warpStop',
-  'nextVessel',
-  'prevVessel',
-]);
 
 /** The way round of the navball's key: surface, orbit and, with a ship targeted, the target. */
 const nextNavballMode = (s: SimSnapshot): NavballMode => {
@@ -68,13 +47,10 @@ export function whyNoHold(mode: SasMode, snap: SimSnapshot, hold = 'This hold'):
   return needs === undefined ? null : `${hold} needs ${needs}.`;
 }
 
-/** True for actions the flight controller turns into PlayerCommands / lever changes. */
-export const isControllerAction = (a: ButtonAction): boolean => CONTROLLER_ACTIONS.has(a) || a.startsWith('sas:');
-
 const PENDING_KEPT = 64;
+const LEVER_PLAY = 0.75 / 65535;
 
 export function createFlightController(opts: FlightControllerOptions = {}): FlightController {
-  const rate = opts.throttleRate ?? THROTTLE_RATE;
   let throttle = 0;
   let synced = false;
 
@@ -129,10 +105,6 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
         return report('Time warp', cmd.setWarpLevel(Math.max(0, snap.warp.index - 1)));
       case 'warpStop':
         return report('Time warp', cmd.setWarpLevel(0));
-      case 'nextVessel':
-        return report('Vessel switch', cmd.cycleActiveVessel(1));
-      case 'prevVessel':
-        return report('Vessel switch', cmd.cycleActiveVessel(-1));
       default:
         if (action.startsWith('sas:')) {
           const mode = action.slice(4) as SasMode;
@@ -148,7 +120,6 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
   };
 
   return {
-    kind: 'flight',
     get throttle() {
       return throttle;
     },
@@ -156,18 +127,17 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
       throttle = clamp(value, 0, 1);
       synced = true;
     },
-    update(input: InputFrame, snapshot: SimSnapshot, commands: PlayerCommands, realDt: number, ctx: ControlContext): ControlInputs {
+    report,
+    hear: answered,
+    update({ pressed, axes: a, lever }, snapshot, commands) {
       if (!synced) {
         throttle = clamp(snapshot.appliedControls.throttle, 0, 1);
         synced = true;
       }
       answered(snapshot);
-      for (const action of input.pressed) if (isControllerAction(action)) run(action, snapshot, commands);
-      if (!ctx.pointerCaptured) {
-        const dt = clamp(realDt, 0, 0.25);
-        throttle = clamp(throttle + input.axes.throttleRate * rate * dt, 0, 1);
-      }
-      const a = input.axes;
+      // (Steps of the wire: less than one is where it stood.)
+      if (lever !== null && Math.abs(lever - throttle) > LEVER_PLAY) throttle = clamp(lever, 0, 1);
+      for (const action of pressed) run(action, snapshot, commands);
       return {
         pitch: clamp(a.pitch, -1, 1),
         yaw: clamp(a.yaw, -1, 1),

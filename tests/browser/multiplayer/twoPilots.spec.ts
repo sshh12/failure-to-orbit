@@ -18,7 +18,7 @@ async function climbs(a: Player, b: Player): Promise<void> {
   const ground = await heightOf(a, b);
   await b.page.bringToFront();
   await expect.poll(() => b.page.evaluate(() => window.__test!.state()!.readouts.sasEnabled), { timeout: 15_000, message: 'attitude hold at hand-over' }).toBe(true);
-  for (const key of ['z', ' ']) {
+  for (const key of ['c', ' ']) {
     await b.page.keyboard.press(key);
     await settle(b.page, 10);
   }

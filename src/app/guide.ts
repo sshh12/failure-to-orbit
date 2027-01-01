@@ -12,7 +12,7 @@ import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { AxisBinding, UiAction } from '@/input';
+import type { PushAxis, UiAction } from '@/input';
 import type { GuideAct, StickKey } from '@/pilot/launchGuide';
 import { Flyer, type FlyerView, NO_RETURN } from '@/plan/flyer';
 import { LEGS } from '@/plan/legs';
@@ -32,7 +32,7 @@ export interface GuideOptions {
   /** The player's own keys. */
   keyOf(act: GuideAct): Key;
   buttonOf(action: ButtonAction | UiAction): Key;
-  pushOf(axis: AxisBinding['action'], way: 1 | -1): Key;
+  pushOf(axis: PushAxis, way: 1 | -1): Key;
 }
 
 /** The nose is asked for when it is this far off, and further while the engines push already, rad: they are lit well within the first. */
@@ -78,7 +78,7 @@ const HALF = 0.5;
 const BEHIND = 3;
 
 const NOSE: Vec3 = { x: 0, y: 1, z: 0 };
-const SLIDES: readonly { channel: string; axis: AxisBinding['action']; words: readonly [more: string, less: string] }[] = [
+const SLIDES: readonly { channel: string; axis: PushAxis; words: readonly [more: string, less: string] }[] = [
   { channel: 'slideX', axis: 'translateX', words: ['right', 'left'] },
   { channel: 'slideY', axis: 'translateY', words: ['forward', 'back'] },
   { channel: 'slideZ', axis: 'translateZ', words: ['up', 'down'] },
@@ -112,6 +112,8 @@ export class Guide {
   /** Tick to which there is nothing to do. */
   skip: number | null = null;
   card: GuideCardView | null = null;
+  /** The docking port it says to open now. */
+  port: PartKey | null = null;
   /** Where the nose belongs, in the axes of the ship, and the lever, 0..1; null: they may stand as they do. */
   nose: Vec3 | null = null;
   lever: number | null = null;
@@ -296,6 +298,7 @@ export class Guide {
   }
 
   private say(s: SimSnapshot): GuideCardView {
+    this.port = null;
     const stages = this.plan?.legs.map((l) => l.say.next) ?? [];
     const { leg, plan, over, wants } = this;
     const stage = Math.max(0, plan?.legs.findIndex((l) => l.kind === leg?.kind) ?? 0);
@@ -329,8 +332,11 @@ export class Guide {
     }
     if (wants.stage !== null) return card('do', 'Stage now', doing, o.keyOf({ kind: 'stage' }));
     if (wants.legs) return card('do', 'Let down the legs', 'The ship is to stand on them.', o.buttonOf('toggleLegs'));
-    if (wants.port !== null) return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:dock'));
-    if (wants.undock !== null) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:dock'));
+    if (wants.port !== null) {
+      this.port = wants.port;
+      return card('do', 'Open the docking port', 'A closed one takes hold of nothing.', o.buttonOf('ui:use'));
+    }
+    if (wants.undock !== null) return card('do', 'Undock', 'Let go of the port, and it slides away.', o.buttonOf('ui:use'));
     if (wants.thrusters !== null) return card('do', `Switch the thrusters ${wants.thrusters ? 'on' : 'off'}`, wants.thrusters ? 'They turn and slide the ship where its engines do not.' : 'The ship drifts now, and each push of theirs would change its way.', o.keyOf({ kind: 'rcsOn' }));
     if (turn !== null) {
       const { key, hold: down, off } = turn;

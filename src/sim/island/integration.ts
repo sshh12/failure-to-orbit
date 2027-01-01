@@ -5,6 +5,7 @@
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
+import { awaitsLaw } from '../control/stations';
 import { integrationCause as vesselIntegrationCause, needsIntegration as vesselNeedsIntegration } from '../vessel';
 import { canTurnCoasting, leversAnswered } from '../modules';
 import { SAS_TRACK_ERROR } from './advance';
@@ -14,7 +15,7 @@ import { dueInputMayStep } from './inputs';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { envAt, inBci } from './reference';
-import { controlsOf, sasHoldDirection, seatFor } from './seats';
+import { controlsOf, profilesOf, sasHoldDirection, seatFor } from './seats';
 
 /** In real time a piloted coast is stepped until the nose is this close to the direction the SAS holds (rad), at this rate at most (rad/s: the direction itself turns with the orbit). */
 const SETTLED_ERROR = 0.3 * DEG;
@@ -51,7 +52,7 @@ export function mustIntegrate(island: IslandImpl): boolean {
   // An input that is due and not applied yet may start a burn: the next step applies it and then knows. ONE THAT WILL
   // BE REFUSED FORCES NO STEP: a rails advance applies it (refuses it, told as ever).
   if (dueInputMayStep(island)) return true;
-  for (const rec of island.active) if (memberMustIntegrate(island, rec, envAt(island, rec, island.ut), island.ut) || turning(island, rec) || leverWaits(island, rec)) return true;
+  for (const rec of island.active) if (memberMustIntegrate(island, rec, envAt(island, rec, island.ut), island.ut) || turning(island, rec) || leverWaits(island, rec) || pedalWaits(island, rec)) return true;
   return false;
 }
 
@@ -63,6 +64,12 @@ function leverWaits(island: IslandImpl, rec: Rec): boolean {
   const asked = controlsOf(island, rec).throttle;
   return rec.vessel.throttle !== (asked > 0 ? Math.min(1, asked) : 0);
 }
+
+/**
+ * Somebody pushes a stick or a pedal of a member asleep. One sample makes one step, and between two control ticks the station's law has not
+ * heard it by then: the member is stepped as long as it is pushed, and is awake with the next control tick if that moves it.
+ */
+const pedalWaits = (island: IslandImpl, rec: Rec): boolean => rec.vessel.hold?.kind === 'asleep' && awaitsLaw(rec.vessel, profilesOf(island));
 
 /**
  * The pilot or the SAS is turning a coasting member. A rails advance freezes the attitude, so in real time such a

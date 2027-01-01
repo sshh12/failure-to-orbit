@@ -6,8 +6,10 @@ import type { LinkState, RosterEntry } from '@/core/contracts/net';
 import type { CrewAsk, CrewsState } from '@/core/contracts/session';
 import { MutableStore } from '@/client/link/stores';
 import { createInputSystem } from '@/input';
+import { joinScheme } from '@/input/schemes';
 import { panelSize } from '@/ui/crew/size';
 import { openPage, type Box, type HeadlessPage } from '../../support/headlessPage';
+import { COMMON } from '../input/player';
 
 const NAMES = new Map([['a1', 'ANN'], ['b2', 'BOB'], ['c3', 'CID']]);
 const DEFS = { bodies: { luna: { name: 'the Moon' } }, sites: {} };
@@ -207,15 +209,18 @@ it.each(['offline', 'without a callsign'])('an invitation is answered on its car
 });
 
 it('the wheel scrolls the panel in a flight, and is the game\'s everywhere else', () => {
-  const input = createInputSystem(page.canvas as unknown as HTMLElement);
+  const scheme = joinScheme(COMMON, COMMON);
+  let t = 0;
+  const input = createInputSystem(page.canvas as unknown as HTMLElement, { scheme });
+  const nowhere = { place: { number: 1, profile: null, scheme, values: [], drivers: [], level: '', atRest: false, has: new Set<never>() }, person: null };
   says('b2', [diggers({ a1: 'lead', b2: 'member' })]);
   desk.update('flight');
   desk.open();
   const turn = { deltaY: 100 };
   expect(page.send(page.uiRoot.querySelector('.crew-body')!, 'wheel', turn).defaultPrevented).toBe(false);
-  expect(input.sample().pointer.wheel).toBe(0);
+  expect(input.sample((t += 1 / 60), nowhere).pointer.wheel).toBe(0);
   expect(page.send(page.canvas, 'wheel', turn).defaultPrevented).toBe(true);
-  expect(input.sample().pointer.wheel).toBe(-1);
+  expect(input.sample((t += 1 / 60), nowhere).pointer.wheel).toBe(-1);
   input.dispose();
 });
 

@@ -13,6 +13,7 @@ import type { ControlInputs, PlayerCommands } from './controls';
 import type { AssemblyView, CensusEntry, FeedEvent, LinkState, PadState, Prompt, RosterEntry, ShipRecord, TimeView, UniverseRules } from './net';
 import type { CameraState, PerfSnapshot, ViewMode } from './render';
 import type { MilestoneRecord, SimSnapshot } from './sim';
+import type { StandRequest } from './session';
 import type { MapElementInfo } from './ui';
 
 /** What a test may read of a network session (v2). Counters are since the session started. */
@@ -128,6 +129,8 @@ export interface TestApi {
   sessionKind?(): 'local' | 'net' | null;
   net?(): NetProbe | null;
   stores?(): StoresDump | null;
+  /** Comes into the shared universe at a place or a station: what a player asks for, and the server decides. */
+  enter?(request: StandRequest): Promise<unknown>;
   /**
    * Footage only (the app page; tools/footage): the lens and the camera limits of a cinematic take, changed
    * during it (a dolly zoom, a telephoto, a pull-back to the planets). Each field: a value sets it, null returns

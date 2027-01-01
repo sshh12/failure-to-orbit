@@ -4,6 +4,7 @@
  * them in the words of the wire and shows what comes back, and never says that something flies before the session does.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
+import type { PartKey } from '@/core/contracts/ids';
 import type { FlightPlan, Goal, GoalRecord, PlanAnswer } from '@/core/contracts/plan';
 import { floorOf, lowOf } from '@/plan/body';
 import { NO_RETURN } from '@/plan/flyer';
@@ -12,7 +13,7 @@ import { type Planner, practiceGoals } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
 import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
-import { axisKeyOf, keyOf, keysOfAct } from './assist';
+import { keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
 import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
 import { Guide } from './guide';
@@ -32,6 +33,8 @@ export interface GoalPicker {
   press(byKey?: boolean): void;
   /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
   readonly lever: number | null;
+  /** The docking port the card says to open now. */
+  readonly port: PartKey | null;
   /** The guide's card is put away: its lead ends. */
   putAway(): void;
   /** Another pilot has taken the ship: nothing is flown or shown any more. */
@@ -77,7 +80,7 @@ function stepOf(km: number): number {
 
 export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | null {
   const { defs, canvas, uiRoot } = g.deps;
-  const bindings = g.hud?.bindings ?? g.input.bindings;
+  const names = g.hud?.names ?? g.input.names;
   let frames = 0;
   let now = 0;
 
@@ -276,13 +279,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
           if (guide === by) take(answer);
         });
       },
-      keyOf: (act) => keysOfAct(bindings, act),
+      keyOf: (act) => keysOfAct(names, act),
       buttonOf: (action) => {
-        const cap = keyOf(bindings, action);
+        const cap = names.key(action);
         return cap === null ? null : { verb: 'Press', caps: [cap] };
       },
       pushOf: (axis, way) => {
-        const cap = axisKeyOf(bindings, axis, way);
+        const cap = names.axis(axis, way);
         return cap === null ? null : { verb: 'Hold', caps: [cap] };
       },
     });
@@ -520,6 +523,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     },
     get lever() {
       return guide?.lever ?? null;
+    },
+    get port() {
+      return flies() ? null : (guide?.port ?? null);
     },
     press,
     putAway: endGuide,

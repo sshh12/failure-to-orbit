@@ -8,7 +8,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu --project=functional
  */
 import { expect, expectNoErrors, saveScreenshot, test } from '../harness';
-import { clipped, heroSettled, hooks, openLab, press, shot, smallText, waitFocus, waitMain, waitModal, waitState } from './menuPage';
+import { clipped, heroSettled, hooks, openLab, press, settle, shot, smallText, waitFocus, waitMain, waitModal, waitState } from './menuPage';
 
 test.setTimeout(15 * 60_000);
 
@@ -78,7 +78,9 @@ test('the deploy flow by keyboard only, with the focus at every step, to control
   await shot(page, 'flight-menu-1280');
   expect(await clipped(page)).toEqual([]);
   await press(page, 'Escape', 'flight');
-  await press(page, 'KeyP', 'flightMenu', 'fm-resume');
+  // (The keys are the flight's from its next frame on.)
+  await settle(page, 2);
+  await press(page, 'Escape', 'flightMenu', 'fm-resume');
   for (const id of ['fm-settings', 'fm-controls', 'fm-rules', 'fm-leave']) await press(page, 'ArrowDown', undefined, id);
   await press(page, 'Enter', 'leaving');
   await waitState(page, 'hub/play');
