@@ -1,10 +1,11 @@
 /** ON A LADDER, OR ALONG A RAIL: hands hold the body to a line. It goes where the thing goes; the look stays free. */
 import type { FormDef, LadderDef, RailDef } from '@/core/contracts/form';
 import type { PartKey } from '@/core/contracts/ids';
-import type { Person, PersonRules, SuitDef } from '@/core/contracts/person';
+import type { Person, PersonHold, PersonRules, SuitDef } from '@/core/contracts/person';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { faceAlong, setUp } from '../heading';
-import { begin, ladderOf, lengthOfLadder, letGo, partFrame, placeOn, wayOff } from '../hold';
+import { onFeet } from '../afloat';
+import { begin, ladderOf, lengthOfLadder, letGo, nearestOn, partFrame, placeOn, wayOff } from '../hold';
 import type { Carried } from '../stride';
 
 const G = 9.80665;
@@ -13,6 +14,8 @@ const JOINED = 0.5;
 /** Along a rail, m/s; how far under the hands the soles hang, share of the height. */
 const RAIL_SPEED = 0.6;
 const HANDS = 0.6;
+/** Seconds of one step. */
+const STEP = 1 / 30;
 
 const point = v3.fromTuple;
 
@@ -33,12 +36,68 @@ export function onLadder(p: Person, form: FormDef, key: PartKey, item: string, s
   faceAlong(p, v3.neg(point(l.out)));
 }
 
-/** Hands take hold of a rail `s` metres along it. The person is in its axes already. */
-export function onRail(p: Person, key: PartKey, item: string, s: number): void {
+/** Hands take hold of a rail `s` metres along it. The person is in its axes already, and is under it from here on: no step takes them there. */
+export function onRail(p: Person, form: FormDef, key: PartKey, item: string, s: number, rules: PersonRules): void {
+  const rail = railOf(form, item);
+  if (rail === null) return letGo(p);
+  onFeet(p);
   p.mode = 'ladder';
   p.hold = { key, item, s };
+  p.p = placeUnder(rail, s, p.up, rules);
   p.v = v3.zero();
-  p.q = null;
+}
+
+/** The soles of somebody who holds a rail `s` metres along it. */
+function placeUnder(rail: RailDef, s: number, up: Vec3, rules: PersonRules): Vec3 {
+  const points = rail.points.map(point);
+  let rest = s;
+  let hands = points[0]!;
+  for (let i = 1; i < points.length; i++) {
+    const l = v3.dist(points[i - 1]!, points[i]!);
+    if (rest <= l || i === points.length - 1) {
+      hands = v3.lerp(points[i - 1]!, points[i]!, l > 0 ? rest / l : 0);
+      break;
+    }
+    rest -= l;
+  }
+  return v3.addScaled(hands, up, -HANDS * rules.size.h);
+}
+
+/** Somebody on a ladder or a rail is this near to where it has them, m. */
+const ON_IT = 0.15;
+
+/** The ladder that somebody is on whose soles are at `p`, in the axes of a part or of its joint, and how far up; `off`: from where it has them, m. */
+export function ladderAt(form: FormDef, joint: string | undefined, p: Vec3, rules: PersonRules): { l: LadderDef; s: number; off: number } | null {
+  let best: { l: LadderDef; s: number; off: number } | null = null;
+  for (const l of form.ladders) {
+    if ((l.on ?? '') !== (joint ?? '')) continue;
+    const [foot, head] = [placeOn(l, 0, rules), placeOn(l, lengthOfLadder(l), rules)];
+    const s = Math.min(lengthOfLadder(l), Math.max(0, v3.dot(v3.sub(p, foot), v3.normalize(v3.sub(head, foot)))));
+    const off = v3.dist(p, placeOn(l, s, rules));
+    if (off < (best?.off ?? ON_IT)) best = { l, s, off };
+  }
+  return best;
+}
+
+/** The same of a rail, for a body whose up is `up`. */
+export function railAt(form: FormDef, joint: string | undefined, p: Vec3, up: Vec3, rules: PersonRules): { rail: RailDef; s: number; off: number } | null {
+  let best: { rail: RailDef; s: number; off: number } | null = null;
+  const hands = v3.addScaled(p, up, HANDS * rules.size.h);
+  for (const rail of form.rails) {
+    if (rail.points.length === 0 || (rail.on ?? '') !== (joint ?? '')) continue;
+    const { at, s } = nearestOn(rail, hands);
+    const off = v3.dist(at, hands);
+    if (off < (best?.off ?? ON_IT)) best = { rail, s, off };
+  }
+  return best;
+}
+
+/** What comes at an end of a ladder, the foot (0) or the head (1), for somebody at `from`: the next one, or the way off. Null: it ends there. */
+export function wayBeyond(form: FormDef, l: LadderDef, key: PartKey, end: 0 | 1, from: Vec3, rules: PersonRules): PersonHold | null {
+  const next = nextOf(form, l, end);
+  if (next === null) return (end === 1 ? l.head : l.foot) === null ? null : wayOff(l, key, end);
+  const far = v3.dist(from, placeOn(next, end === 1 ? 0 : lengthOfLadder(next), rules));
+  return { key, item: next.id, s: 0, then: { do: 'ladder', item: next.id, number: 1 - end }, length: far / rules.ladder.up + STEP };
 }
 
 export function ladder(c: Carried): void {
@@ -63,12 +122,8 @@ export function ladder(c: Carried): void {
   hold.s = s;
   const end = input.moveY > 0 && s >= long ? 1 : input.moveY < 0 && s <= 0 ? 0 : null;
   if (end === null) return;
-  const next = nextOf(form, ladder, end);
-  if (next !== null) {
-    const far = v3.dist(p.p, placeOn(next, end === 1 ? 0 : lengthOfLadder(next), rules));
-    return begin(p, { key: hold.key, item: next.id, s: 0, then: { do: 'ladder', item: next.id, number: 1 - end }, length: far / up + dt });
-  }
-  if ((end === 1 ? ladder.head : ladder.foot) !== null) begin(p, wayOff(ladder, hold.key, end));
+  const way = wayBeyond(form, ladder, hold.key, end, p.p, rules);
+  if (way !== null) begin(p, way);
 }
 
 /** The ladder that goes on where this one ends. */
@@ -84,15 +139,9 @@ function nextOf(form: FormDef, l: LadderDef, end: 0 | 1): LadderDef | null {
 
 function along(c: Carried, rail: RailDef, hold: NonNullable<Person['hold']>): void {
   const { p, input, rules, dt } = c;
-  const points = rail.points.map(point);
-  const parts = points.slice(1).map((x, i) => v3.dist(points[i]!, x));
-  const long = parts.reduce((a, b) => a + b, 0);
+  const long = rail.points.reduce((l, x, i) => (i === 0 ? 0 : l + v3.dist(point(rail.points[i - 1]!), point(x))), 0);
   hold.s = Math.min(long, Math.max(0, hold.s + RAIL_SPEED * input.moveY * dt));
-  let s = hold.s;
-  let i = 0;
-  while (i < parts.length - 1 && s > parts[i]!) s -= parts[i++]!;
-  const hands = parts.length === 0 ? points[0]! : v3.lerp(points[i]!, points[i + 1]!, parts[i]! > 0 ? s / parts[i]! : 0);
   const was = p.p;
-  p.p = v3.addScaled(hands, p.up, -HANDS * rules.size.h);
+  p.p = placeUnder(rail, hold.s, p.up, rules);
   p.v = v3.scale(v3.sub(p.p, was), 1 / dt);
 }

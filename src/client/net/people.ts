@@ -8,10 +8,10 @@
  *
  * One's own body is not in the past: it is where the replica has it (./oneself.ts), and only where nobody foresees it as the others are.
  */
-import type { FormDef, LadderDef, PartChannels } from '@/core/contracts/form';
+import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { FrameRef, FrameState, Pose } from '@/core/contracts/frames';
 import { type ClockState, TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Person, PersonHold, PersonMode, PersonOp } from '@/core/contracts/person';
+import type { Person, PersonHold, PersonMode, PersonOp, PersonRules } from '@/core/contracts/person';
 import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import type { PersonSnapshot } from '@/core/contracts/viewer';
 import type { PeopleMessage, PersonKeyMessage, PersonOpMessage, PersonsMessage } from '@/core/contracts/wire';
@@ -23,13 +23,15 @@ import { PERSON_MODES } from '@/net';
 import { cutStride } from '@/sim/island';
 import { sameFrame } from '@/sim/person/frames';
 import { facing, faceAlong, headingOf } from '@/sim/person/heading';
-import { lengthOfLadder, stationOf } from '@/sim/person/hold';
+import { gettingUp, stationOf } from '@/sim/person/hold';
+import { ladderAt } from '@/sim/person/modes/ladder';
 import { flagsOf, presenceAt, seenBy, STEPS_PER_SECOND } from '@/sim/person/presence';
 import { TURN } from '@/sim/person/turns';
 import { tickAt } from '../link/clock';
 import type { FrameTable } from '../link/frames';
 import type { Handlers } from '../link/handlers';
 import type { DrawnFrames } from './frames';
+import { Holds } from './holds';
 import { by, type Stand } from './oneself';
 import { between, Delay, Eased, placed, slide, within } from './tracks';
 
@@ -43,6 +45,8 @@ const SET_OFF = 2;
 const KEPT = 32;
 /** The speed the wire holds at says how fast somebody goes at least, m/s: from it nobody knows where they were a step before. */
 const HELD = 12.7;
+/** What people do of themselves: in any other mode something has them, and when that begins and ends is told or found otherwise. */
+const LOOSE: ReadonlySet<PersonMode> = new Set<PersonMode>(['stand', 'air']);
 /** After a lost line whoever was there stays in the picture for so long, ms, or until the server says who is there now. */
 const AWAITED_MS = 2000;
 /** Two frames drawn at different times part by this at most, m, when somebody goes from one to the other: further off they were put there. */
@@ -50,8 +54,6 @@ const LEAP = 12;
 /** Up follows what is felt within about so long, s; under this, m/s^2, nothing is felt that says where down is. */
 const LEANS = 0.2;
 const FELT = 0.4;
-/** Somebody on a ladder is within this of it, m. */
-const AT_LADDER = 1;
 
 type Entry = PersonsMessage['entries'][number];
 type PartRef = Extract<FrameRef, { kind: 'part' }>;
@@ -87,14 +89,15 @@ interface One {
   marks: Mark[];
   /** The one they were last said to go to. */
   seat: Seat | null;
+  holds: Holds;
   delay: Delay;
   /** The step they are drawn at; null: not yet. */
   at: number | null;
   /** So far behind the server's time that is, s. */
   behind: number;
   eased: Eased;
-  /** As they were seen last, in their frame. */
-  drawn: { ref: FrameRef; seated: boolean; pose: Pose } | null;
+  /** As they were seen last, in their frame, and how they went there. */
+  drawn: { ref: FrameRef; seated: boolean; pose: Pose; v: Vec3 } | null;
   up: { ref: FrameRef; v: Vec3 } | null;
   /** Up-time of this page at which they go when nobody names them again. */
   untilMs: number | null;
@@ -105,6 +108,8 @@ export interface PeopleHost {
   readonly table: FrameTable;
   readonly places: DrawnFrames;
   form(partDef: string): FormDef | null;
+  /** The rules people move by; absent where nobody walks. */
+  rules(): PersonRules | undefined;
   /** The clock of what is seen, as it is in force; null: not told yet. */
   clock(): ClockState | null;
   upNow(): number;
@@ -160,7 +165,7 @@ export class PeopleSeen {
       if (known) {
         known.entry = entry;
         known.untilMs = null;
-      } else this.all.set(entry.id, { entry, marks: [], seat: null, delay: new Delay(BEHIND.least, BEHIND.most), at: null, behind: BEHIND.least, eased: new Eased(), drawn: null, up: null, untilMs: null });
+      } else this.all.set(entry.id, { entry, marks: [], seat: null, holds: new Holds(), delay: new Delay(BEHIND.least, BEHIND.most), at: null, behind: BEHIND.least, eased: new Eased(), drawn: null, up: null, untilMs: null });
     }
   }
 
@@ -207,19 +212,23 @@ export class PeopleSeen {
       case 'station': {
         const ref: PartRef = { kind: 'part', craft: body.key.craft, part: body.key.part };
         one.seat = { ref, item: body.item };
-        // (By a path they are on their way for a while yet, and the samples say so.)
-        if (body.path === '') mark(one, { presence, ref, mode: 'station', flags: last?.flags ?? 0, p: v3.zero(), v: v3.zero(), heading: 0, pitch: 0, q: null, seat: one.seat });
+        const there = Math.floor(presenceAt(clock, body.from) + 1e-6);
+        // (They are on their way for a while yet, and the samples say where.)
+        if (there > presence) one.holds.begins({ from: presence, hold: { key: body.key, item: body.path, s: 0, then: { do: 'station', item: body.item, number: body.station }, length: (there - presence) / STEPS_PER_SECOND } });
+        else mark(one, { presence, ref, mode: 'station', flags: last?.flags ?? 0, p: v3.zero(), v: v3.zero(), heading: 0, pitch: 0, q: null, seat: one.seat });
         return;
       }
       case 'leave':
+        // (Where they are from now on the next sample says: on a way out that ends at the place named here, or there at once.)
+        if (one.seat !== null) one.holds.begins({ from: presence, key: { craft: one.seat.ref.craft, part: one.seat.ref.part }, item: one.seat.item, to: body.p });
         one.seat = null;
-        put(body, 'stand');
         return;
       case 'woke':
         one.seat = null;
         one.marks = [];
         one.at = one.drawn = null;
-        put(body, 'stand');
+        one.holds.begins({ from: presence, hold: gettingUp(this.h.rules()?.wake) });
+        put(body, 'path');
         return;
       default:
         // (How badly they are hurt, and that they lie there, is in the samples.)
@@ -277,11 +286,11 @@ export class PeopleSeen {
   }
 
   /** One's own body is where the replica has it: from there it goes on when nobody foresees it any more. */
-  private foreseen(one: One, { frame: ref, mode, poseRoot }: PersonSnapshot, s: SimSnapshot): void {
+  private foreseen(one: One, { frame: ref, mode, poseRoot, velocity }: PersonSnapshot, s: SimSnapshot): void {
     const root = frameRoot(ref, s, this.h);
     one.at = one.up = null;
     one.eased = new Eased();
-    one.drawn = root && { ref, seated: mode === 'station', pose: inside(root.pose, poseRoot) };
+    one.drawn = root && { ref, seated: mode === 'station', pose: inside(root.pose, poseRoot), v: { ...velocity } };
   }
 
   /** Where they were at the step `at`, which may be between two. */
@@ -295,8 +304,9 @@ export class PeopleSeen {
     if (b === undefined) return { ...a, p: v3.addScaled(a.p, a.v, Math.min(ONWARD, at - a.presence) / STEPS_PER_SECOND), v: at - a.presence > ONWARD ? v3.zero() : a.v };
     if (a.mode === 'station') return a;
     if (b.mode === 'station') return { ...a, v: v3.zero() };
-    // (A place on the feet is told by the soles and one afloat by the hips: there is no way from the one to the other.)
-    if ((a.q === null) !== (b.q === null)) return { ...a, p: v3.addScaled(a.p, a.v, (at - a.presence) / STEPS_PER_SECOND) };
+    // (A place on the feet is told by the soles and one afloat by the hips: there is no way from the one to the other. Nor is there one
+    // to what hands take hold of: that is done at one stroke.)
+    if ((a.q === null) !== (b.q === null) || (b.mode === 'ladder' && a.mode !== 'ladder' && a.mode !== 'path')) return { ...a, p: v3.addScaled(a.p, a.v, (at - a.presence) / STEPS_PER_SECOND) };
     const from = this.into(a, b, clock);
     // (Nobody knows where the two frames were: they are in the first until they are in the second.)
     if (from === null) return a;
@@ -329,33 +339,44 @@ export class PeopleSeen {
       p = v3.fromTuple(def.at);
       one.up = { ref, v: v3.normalize(v3.fromTuple(def.up)) };
       heading = headingAlong(ref, one.up.v, v3.fromTuple(def.look));
-    } else this.stands(one, ref, stance, root, dt);
+    } else this.stands(one, ref, stance, root, s, dt);
     const placedAt = { ...stance, ref, p, heading };
     const pose: Pose = { p, q: stance.q ?? standing(placedAt, one.up!.v) };
-    this.ease(one, ref, seated, pose, root, s, nowMs);
+    this.ease(one, ref, seated, pose, root, s, dt, nowMs);
     const eased = one.eased.onto(still(pose.p, pose.q), nowMs);
-    one.drawn = { ref, seated, pose: { p: eased.p, q: eased.q } };
+    one.drawn = { ref, seated, pose: { p: eased.p, q: eased.q }, v: seated ? v3.zero() : stance.v };
     const snapshot = this.worded(one, placedAt, by(root.pose, eased), root);
-    if (seat === null) return snapshot;
+    const rules = this.h.rules();
+    if (seat === null) return rules === undefined ? snapshot : { ...snapshot, ...one.holds.of(placedAt, one.at!, one.marks, { form: root.form, up: one.up!.v, rules }) };
     const key = { craft: seat.ref.craft, part: seat.ref.part };
     return { ...snapshot, hold: { key, item: seat.item, s: 0 }, station: { key, station: seat.item } };
   }
 
-  /** Two frames are drawn at different times, and a seat is not where somebody stood: who goes from one to the other does not leap. */
-  private ease(one: One, ref: FrameRef, seated: boolean, pose: Pose, root: Root, s: SimSnapshot, nowMs: number): void {
+  /** Two frames are drawn at different times, and a seat is not where somebody stood: who goes from one to the other does not leap, and nor do they stop for a picture. */
+  private ease(one: One, ref: FrameRef, seated: boolean, pose: Pose, root: Root, s: SimSnapshot, dt: number, nowMs: number): void {
     const was = one.drawn;
     if (was === null || (was.seated === seated && sameFrame(was.ref, ref))) return;
     const old = sameFrame(was.ref, ref) ? root : frameRoot(was.ref, s, this.h);
     if (old === null) return;
-    const here = inside(root.pose, by(old.pose, was.pose));
+    const here = inside(root.pose, by(old.pose, { ...was.pose, p: v3.addScaled(was.pose.p, was.v, dt) }));
     one.eased = new Eased();
-    if (v3.dist(here.p, pose.p) <= LEAP) one.eased.from(here, pose, nowMs);
+    // (They turn to a seat all the way to it, so they look ahead as soon as they are in it: the look they had before it is over.)
+    if (v3.dist(here.p, pose.p) <= LEAP) one.eased.from(was.seated === seated ? here : { p: here.p, q: pose.q }, pose, nowMs);
   }
 
-  /** Which way is up for them, as the people of an island have it: that of the ladder, of the room or the deck, else against what is felt. */
-  private stands(one: One, ref: FrameRef, { p, mode }: Stance, root: Root, dt: number): void {
-    const was = one.up !== null && sameFrame(one.up.ref, ref) ? one.up.v : null;
-    const to = upIn(ref, p, mode, root) ?? was ?? v3.unitZ();
+  /**
+   * Which way is up for them, as the people of an island have it: that of the ladder, of the room or the deck, else against what is felt.
+   * Afloat they say it themselves; and whoever goes along a line keeps the one they took hold with.
+   */
+  private stands(one: One, ref: FrameRef, { p, mode, q }: Stance, root: Root, s: SimSnapshot, dt: number): void {
+    if (q !== null) {
+      one.up = { ref, v: quat.rotate(q, v3.unitZ()) };
+      return;
+    }
+    const was = this.upBefore(one, ref, root, s);
+    const rules = this.h.rules();
+    const on = mode !== 'ladder' || root.form === null || ref.kind !== 'part' || rules === undefined ? null : ladderAt(root.form, ref.joint, p, rules)?.l;
+    const to = on ? v3.normalize(v3.sub(v3.fromTuple(on.to), v3.fromTuple(on.from))) : ((mode === 'path' || mode === 'ladder' ? was : null) ?? upIn(ref, p, root) ?? was ?? v3.unitZ());
     if (was === null) one.up = { ref, v: to };
     else {
       const mean = v3.addScaled(was, v3.sub(to, was), Math.min(1, dt / LEANS));
@@ -363,13 +384,18 @@ export class PeopleSeen {
     }
   }
 
-  private worded(one: One, { ref, mode, flags, p, v, heading, pitch, q }: Stance, poseRoot: Pose, root: Root): PersonSnapshot {
+  /** The up they were last drawn with, in the frame they are in now. */
+  private upBefore(one: One, ref: FrameRef, root: Root, s: SimSnapshot): Vec3 | null {
+    if (one.up === null || sameFrame(one.up.ref, ref)) return one.up && one.up.v;
+    const old = frameRoot(one.up.ref, s, this.h);
+    return old && quat.rotateInv(root.pose.q, quat.rotate(old.pose.q, one.up.v));
+  }
+
+  private worded(one: One, { ref, mode, flags, v, heading, pitch, q }: Stance, poseRoot: Pose, root: Root): PersonSnapshot {
     const { id, name, look, suit } = one.entry;
-    const ladder = mode === 'ladder' ? ladderBy(root.form, ref, p) : null;
-    const hold: PersonHold | null = ladder && ref.kind === 'part' ? { key: { craft: ref.craft, part: ref.part }, item: ladder.l.id, s: ladder.s } : null;
     const { helmet, lamp, hurt } = seenBy(flags);
     return {
-      id, name, look, suit, own: false, mode, frame: ref, poseRoot, velocity: { ...v }, helmet, lamp, hurt, tool: null, q: q && { ...q }, hold, station: null,
+      id, name, look, suit, own: false, mode, frame: ref, poseRoot, velocity: { ...v }, helmet, lamp, hurt, tool: null, q: q && { ...q }, hold: null, station: null,
       heading: (((heading % TURN) + TURN) % TURN) * ((2 * Math.PI) / TURN), pitch: (pitch / 32767) * (Math.PI / 2), felt: quat.rotateInv(poseRoot.q, root.felt(poseRoot.p)),
     };
   }
@@ -400,7 +426,8 @@ function along(a: Mark, b: Mark, at: number): Stance {
   // The last step before `b` began here: that much is known.
   const knee = { presence: Math.max(a.presence, b.presence - 1), p: fast ? b.p : v3.addScaled(b.p, b.v, -1 / STEPS_PER_SECOND) };
   if (fast || knee.presence === a.presence) return { ref, mode, flags, ...straight(a, b, at), ...looks };
-  if (at >= knee.presence) return { ref, mode, flags, ...straight(knee, b, at), ...looks };
+  // (Who stands at the end of a step that was level has landed before it, and who is in the air has left the ground.)
+  if (at >= knee.presence) return { ref, mode: LOOSE.has(a.mode) && LOOSE.has(b.mode) ? b.mode : mode, flags, ...straight(knee, b, at), ...looks };
   const start = moves(a) ? a : { ...a, presence: Math.max(a.presence, knee.presence - (SET_OFF - 1)) };
   if (at <= start.presence) return { ref, mode, flags, p: a.p, v: v3.zero(), ...looks };
   const steps = knee.presence - start.presence;
@@ -459,12 +486,8 @@ function frameRoot(ref: FrameRef, s: SimSnapshot, h: PeopleHost): Root | null {
 }
 
 /** Null: nothing says which way is up there. */
-function upIn(ref: FrameRef, p: Vec3, mode: PersonMode, root: Root): Vec3 | null {
+function upIn(ref: FrameRef, p: Vec3, root: Root): Vec3 | null {
   if (ref.kind !== 'part') return v3.lenSq(p) > 0 ? v3.normalize(p) : null;
-  if (mode === 'ladder') {
-    const on = ladderBy(root.form, ref, p);
-    if (on !== null) return v3.normalize(v3.sub(v3.fromTuple(on.l.to), v3.fromTuple(on.l.from)));
-  }
   const at = by(root.pose, { p, q: PLACE.q });
   const felt = root.felt(at.p);
   const pull = v3.len(felt);
@@ -480,25 +503,6 @@ function upIn(ref: FrameRef, p: Vec3, mode: PersonMode, root: Root): Vec3 | null
     break;
   }
   return pull > FELT ? v3.scale(against, 1 / pull) : null;
-}
-
-/** The ladder of a form that somebody at `p` is on, and how far up. */
-function ladderBy(form: FormDef | null, ref: FrameRef, p: Vec3): { l: LadderDef; s: number } | null {
-  let best: { l: LadderDef; s: number } | null = null;
-  let least = AT_LADDER;
-  for (const l of form?.ladders ?? []) {
-    if (ref.kind !== 'part' || (l.on ?? '') !== (ref.joint ?? '')) continue;
-    const from = v3.fromTuple(l.from);
-    const long = lengthOfLadder(l);
-    const up = v3.normalize(v3.sub(v3.fromTuple(l.to), from));
-    const s = Math.max(0, Math.min(long, v3.dot(v3.sub(p, from), up)));
-    const far = v3.dist(p, v3.addScaled(from, up, s));
-    if (far < least) {
-      least = far;
-      best = { l, s };
-    }
-  }
-  return best;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the body

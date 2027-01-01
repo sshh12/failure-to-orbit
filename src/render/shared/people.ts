@@ -23,6 +23,8 @@ const TURNS_OVER = 0.08;
 const JUMP = 1;
 /** Along a line the told place is caught up with half way in this many seconds: it comes in steps, and a hand that goes to its next rung is several times as fast. */
 const CATCHES_UP = 0.05;
+/** How hard the pace along a line is drawn to the one told, 1/s: those hands do not set off, or come onto it, in one picture. */
+const PULLS = 25;
 /** Metres between two grips on a rail; metres to either side over which it goes round a corner: more than the body is off it, or that would go backwards there. */
 const GRIP = 0.35;
 const BEND = 0.45;
@@ -77,19 +79,13 @@ export interface PersonMemory {
   /** The body as it was last drawn. */
   p: Vec3;
   q: Quat;
-  /** The attitude and look last told, those they were at when it came, and the share of the step to it that is still to go. */
+  /** The attitude they are told in. */
   told: Quat;
-  toldPitch: number;
-  from: Quat;
-  fromPitch: number;
-  toGo: number;
-  /** Attitude and look between those two. */
-  q1: Quat;
-  pitch: number;
   /** Speed told last. */
   v: Vec3;
-  /** How far along their ladder or rail they are, how far the rail is over the soles, and the place on a timed way. */
+  /** How far along their ladder or rail they are and how fast they go there, how far the rail is over the soles, and the place on a timed way. */
   s: number;
+  pace: number;
   over: number;
   at: Vec3;
   /** What holds them: which rule, which item, and whether they hang by the hips. */
@@ -115,8 +111,8 @@ export const newPerson = (id: string): PersonMemory => ({
     mode: 'stand', suited: false, v: v3.zero(), moved: v3.zero(), turned: 0, g: 0, down: v3.new(0, 0, -1), look: { yaw: 0, pitch: 0 }, hold: null, path: null, seat: null, reach: null, floor: null, seed: seedOf(id), t: 0, dt: 0,
   },
   place: { p: v3.zero(), q: quat.identity() }, human: newHuman(),
-  t: 0, frame: null, p: v3.zero(), q: quat.identity(), told: quat.identity(), toldPitch: 0, from: quat.identity(), fromPitch: 0, toGo: 0, q1: quat.identity(), pitch: 0,
-  v: v3.zero(), s: 0, over: 0, at: v3.zero(), way: NOTHING, item: '', afloat: false, clock: 0, turnedTo: 0, rest: v3.zero(), side: v3.zero(), offP: v3.zero(), offR: v3.zero(), since: Infinity, floor: [0, 0],
+  t: 0, frame: null, p: v3.zero(), q: quat.identity(), told: quat.identity(),
+  v: v3.zero(), s: 0, pace: 0, over: 0, at: v3.zero(), way: NOTHING, item: '', afloat: false, clock: 0, turnedTo: 0, rest: v3.zero(), side: v3.zero(), offP: v3.zero(), offR: v3.zero(), since: Infinity, floor: [0, 0],
 });
 
 const X = v3.unitX();
@@ -265,23 +261,21 @@ function takeOver(m: PersonMemory, into: Pose, carrierOf: CarrierOf): boolean {
   const old = frameOn(m.frame!, carrier);
   const turn = quat.mul(quat.conj(into.q), old.q);
   for (const k of ['p', 'at'] as const) m[k] = v3.add(quat.rotateInv(into.q, v3.sub(old.p, into.p)), quat.rotate(turn, m[k]));
-  for (const k of ['q', 'told', 'from', 'q1'] as const) m[k] = quat.mul(turn, m[k]);
+  for (const k of ['q', 'told'] as const) m[k] = quat.mul(turn, m[k]);
   for (const k of ['side', 'offP', 'offR', 'v'] as const) m[k] = quat.rotate(turn, m[k]);
   return true;
 }
 
-/** Others turn thirty times a second: they are drawn on the way from one step to the next. One's own look is the hand's of the moment. */
-function easeLook(m: PersonMemory, told: Quat, pitch: number, atOnce: boolean, dt: number): void {
-  if (!atOnce && (Math.abs(pitch - m.toldPitch) > 1e-6 || quat.angleBetween(told, m.told) > 1e-6)) {
-    m.from = m.q1;
-    m.fromPitch = m.pitch;
-    m.toGo = 1;
+/** Along their ladder or rail to where they are told, which is `s` at `pace`; `came`: they take hold of it in this picture, and went so fast along it before. */
+function goAlong(m: PersonMemory, s: number, pace: number, came: number | null, dt: number): void {
+  if (came !== null) {
+    m.s = s;
+    m.pace = came;
+    return;
   }
-  m.toGo = atOnce ? 0 : Math.max(0, m.toGo - dt / STEP);
-  m.told = told;
-  m.toldPitch = pitch;
-  m.q1 = m.toGo > 0 ? quat.slerp(told, m.from, m.toGo) : told;
-  m.pitch = m.toGo > 0 ? lerp(pitch, m.fromPitch, m.toGo) : pitch;
+  const off = m.s + pace * dt - s, slow = m.pace - pace, pull = slow + PULLS * off, fade = Math.exp(-PULLS * dt);
+  m.s = s + (off + pull * dt) * fade;
+  m.pace = pace + (slow - PULLS * pull * dt) * fade;
 }
 
 /**
@@ -305,7 +299,7 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
 
   const soles = quat.rotateInv(root.q, v3.sub(person.poseRoot.p, root.p));
   const told = quat.normalize(quat.mul(quat.conj(root.q), person.poseRoot.q));
-  easeLook(m, told, person.pitch, anew || person.own || mode === 'station', dt);
+  m.told = told;
   const felt = v3.len(person.felt);
   // (As `poseHuman` has it: whoever only goes along a line or a rail floats where nothing weighs.)
   const afloat = mode === 'float' || ((mode === 'path' || (mode === 'ladder' && held.ladder === null)) && felt < WEIGHTLESS);
@@ -321,19 +315,19 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
 
   // Where the rule that holds them now has the body.
   let p = soles;
-  let q = m.q1;
+  let q = told;
   let v = frame.kind === 'orbit' ? v3.zero() : person.velocity;
   const keeps = begun ? 0 : Math.pow(2, -dt / CATCHES_UP);
   let grip: HumanInput['hold'] = null;
   if (held.way === LADDER) {
     const l = held.ladder!, up = upOf(l);
-    m.s = lerp(v3.dot(v3.sub(soles, point(l.from)), up), m.s + v3.dot(v, up) * dt, keeps);
+    goAlong(m, v3.dot(v3.sub(soles, point(l.from)), up), v3.dot(v, up), begun ? v3.dot(m.v, up) : null, dt);
     ({ p, q } = onLadder(l, m.s));
     grip = { rung: l.rung, s: m.s, rail: null };
   } else if (held.way === RAIL) {
     const up = quat.rotate(told, Z), points = held.rail!.points.map(point);
     const now = under(points, soles, up, hold!.s), pace = v3.dot(v, wayAt(points, now.s, up)) < 0 ? -v3.len(v) : v3.len(v);
-    m.s = lerp(now.s, m.s + pace * dt, keeps);
+    goAlong(m, now.s, pace, begun ? v3.dot(m.v, wayAt(points, now.s, up)) : null, dt);
     m.over = lerp(now.over, m.over, keeps);
     const at = railAt(points, m.s), along = wayAt(points, m.s, up);
     // They stay on the side they came from, and stand off it as from a ladder: it would go through them.
@@ -352,7 +346,7 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
     // On the way the body turns to how it will sit or climb, or from there to where they look; the head goes on looking.
     const goal = held.station !== null ? seatOf(held.station).q : onLadder(held.ladder!, 0).q;
     const there = held.station !== null ? smoothstep(0, 1, into) : held.inward ? lerp(m.turnedTo, 1, smoothstep(0, 1, done)) : 1 - smoothstep(0, 1, done);
-    const rest = quat.toRotVec(quat.mul(quat.conj(goal), m.q1));
+    const rest = quat.toRotVec(quat.mul(quat.conj(goal), told));
     // Who looks past what is straight behind that turns the other way from now on.
     if (v3.dist(rest, m.rest) > Math.PI) begun = true;
     m.rest = rest;
@@ -367,7 +361,7 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
   if (begun && !anew) {
     // It takes over from where they were drawn, that is: the hips do. Their origin may be another one from now on.
     const { human } = m;
-    let was = v3.addScaled(m.p, crossed ? m.v : person.velocity, dt);
+    let was = v3.addScaled(m.p, crossed || held.way === LADDER || held.way === RAIL ? m.v : person.velocity, dt);
     if (!human.fresh && human.hips !== hips) {
       const last = v3.new(human.last[HIPS]!, human.last[HIPS + 1]!, human.last[HIPS + 2]!);
       was = v3.add(was, quat.rotate(m.q, hips ? last : v3.sub(last, v3.new(0, 0, LEG - 0.03))));
@@ -417,13 +411,14 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
   i.mode = mode;
   i.suited = person.suit !== null;
   i.t = now.t;
-  // (Hands that begin to pull or stop do so from one step to the next, and legs that trail would jump.)
-  i.v = held.way === NOTHING ? quat.rotateInv(q, v) : v3.lerp(quat.rotateInv(q, v), i.v, keeps);
+  // (Hands that begin to pull or stop do so from one step to the next, and legs that trail would jump; so would the arms of others, who
+  // are told how far they fell in a step and not how fast they fall.)
+  i.v = held.way === NOTHING && (mode !== 'air' || person.own) ? quat.rotateInv(q, v) : v3.lerp(quat.rotateInv(q, v), i.v, keeps);
   i.g = felt;
   i.down = felt > 1e-6 ? v3.scale(quat.rotateInv(q, quat.rotate(told, person.felt)), -1 / felt) : v3.new(0, 0, -1);
   turnHead(m, anew, dt);
   // (Whoever looks through their own eyes has them where the simulation does: a chest that bent under them would only be in the way.)
-  i.look.pitch = person.q !== null || (person.own && now.eyes) ? 0 : m.pitch;
+  i.look.pitch = person.q !== null || (person.own && now.eyes) ? 0 : person.pitch;
   i.path = held.way === WAY ? { u: into } : null;
   i.seat = held.station !== null && (mode === 'station' || mode === 'path') ? seatNow(held.station, form!, carrier.channels ?? null) : null;
   i.hold = grip?.rail ? { ...grip, rail: { at: quat.rotateInv(q, v3.sub(grip.rail.at, p)), along: quat.rotateInv(q, grip.rail.along) } } : grip;
@@ -434,7 +429,7 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
 /** The rest of what they look at the eyes do. */
 function turnHead(m: PersonMemory, atOnce: boolean, dt: number): void {
   const { look } = m.input;
-  const to = quat.rotateInv(m.q, quat.rotate(m.q1, X));
+  const to = quat.rotateInv(m.q, quat.rotate(m.told, X));
   let yaw = Math.hypot(to.x, to.y) < 0.2 ? look.yaw : Math.atan2(to.y, to.x);
   if (Math.abs(yaw) > BEHIND && yaw * look.yaw < 0) yaw = -yaw;
   yaw = clamp(yaw, -FURTHEST, FURTHEST);

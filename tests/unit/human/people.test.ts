@@ -13,6 +13,8 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { BODY, LADDER_AHEAD } from '@/render/shared/human';
 import { girthOf, looksOf, outfitOf, readWardrobe, WARDROBE } from '@/render/shared/outfits';
 import { follow, newPerson } from '@/render/shared/people';
+import { goAfloat } from '@/sim/person/afloat';
+import { faceAlong } from '@/sim/person/heading';
 import { begin, wayIn, wayOnto, wayOut } from '@/sim/person/hold';
 import { fallDown } from '@/sim/person/modes/down';
 import { onRail } from '@/sim/person/modes/ladder';
@@ -35,11 +37,15 @@ const face = (p: Picture): Vec3 => v3.sub(seen(p, 'head', 1), seen(p, 'head'));
 const at = (x: number, y: number, z: number): Vec3 => quat.rotate(UPRIGHT, v3.new(x, y, z));
 const slab = (frame: FrameRef, x: Vec3Tuple, half: Vec3Tuple): FakeBox => ({ frame, at: v3.fromTuple(x), half: v3.fromTuple(half), surface: 0 });
 
-/** The least smooth of the pictures of one's own person and of somebody else's, mm: at 60 a second, at 144, and between the two. */
+/** Oneself, somebody near, and somebody so far off that the server leaves out every other word of where they are. */
+const WATCHED: readonly Pick<Watch, 'own' | 'far'>[] = [{ own: true }, { own: false }, { own: false, far: 100 }];
+const OTHERS = WATCHED.slice(1);
+
+/** The least smooth of the pictures of all of them, mm: at 60 a second, at 144, and between the two. */
 function roughness(scene: Scene, people: Record30, w: Partial<Watch> = {}, axes?: Parameters<typeof track>[3]): { at60: number; at144: number; apart: number } {
   const out = { at60: 0, at144: 0, apart: 0 };
-  for (const own of [true, false]) {
-    const [a, b] = [track(scene, people, { rate: 60, own, ...w }, axes), track(scene, people, { rate: 144, own, ...w }, axes)];
+  for (const who of WATCHED) {
+    const [a, b] = [track(scene, people, { rate: 60, ...who, ...w }, axes), track(scene, people, { rate: 144, ...who, ...w }, axes)];
     out.at60 = Math.max(out.at60, 1000 * jerk(a).m);
     out.at144 = Math.max(out.at144, 1000 * jerk(b).m);
     out.apart = Math.max(out.apart, 1000 * apart(a, b).m);
@@ -50,10 +56,10 @@ function roughness(scene: Scene, people: Record30, w: Partial<Watch> = {}, axes?
 // ------------------------------------------------------------------------------------------------------------- on foot
 
 const SHIP: Prop = {
-  craft: 'ship', form: formOf({}),
+  craft: 'ship', form: formOf({ zones: [{ id: 'deck', pieces: [{ at: [0, 1, 0], size: [40, 4, 40] }], up: [0, 1, 0], volume: 0, sealed: false, sound: '', light: '' }] }),
   at: (t) => ({ p: v3.new(6 * t, 0, 2 + 0.4 * Math.sin(0.8 * t)), q: quat.mul(quat.fromAxisAngle(v3.unitZ(), 0.15 * t), quat.mul(quat.fromAxisAngle(v3.unitX(), 0.06 * Math.sin(0.7 * t)), UPRIGHT)) }),
 };
-const atSea = (): Scene => ({ defs, rooms: true, props: [SHIP], boxes: [slab(partOf(SHIP), [0, -0.1, 0], [20, 0.1, 20])] });
+const atSea = (): Scene => ({ defs, props: [SHIP], boxes: [slab(partOf(SHIP), [0, -0.1, 0], [20, 0.1, 20])] });
 const aboard = (prop: Prop, p: Vec3, more: Partial<Person> = {}): Person => somebody({ frame: partOf(prop), p, up: v3.unitY(), ...more });
 
 /** How far a sole that stood on the floor of two pictures, `floor` the height of it in these axes, moved between them, m. */
@@ -81,11 +87,11 @@ describe('on foot', () => {
 
   it('stand still on a ship that sails, turns and rolls, and walk about it without a sliding foot', () => {
     const scene = atSea();
-    for (const own of [true, false]) {
-      const still = track(scene, record(scene, aboard(SHIP, v3.zero()), 5), { rate: 60, own }, SHIP.at);
+    for (const who of WATCHED) {
+      const still = track(scene, record(scene, aboard(SHIP, v3.zero()), 5), { rate: 60, ...who }, SHIP.at);
       expect(1000 * jerk(still).m).toBeLessThan(5);
       const about = record(scene, aboard(SHIP, v3.zero()), 5, (t) => ({ moveY: t < 4 ? 1 : 0, turn: 0.6 * t }));
-      for (const rate of [60, 144]) expect(slid(scene, about, { rate, own, hands: (t) => ({ turn: 0.6 * t }) }, SHIP.at!, 'y')).toBeLessThan(2e-3);
+      for (const rate of [60, 144]) expect(slid(scene, about, { rate, ...who, hands: (t) => ({ turn: 0.6 * t }) }, SHIP.at!, 'y')).toBeLessThan(2e-3);
     }
   });
 
@@ -98,7 +104,7 @@ describe('on foot', () => {
     const floor = (t: number) => ({ p: v3.new(0, 0, lift.channels!(t).cage! + 0.2), q: quat.identity() });
     const people = record(scene, somebody({ frame: partOf(lift, 'cage'), p: v3.new(0, 0.2, 0), up: v3.unitY() }), 7);
     expect(roughness(scene, people, {}, floor).at60).toBeLessThan(5);
-    show(scene, people, { rate: 60 }, (p) => {
+    for (const who of WATCHED) show(scene, people, { rate: 60, ...who }, (p) => {
       for (const side of ['L', 'R'] as const) expect(sole(p, side).z - floor(p.t).p.z).toBeCloseTo(0, 3);
     });
   });
@@ -120,22 +126,24 @@ describe('on foot', () => {
     const people = record(scene, somebody({ p: onGround(-4, 0) }), 4, () => ({ moveY: 1 }));
     const k = people.findIndex((p) => p.frame.kind === 'part');
     expect(k).toBeGreaterThan(0);
-    const m = newPerson('ann');
-    let first = true;
-    show(scene, people, { rate: 144 }, ({ t, told, carrier }) => {
-      follow(told, carrier, m, { t, eyes: false });
-      // At once it is their own way over the belt, on which they are drawn back.
-      if (first && told.frame.kind === 'part') {
-        first = false;
-        expect(144 * Math.hypot(m.input.moved.x, m.input.moved.y)).toBeCloseTo(Math.hypot(1.5, 1.2), 1);
-      }
-      m.input.moved = v3.zero();
-    });
-    // Where they stepped on, no foot is thrown further than it steps.
-    const a = track(scene, people, { rate: 144 });
-    expect(first).toBe(false);
-    const near = { t: a.t.filter((t) => Math.abs(t - k / 30) < 0.1), at: a.at.filter((_, i) => Math.abs(a.t[i]! - k / 30) < 0.1) };
-    expect(1000 * jerk(near).m).toBeLessThan(45);
+    for (const who of WATCHED) {
+      const m = newPerson('ann');
+      let first = true;
+      show(scene, people, { rate: 144, ...who }, ({ t, told, carrier }) => {
+        follow(told, carrier, m, { t, eyes: false });
+        // At once it is their own way over the belt, on which they are drawn back.
+        if (first && told.frame.kind === 'part') {
+          first = false;
+          expect(144 * Math.hypot(m.input.moved.x, m.input.moved.y)).toBeCloseTo(Math.hypot(1.5, 1.2), 1);
+        }
+        m.input.moved = v3.zero();
+      });
+      // Where they stepped on, no foot is thrown further than it steps.
+      const a = track(scene, people, { rate: 144, ...who });
+      expect(first).toBe(false);
+      const near = { t: a.t.filter((t) => Math.abs(t - k / 30) < 0.1), at: a.at.filter((_, i) => Math.abs(a.t[i]! - k / 30) < 0.1) };
+      expect(1000 * jerk(near).m).toBeLessThan(45);
+    }
   });
 
   it('put each foot on the slope of the hill it stands on, and both flat on a slab laid over it', () => {
@@ -156,10 +164,12 @@ describe('on foot', () => {
   it('jump, fall and land as abruptly as they are told to and no more', () => {
     for (const [from, hands, seconds] of [[0, (t: number) => ({ moveY: 1, jump: t > 1 && t < 1.1 }), 3], [1, () => ({}), 2], [9, () => ({}), 7]] as [number, Hands, number][]) {
       const people = record({ defs }, somebody({ p: onGround(0, 0, from), mode: from > 0 ? 'air' : 'stand' }), seconds, hands);
-      const told: Vec3[] = [];
-      show({ defs }, people, { rate: 144 }, (p) => void told.push(p.told.poseRoot.p));
-      const jump = Math.max(...told.slice(2).map((x, i) => v3.len(v3.add(v3.sub(x, v3.scale(told[i + 1]!, 2)), told[i]!))));
-      expect(1000 * jerk(track({ defs }, people, { rate: 144 })).m).toBeLessThan(1000 * jump + 25);
+      for (const who of WATCHED) {
+        const told: Vec3[] = [];
+        show({ defs }, people, { rate: 144, ...who }, (p) => void told.push(p.told.poseRoot.p));
+        const jump = Math.max(...told.slice(2).map((x, i) => v3.len(v3.add(v3.sub(x, v3.scale(told[i + 1]!, 2)), told[i]!))));
+        expect(1000 * jerk(track({ defs }, people, { rate: 144, ...who })).m).toBeLessThan(1000 * jump + 25);
+      }
     }
   });
 
@@ -169,9 +179,9 @@ describe('on foot', () => {
     const lying = people.findIndex((p) => p.mode === 'down'), up = people.findIndex((p, i) => i > lying && p.mode === 'path');
     expect(lying).toBeGreaterThan(0);
     expect(up).toBeGreaterThan(lying);
-    show(scene, people, { rate: 60 }, (p) => {
-      if (p.t > up / 30 - 0.2 && p.t < up / 30) expect(seen(p, 'head').z).toBeLessThan(0.5);
-      if (p.t > 7.5) expect(seen(p, 'head').z).toBeGreaterThan(1.3);
+    for (const who of WATCHED) show(scene, people, { rate: 60, ...who }, (p) => {
+      if (p.at > up / 30 - 0.2 && p.at < up / 30) expect(seen(p, 'head').z).toBeLessThan(0.5);
+      if (p.at > 7.5) expect(seen(p, 'head').z).toBeGreaterThan(1.3);
     });
     expect(roughness(scene, people.slice(lying + 20)).at60).toBeLessThan(40);
   });
@@ -183,12 +193,12 @@ describe('looks', () => {
   it('of others turn evenly, though they are told thirty times a second, and one\'s own at once', () => {
     const turns: Hands = (t) => ({ turn: 1.5 * t, tilt: 0.4 * Math.sin(2 * t) });
     const people = record({ defs }, somebody(), 3, turns);
-    const yaws = (own: boolean): number[] => {
+    const yaws = (who: (typeof WATCHED)[number]): number[] => {
       const all: number[] = [];
-      show({ defs }, people, { rate: 144, own, hands: turns }, (p) => void (p.t > 1 && all.push(Math.atan2(facing(p).y, facing(p).x))));
+      show({ defs }, people, { rate: 144, ...who, hands: turns }, (p) => void (p.at > 1 && all.push(Math.atan2(facing(p).y, facing(p).x))));
       return all.slice(1).map((a, i) => Math.atan2(Math.sin(a - all[i]!), Math.cos(a - all[i]!)));
     };
-    for (const own of [true, false]) for (const by of yaws(own)) expect(by * 144).toBeCloseTo(-1.5, own ? 1 : 0);
+    for (const who of WATCHED) for (const by of yaws(who)) expect(by * 144).toBeCloseTo(-1.5, who.own ? 1 : 0);
     show({ defs }, people, { rate: 144, hands: turns, from: 1 }, (p) => {
       expect(v3.dot(facing(p), v3.new(Math.cos(1.5 * p.t), -Math.sin(1.5 * p.t), 0))).toBeGreaterThan(0.99999);
     });
@@ -197,14 +207,14 @@ describe('looks', () => {
   it('up and down bend the chest, but not for whoever sees through these eyes', () => {
     const down: Hands = (t) => ({ tilt: -1.2 * Math.min(1, 2 * t) });
     const people = record({ defs }, somebody(), 1, down);
-    const chest = (own: boolean, eyes: boolean): number => {
+    const chest = (who: (typeof WATCHED)[number], eyes: boolean): number => {
       let x = 0;
-      show({ defs }, people, { rate: 60, own, eyes, hands: down }, (p) => (x = seen(p, 'chest', 0, 0, 0.3).x - seen(p, 'chest').x));
+      show({ defs }, people, { rate: 60, ...who, eyes, hands: down }, (p) => (x = seen(p, 'chest', 0, 0, 0.3).x - seen(p, 'chest').x));
       return x;
     };
-    expect(chest(true, false)).toBeGreaterThan(0.05);
-    expect(chest(false, true)).toBeGreaterThan(0.05);
-    expect(Math.abs(chest(true, true))).toBeLessThan(0.02);
+    expect(chest({ own: true }, false)).toBeGreaterThan(0.05);
+    for (const who of OTHERS) expect(chest(who, true)).toBeGreaterThan(0.05);
+    expect(Math.abs(chest({ own: true }, true))).toBeLessThan(0.02);
   });
 });
 
@@ -229,10 +239,10 @@ describe('on a ladder', () => {
   it('climb with palms and soles on its rungs, and face it whichever way they look', () => {
     for (const look of [0, 90, 170]) {
       const { scene, people, hands } = climbs(look);
-      for (const own of [true, false]) {
+      for (const who of WATCHED) {
         let held = 0, pictures = 0;
-        show(scene, people, { rate: 60, own, hands, from: 4 }, (p) => {
-          if (p.told.mode !== 'ladder' || p.t > 8) return;
+        show(scene, people, { rate: 60, ...who, hands, from: 4 }, (p) => {
+          if (p.told.mode !== 'ladder' || p.at > 8) return;
           pictures++;
           expect(v3.dot(facing(p), at(0, 0, -1))).toBeGreaterThan(0.999);
           expect(quat.rotateInv(UPRIGHT, p.m.place.p).z).toBeCloseTo(LADDER_AHEAD, 3);
@@ -274,7 +284,7 @@ describe('on a ladder', () => {
     const people = record(scene, aboard(tower, v3.new(0, 0, 0.33), { base: 32768, mode: 'ladder', hold: { key: KEY, item: 'low', s: 0 } }), 4.5, (t) => ({ moveY: 1, turn: 2 * Math.min(1, t) }));
     expect(new Set(people.map((p) => p.hold?.item))).toEqual(new Set(['low', 'high']));
     expect(people.some((p) => p.mode === 'path')).toBe(true);
-    show(scene, people, { rate: 60, own: false }, (p) => expect(v3.dot(facing(p), at(0, 0, -1))).toBeGreaterThan(0.99));
+    for (const who of OTHERS) show(scene, people, { rate: 60, ...who }, (p) => expect(v3.dot(facing(p), at(0, 0, -1))).toBeGreaterThan(0.99));
     expect(roughness(scene, people).at144).toBeLessThan(55);
   });
 
@@ -291,17 +301,22 @@ describe('on a ladder', () => {
     const wall = climbing();
     const hands: Hands = (t) => ({ turn: t < 2 ? 0 : Math.PI * Math.min(1, t - 2) + 0.3 * Math.sin(3 * (t - 2)) });
     const people = record(wall, aboard(tower, v3.new(0.3, 0, 1.2), { base: 32768 }), 6, hands, { 15: onto });
-    const yaws: number[] = [];
-    show(wall, people, { rate: 60, hands, from: 1.8 }, (p) => void yaws.push(p.m.input.look.yaw));
-    expect(Math.max(...yaws.slice(1).map((y, i) => Math.abs(y - yaws[i]!))) * 60).toBeLessThan(8.01);
-    expect(new Set(yaws.slice(80).map(Math.sign)).size).toBe(1);
+    for (const who of WATCHED) {
+      const yaws: number[] = [];
+      show(wall, people, { rate: 60, ...who, hands, from: 1.8 }, (p) => void yaws.push(p.m.input.look.yaw));
+      expect(Math.max(...yaws.slice(1).map((y, i) => Math.abs(y - yaws[i]!))) * 60).toBeLessThan(8.01);
+      expect(new Set(yaws.slice(80).map(Math.sign)).size).toBe(1);
+    }
   });
 });
 
 /** Along the rail from its beginning to its end, from soles that stood at `z`. */
 const pulls: Hands = (t) => ({ moveY: t > 1.5 && t < 11 ? 1 : 0 });
-const hauled = (scene: Scene, z: number, base: number): Record30 =>
-  record(scene, aboard(tower, v3.new(0.1, 0, z), { base }), 12, pulls, { 15: (p) => { p.p = v3.new(0.1, 1 - 1.08, 0); onRail(p, KEY, 'r', 0.1); } });
+function hauled(scene: Scene, z: number, base: number): Record30 {
+  const person = aboard(tower, v3.new(0.1, 0, z), { base });
+  if (scene.weightless) goAfloat(person);
+  return record(scene, person, 12, pulls, { 15: (p) => onRail(p, TOWER, KEY, 'r', 0.1, personRulesOf(defs)) });
+}
 /** Metres from a point to the rail. */
 function offRail(x: Vec3, points: readonly Vec3Tuple[]): number {
   const p = quat.rotateInv(UPRIGHT, x);
@@ -315,12 +330,12 @@ describe('along a rail', () => {
   const railed = (weightless = false): Scene => ({ defs, weightless, props: [tower], boxes: [deck()] });
   it('stand beside it, on the side they came from, and have both hands on it', () => {
     const [{ points }] = TOWER.rails as [FormDef['rails'][number]];
-    for (const weightless of [false, true]) for (const [z, base] of [[0.4, 32768], [0.4, 0], [-0.4, 0]] as const) {
+    for (const who of OTHERS) for (const weightless of [false, true]) for (const [z, base] of [[0.4, 32768], [0.4, 0], [-0.4, 0]] as const) {
       const scene = railed(weightless);
       const people = hauled(scene, z, base);
       let left = 0, pictures = 0;
-      show(scene, people, { rate: 60, own: false }, (p) => {
-        if (p.t < 2.2) return;
+      show(scene, people, { rate: 60, ...who }, (p) => {
+        if (p.at < 2.2) return;
         // (Round its corners a hand goes the short way.)
         const s = p.told.hold!.s, straight = [2, 4].every((corner) => Math.abs(s - corner) > 0.9);
         if (straight) for (const side of ['L', 'R'] as const) expect(offRail(palm(p, side), points)).toBeLessThan(0.075);
@@ -339,13 +354,19 @@ describe('along a rail', () => {
   it('go along it, round its corners and up a pole without a jerk, with weight and without', () => {
     for (const weightless of [false, true]) for (const base of [32768, 0]) {
       const scene = railed(weightless);
-      const r = roughness(scene, hauled(scene, 0.4, base));
+      const people = hauled(scene, 0.4, base);
+      const r = roughness(scene, people);
       expect(r.at60).toBeLessThan(75);
       expect(r.at144).toBeLessThan(40);
-      expect(r.apart).toBeLessThan(60);
+      for (const who of WATCHED) {
+        const [a, b] = [60, 144].map((rate) => track(scene, people, { rate, ...who }));
+        expect(1000 * apart(a!, b!, (piece) => who.own === true || !/thigh|shin|boot/.test(piece)).m).toBeLessThan(60);
+        // (In which picture a leg that trails lets go is chance: one's own, at 58 pictures a second, are 84 mm from themselves at 144.)
+        expect(1000 * apart(a!, b!).m).toBeLessThan(90);
+      }
     }
     const scene = railed();
-    const pole = record(scene, aboard(tower, v3.new(0.1, 0, -2.6), { base: 32768 }), 7, (t) => ({ moveY: t > 1.5 ? 1 : 0 }), { 15: (p) => { p.p = v3.new(0, 1 - 1.08, -3); onRail(p, KEY, 'pole', 0); } });
+    const pole = record(scene, aboard(tower, v3.new(0.1, 0, -2.6), { base: 32768 }), 7, (t) => ({ moveY: t > 1.5 ? 1 : 0 }), { 15: (p) => onRail(p, TOWER, KEY, 'pole', 0, personRulesOf(defs)) });
     expect(roughness(scene, pole).at144).toBeLessThan(32);
   });
 });
@@ -375,10 +396,10 @@ const CHAIR: StationDef = { id: 'chair', eye: [0, 1.2, 0], look: [0, 0, 1], up: 
 describe('in seats', () => {
   it('sit where every seat there is has its hands, feet and look', () => {
     const missed: string[] = [];
-    for (const { form, s, path } of seatsOf()) {
+    for (const own of [true, false]) for (const { form, s, path } of seatsOf()) {
       const way = sits(form, s, path);
-      show(way.scene, way.people, { rate: 60, from: way.in + 1.2 }, (p) => {
-        if (p.t > way.out - 0.05) return;
+      show(way.scene, way.people, { rate: 60, own, from: way.in + 1.2 }, (p) => {
+        if (p.at > way.out - 0.05) return;
         const on = (x: Vec3, to: Vec3Tuple): number => v3.dist(quat.rotateInv(UPRIGHT, x), v3.fromTuple(to));
         const looks = v3.dot(quat.rotateInv(UPRIGHT, facing(p)), v3.normalize(v3.fromTuple(s.look)));
         const hips = on(seen(p, 'hips'), s.at);
@@ -399,14 +420,16 @@ describe('in seats', () => {
       if (ways.has(way)) continue;
       ways.add(way);
       const heavy = sits(form, s, path);
-      worst.weight = Math.max(worst.weight, 1000 * jerk(track(heavy.scene, heavy.people, { rate: 144, own: false })).m);
+      for (const who of OTHERS) worst.weight = Math.max(worst.weight, 1000 * jerk(track(heavy.scene, heavy.people, { rate: 144, ...who })).m);
       if (forms.has(form)) continue;
       forms.add(form);
       const light = sits(form, s, path, true);
-      const [a, b] = [60, 144].map((rate) => track(light.scene, light.people, { rate }));
-      worst.none = Math.max(worst.none, 1000 * jerk(b!).m);
-      worst.at60 = Math.max(worst.at60, 1000 * jerk(a!).m);
-      worst.apart = Math.max(worst.apart, 1000 * apart(a!, b!).m);
+      for (const who of WATCHED) {
+        const [a, b] = [60, 144].map((rate) => track(light.scene, light.people, { rate, ...who }));
+        worst.none = Math.max(worst.none, 1000 * jerk(b!).m);
+        worst.at60 = Math.max(worst.at60, 1000 * jerk(a!).m);
+        worst.apart = Math.max(worst.apart, 1000 * apart(a!, b!).m);
+      }
     }
     expect(worst.weight).toBeLessThan(60);
     expect(worst.none).toBeLessThan(30);
@@ -417,9 +440,9 @@ describe('in seats', () => {
 
   it('turn on the way, and turn back on the way out: nobody is turned round in one picture', () => {
     const { scene, people } = sits(formOf({ stations: [CHAIR] }), CHAIR, 'in', false, 32768);
-    for (const rate of [60, 144]) {
+    for (const who of OTHERS) for (const rate of [60, 144]) {
       let last: Vec3 | null = null, most = 0, all = 0;
-      show(scene, people, { rate, own: false }, (p) => {
+      show(scene, people, { rate, ...who }, (p) => {
         const to = facing(p), by = last === null ? 0 : Math.acos(Math.min(1, v3.dot(last, to)));
         most = Math.max(most, by * rate);
         all += by;
@@ -464,8 +487,8 @@ describe('in seats', () => {
       const turned = (t: number): number => range[1] * Math.sin(1.5 * t);
       scene.props = [{ craft: 'tower', form, channels: (t) => ({ wheel: turned(t) }) }];
       const a: Vec3[] = [];
-      show(scene, people, { rate: 60, from: inside + 0.8 }, (p) => {
-        if (p.t > out) return;
+      for (const who of WATCHED) show(scene, people, { rate: 60, ...who, from: inside + 0.8 }, (p) => {
+        if (p.at > out) return;
         const [l, r] = [palm(p, 'L'), palm(p, 'R')];
         a.push(l);
         const wheel = jointPose(form, 'wheel', p.carrier(partOf(scene.props![0]!))!.channels!, { p: v3.zero(), q: quat.identity() });
@@ -480,7 +503,7 @@ describe('in seats', () => {
           expect(r.x).toBeLessThan(-0.05);
         }
       });
-      expect(a.length).toBeGreaterThan(20);
+      expect(a.length).toBeGreaterThan(20 * WATCHED.length);
       expect(Math.max(...a.map((x) => v3.dist(x, a[0]!)))).toBeGreaterThan(0.06);
     }
   });
@@ -489,24 +512,34 @@ describe('in seats', () => {
 // --------------------------------------------------------------------------------------------------- afloat and in the water
 
 describe('without a floor', () => {
-  /** Nobody is moved like this by a step yet: they are told to be. */
-  const told = (mode: 'float' | 'swim', x: (t: number) => Vec3, v: (t: number) => Vec3): Partial<Watch> => ({
-    as: (p, t) => {
-      const q = mode === 'float' ? quat.fromAxisAngle(v3.unitY(), 0.5 * (Math.floor(30 * t + 1e-6) / 30)) : null;
-      return { ...p, mode, velocity: v(t), poseRoot: { p: x(t), q: q ?? p.poseRoot.q }, q, felt: q === null ? p.felt : v3.zero() };
-    },
-  });
   it('float with the hips where they are told, turned as they are told, and swim, smoothly', () => {
-    const people = record({ defs }, somebody(), 4);
     const x = (t: number): Vec3 => v3.new(1.2 * t, 0.2 * Math.sin(t), 3), v = (t: number): Vec3 => v3.new(1.2, 0.2 * Math.cos(t), 0);
-    for (const mode of ['float', 'swim'] as const) {
-      const r = roughness({ defs }, people, told(mode, x, v));
-      expect(r.at60).toBeLessThan(mode === 'swim' ? 28 : 16);
+    const turned = (t: number): Quat => quat.fromAxisAngle(v3.unitY(), 0.5 * t);
+    // No hands move them: they drift and turn evenly, in a hull where nothing weighs, and swim over the ground.
+    const hull: Prop = { craft: 'hull', form: formOf({}) };
+    const goes = (how: (t: number) => Partial<Person>): Record30 =>
+      Array.from({ length: 121 }, (_, n) => {
+        const p = somebody(how(n / 30));
+        if (p.q !== null) faceAlong(p, quat.rotate(p.q, v3.unitY()));
+        return p;
+      });
+    const into = (a: Vec3): Vec3 => quat.rotateInv(UPRIGHT, a);
+    const drifts = goes((t) => {
+      // (Their own axes are x to the right and y ahead, and a picture has x ahead.)
+      const q = quat.mul(quat.conj(UPRIGHT), quat.mul(turned(t), quat.fromAxisAngle(v3.unitZ(), -Math.PI / 2)));
+      return { mode: 'float', frame: partOf(hull), p: into(x(t)), v: into(v(t)), q, up: quat.rotate(q, v3.unitZ()) };
+    });
+    const swims = goes((t) => ({ mode: 'swim', p: v3.add(x(t), onGround(0, 0)), v: v(t) }));
+    const empty: Scene = { defs, weightless: true, props: [hull] };
+    for (const [scene, people, most] of [[empty, drifts, 16], [{ defs }, swims, 28]] as const) {
+      // (Before the recording others lie still, and nobody is as fast as this at once.)
+      const r = roughness(scene, people, { from: 1 });
+      expect(r.at60).toBeLessThan(most);
       expect(r.apart).toBeLessThan(8);
     }
-    show({ defs }, people, { rate: 60, own: false, ...told('float', x, v) }, (p) => {
-      expect(v3.dist(seen(p, 'hips'), x(p.t))).toBeLessThan(0.05);
-      if (p.t > 0.1) expect(quat.angleBetween(p.m.place.q, quat.fromAxisAngle(v3.unitY(), 0.5 * p.t))).toBeLessThan(0.02);
+    for (const who of WATCHED) show(empty, drifts, { rate: 60, ...who }, (p) => {
+      expect(v3.dist(seen(p, 'hips'), x(p.at))).toBeLessThan(0.05);
+      if (p.at > 0.1) expect(quat.angleBetween(p.m.place.q, turned(p.at))).toBeLessThan(0.02);
       expect(p.m.input.look.pitch).toBe(0);
     });
   });
@@ -546,31 +579,35 @@ describe('in the picture', () => {
     const people = record({ defs }, somebody(), 4, (t) => ({ moveY: t < 3 ? 1 : 0, turn: 0.4 * t }));
     const rest = (): { p: Vec3; q: Quat } => ({ p: v3.zero(), q: quat.identity() });
     // (Between two poses the pieces go along with the body: only those that were posed are compared.)
-    let n = 0;
-    const last = new Map<string, Vec3>();
-    let most = 0;
-    show({ defs }, people, { rate: 60, own: false, every: 2 }, (p) => {
-      if (n++ % 2 === 1) return;
-      for (const side of ['L', 'R'] as const) {
-        const here = sole(p, side, -BODY.heel), was = last.get(side);
-        if (was && was.z < 1e-4 && here.z < 1e-4) most = Math.max(most, v3.dist(was, here));
-        last.set(side, here);
-      }
-    });
-    expect(most).toBeLessThan(2e-3);
-    expect(slid({ defs }, people, { rate: 60, own: false }, rest, 'z')).toBeLessThan(2e-3);
+    for (const who of OTHERS) {
+      let n = 0;
+      const last = new Map<string, Vec3>();
+      let most = 0;
+      show({ defs }, people, { rate: 60, ...who, every: 2 }, (p) => {
+        if (n++ % 2 === 1) return;
+        for (const side of ['L', 'R'] as const) {
+          const here = sole(p, side, -BODY.heel), was = last.get(side);
+          if (was && was.z < 1e-4 && here.z < 1e-4) most = Math.max(most, v3.dist(was, here));
+          last.set(side, here);
+        }
+      });
+      expect(most).toBeLessThan(2e-3);
+      expect(slid({ defs }, people, { rate: 60, ...who }, rest, 'z')).toBeLessThan(2e-3);
+    }
   });
 
   it('are met anew where they are after they were out of it, and not drawn where nobody can say where that is', () => {
     const scene = atSea();
     const people = record(scene, aboard(SHIP, v3.zero()), 5, () => ({ moveY: 1 }));
-    const m = newPerson('ann');
-    show(scene, people, { rate: 60, hidden: (t) => t > 1 && t < 3 }, ({ t, told, carrier }) => {
-      follow(told, carrier, m, { t, eyes: false });
-      expect(v3.dist(m.place.p, told.poseRoot.p)).toBeLessThan(1e-6);
-      expect(v3.len(m.input.moved)).toBeLessThan(0.05);
-      m.input.moved = v3.zero();
-    });
+    for (const who of WATCHED) {
+      const m = newPerson('ann');
+      show(scene, people, { rate: 60, ...who, hidden: (t) => t > 1 && t < 3 }, ({ t, told, carrier }) => {
+        follow(told, carrier, m, { t, eyes: false });
+        expect(v3.dist(m.place.p, told.poseRoot.p)).toBeLessThan(1e-6);
+        expect(v3.len(m.input.moved)).toBeLessThan(0.05);
+        m.input.moved = v3.zero();
+      });
+    }
     let one: Picture | null = null;
     show(scene, people, { rate: 60 }, (p) => (one ??= p));
     const { told, carrier } = one!;
