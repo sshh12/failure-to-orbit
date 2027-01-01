@@ -297,7 +297,7 @@ come from float64, and `altitudeAt()` of `atmosphere_common`. `length(center) - 
 | `brdf_terrain`, `brdf_regolith`, `brdf_water` | The surface models. A feature may replace them |
 | `eclipse` | `sunVisibility(pos, sunDir)`: every planet's shadow, night sides included |
 | `rings` | `ringSunTransmittance(pos, sunDir)` |
-| `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance`; `skyShineIrradiance`, `shineOnLevel` for what a moon or planet gives through the air |
+| `atmosphere_common` | Table mappings, `altitudeAt`, `atmosphereSunTransmittance`; `skyShineIrradiance`, `shineOnLevel` for what a moon or planet gives through the air; `cloudFarLight`: what clouds known by their cover alone leave of a light |
 | `far_atmosphere` | `farShellTransmittance`, for something behind a planet's limb |
 | `shadows` | `sampleSunShadow`, `sampleSunShadowSoft`, `sampleSunShadowHard`; `sampleShineShadow` for the light of a moon or planet |
 | `shadow_pass` | `shadowPass.viewProj`, for casters |
