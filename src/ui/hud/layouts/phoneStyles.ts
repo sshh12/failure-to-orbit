@@ -153,7 +153,7 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form] .ph-panels :is(.lcol, .rcol, .tr) { display: flex; position: static; width: 100%; max-height: none; }
 .hud[data-form] .ph-panels .tr { flex-wrap: wrap; }
 .hud[data-form] .ph-panels .ptitle { font-size: max(11px, 0.78em); }
-.hud[data-form] .ph-panels :is(.ut, .sn, .meta, .dv, .full, .more, .sub, .pill, .lockline) { font-size: max(11px, 0.82em); }
+.hud[data-form] .ph-panels :is(.ut, .sn, .meta, .dv, .full, .more, .sub, .pill, .lockline, .lbl, .warp-limit, .clock .rails) { font-size: max(11px, 0.82em); }
 .hud[data-form] .ph-panels :is(.orbit, .warp button) { display: none; }
 .hud[data-form] .ph-panels .stages { overflow: visible; }
 .hud[data-form] .ph-panels .tile.next { min-height: var(--hit); }

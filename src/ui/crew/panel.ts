@@ -4,6 +4,7 @@
  */
 import type { CrewAsk } from '@/core/contracts/session';
 import { el, INTERACTIVE_ATTR, ownsWheel, TextSlot } from '../hud/dom';
+import { HURRY, noSecondAnswer } from '../touch/second';
 import { panelSize } from './size';
 import { CREW_CSS, CREW_STYLE_ID } from './style';
 import type { CrewmateView, CrewsView, CrewView, InvitationView } from './view';
@@ -108,6 +109,7 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
   /** Puts somebody out, or oneself: asked twice, on the same button. */
   const sure = (text: string, question: string, focus: string, press: () => void): HTMLButtonElement => {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let asked = 0;
     const label = new TextSlot(text);
     const calm = (): void => {
       if (timer !== null) clearTimeout(timer);
@@ -117,10 +119,15 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
     };
     const b = button('', focus, 'plain', () => {
       if (timer !== null) {
+        // (The second one of a double tap has read no question.)
+        const hurried = performance.now() - asked < HURRY.ms;
+        asked = performance.now();
+        if (hurried) return;
         calm();
         press();
         return;
       }
+      asked = performance.now();
       label.set(question);
       b.classList.add('sure');
       timer = setTimeout(calm, SURE_MS);
@@ -193,8 +200,10 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
       { 'data-crew': c.name },
     );
   };
+  const meant = noSecondAnswer();
+  const reply = (at: string, crew: string, answer: boolean): void => void (meant(crew) && ask(at, { crew, answer }));
   const invitedRow = (i: InvitationView): HTMLElement =>
-    el('div', 'crew-invited', [el('p', '', [i.text]), button('Join', `crew-yes ${i.crew}`, 'main', () => void ask('invited', { crew: i.crew, answer: true })), button('No', `crew-no ${i.crew}`, '', () => void ask('invited', { crew: i.crew, answer: false }))]);
+    el('div', 'crew-invited', [el('p', '', [i.text]), button('Join', `crew-yes ${i.crew}`, 'main', () => reply('invited', i.crew, true)), button('No', `crew-no ${i.crew}`, '', () => reply('invited', i.crew, false))]);
   const draw = (v: CrewsView): HTMLElement[] => {
     const create = (input: HTMLInputElement): void => send('new', input, (name) => ({ crew: null, name }));
     const name = field('crew-name', 'Name of a new crew', 32, create);
@@ -213,7 +222,7 @@ export function createCrewPanel(o: CrewPanelOptions): CrewPanel {
   /** What had the focus when the panel opened. */
   let before: Element | null = null;
   let nearWas = '';
-  const cardAnswer = (yes: boolean): void => void ask('card', { crew: cardCrew, answer: yes });
+  const cardAnswer = (yes: boolean): void => reply('card', cardCrew, yes);
   card.append(el('p', '', [cardText.node]), button('Join', 'crew-card-yes', 'main', () => cardAnswer(true)), button('No', 'crew-card-no', '', () => cardAnswer(false)), cardSaid.root);
   lines.set('card', cardSaid);
 

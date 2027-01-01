@@ -5,7 +5,7 @@
 import { INTERACTIVE_ATTR } from '../hud/dom';
 
 /** So long after the last one, ms, and so near to the first one, px. Who taps on and on is heard after `most`, ms. */
-const HURRY = { ms: 600, most: 1000, px: 30 };
+export const HURRY = { ms: 600, most: 1000, px: 30 };
 
 interface Press {
   pointer: number;
@@ -27,10 +27,21 @@ const named = (thing: Element | null): string => {
   if (!thing?.matches) return '';
   const hud = thing.matches(`[${INTERACTIVE_ATTR}]`);
   if (!thing.matches('button')) return hud ? thing.className.split(' ')[0]! : '';
-  const is = [thing.getAttribute('data-focus'), thing.getAttribute('data-act'), hud ? thing.textContent : null];
+  const is = [...['data-focus', 'data-act', 'data-action'].map((a) => thing.getAttribute(a)), hud || thing.hasAttribute('data-action') ? thing.textContent : null];
   return is.some((x) => x !== null) ? is.join('|') : '';
 };
 const same = (p: Press, thing: Element | null): boolean => p.thing === thing || (p.is !== '' && p.is === named(thing));
+
+/** For questions that come one after the other in one place: whether an answer to this one is meant, and no second tap at the last one. */
+export function noSecondAnswer(): (question: string) => boolean {
+  let last = { question: '', at: -Infinity };
+  return (question) => {
+    const at = performance.now();
+    if (question !== last.question && at - last.at < HURRY.ms) return false;
+    last = { question, at };
+    return true;
+  };
+}
 
 /** Keeps such a press from all that lies in `roots`, until it is told to end; `but`: where one comes down to stay, it is let through. */
 export function noSecondTap(roots: readonly HTMLElement[], but: (e: PointerEvent) => boolean = () => false): () => void {

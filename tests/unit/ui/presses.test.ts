@@ -29,6 +29,9 @@ const shows = (e: HTMLElement): HTMLElement => {
   return (there = e);
 };
 
+const nothing = (): void => undefined;
+const options = (o: Partial<FriendsHudOptions>): FriendsHudOptions => ({ keys: { list: null, accept: null }, timeRules: [], onList: nothing, onTarget: nothing, onMeet: nothing, onHome: nothing, onInviteLink: nothing, onCrews: nothing, onAnswer: nothing, onPhrase: nothing, onPhraseTo: nothing, onClearTarget: nothing, onPorts: nothing, ...o });
+
 describe('two presses at once', () => {
   beforeEach(() => void noSecondTap([page.uiRoot as unknown as HTMLElement]));
 
@@ -78,9 +81,7 @@ describe('two presses at once', () => {
 describe('the list of pilots', () => {
   it('leaves a button under the finger until it has been heard, while the ships move on', async () => {
     const aimed: string[] = [];
-    const nothing = (): void => undefined;
-    const o: FriendsHudOptions = { keys: { list: null, accept: null }, timeRules: [], onList: nothing, onTarget: (id) => aimed.push(id), onMeet: nothing, onHome: nothing, onInviteLink: nothing, onCrews: nothing, onAnswer: nothing, onPhrase: nothing, onPhraseTo: nothing, onClearTarget: nothing, onPorts: nothing };
-    const hud = createFriendsHud(o);
+    const hud = createFriendsHud(options({ onTarget: (id) => aimed.push(id) }));
     const root = shows(el('div', 'hud', [...hud.over]));
     const at = (metres: number): FriendsView => ({ time: null, online: 1, list: { rows: [{ id: 'mira', callsign: 'MIRA', when: 'now', tone: 'now', what: `Curlew 7 · ${metres} m`, flies: true, targeted: false, meet: null, invited: false }], empty: '', link: null }, prompt: null, phrases: null, feed: [], target: null });
     const button = (): Element => [...root.querySelectorAll('.fr-row button')].find((b) => b.textContent === 'Target')!;
@@ -97,5 +98,25 @@ describe('the list of pilots', () => {
     expect(aimed).toEqual(['mira']);
     hud.show(at(63));
     expect(root.querySelector('.fr-row')!.textContent).toContain('63 m');
+  });
+});
+
+describe('a question', () => {
+  it('that comes in the place of another is not answered by the tap at that one', async () => {
+    const said: [string, boolean][] = [];
+    const hud = createFriendsHud(options({ onAnswer: (id, yes) => said.push([id, yes]) }));
+    shows(el('div', 'hud', [hud.centre]));
+    const yes = hud.centre.querySelector<HTMLElement>('.fr-yes')!;
+    const asks = (id: string | null): void => hud.show({ time: null, online: 1, list: null, prompt: id === null ? null : { id, text: `${id} asks`, yes: 'Join them' }, phrases: null, feed: [], target: null });
+    asks('mira');
+    page.send(yes as unknown as Box, 'click', {});
+    asks(null);
+    await page.frames(6);
+    asks('bo');
+    page.send(yes as unknown as Box, 'click', {});
+    expect(said).toEqual([['mira', true]]);
+    await page.frames(60);
+    page.send(yes as unknown as Box, 'click', {});
+    expect(said[1]).toEqual(['bo', true]);
   });
 });

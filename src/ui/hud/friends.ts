@@ -3,6 +3,7 @@
  * centre), the target's read-outs (left column), what others say and do (beside the altimeter), the quick phrases, and
  * the nameplates over the scene. They draw views they are given (src/app/friends.ts decides what they say).
  */
+import { HURRY, noSecondAnswer } from '../touch/second';
 import { AttrSlot, el, hiddenFlag, hudButton, INTERACTIVE_ATTR, TextSlot, type Flag } from './dom';
 
 export interface TimeChipView {
@@ -127,30 +128,32 @@ const cap = (label: string | null): HTMLElement[] => (label === null ? [] : [el(
 /** The click of a finger comes a moment after it has lifted, ms. */
 const CLICK_AFTER = 150;
 
-/** Rebuilds `node` when what it says changes, but not under a finger: a button that is replaced while it is pressed hears no click. */
+/** Rebuilds `node` when what it says changes, but not a button of it under a finger: one that is replaced while it is pressed hears no click. */
 class Drawn<T> {
   private was = '';
-  private pressed = false;
+  private readonly down = new Set<number>();
   private until = -Infinity;
   constructor(
     private readonly node: HTMLElement,
     private readonly draw: (v: T) => HTMLElement[],
   ) {
-    node.addEventListener('pointerdown', () => {
-      // (It may lift elsewhere.)
-      const lifts = ['pointerup', 'pointercancel'];
-      const over = (): void => {
+    node.addEventListener('pointerdown', ({ target, pointerId }) => {
+      if (!(target as Element).closest('button')) return;
+      // (It may lift elsewhere, and another finger before it.)
+      const lifts = ['pointerup', 'pointercancel'] as const;
+      const over = (e: PointerEvent): void => {
+        if (e.pointerId !== pointerId) return;
         for (const type of lifts) window.removeEventListener(type, over);
-        this.pressed = false;
+        this.down.delete(pointerId);
         this.until = performance.now() + CLICK_AFTER;
       };
-      this.pressed = true;
+      this.down.add(pointerId);
       for (const type of lifts) window.addEventListener(type, over);
     });
     node.addEventListener('click', () => (this.until = -Infinity));
   }
   set(v: T): void {
-    if (this.pressed || performance.now() < this.until) return;
+    if (this.down.size > 0 || performance.now() < this.until) return;
     const key = JSON.stringify(v);
     if (key === this.was) return;
     this.was = key;
@@ -199,6 +202,8 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
             ...(r.flies ? [target] : []),
             ...(r.meet ? [hudButton([r.invited ? 'Invited' : MEET[r.meet].label], `fr-meet ${r.meet}`, MEET[r.meet].title(r.callsign), () => o.onMeet(r.id))] : []),
           ];
+          // (The lines change places, and say the same.)
+          for (const b of buttons) b.dataset['act'] = r.id;
           const row = el('div', 'fr-row', [
             el('div', 'fr-who', [el('b', '', [r.callsign]), el('span', `fr-when ${r.tone}`, [r.when])]),
             el('div', 'fr-what', [r.what]),
@@ -226,9 +231,19 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   const promptText = new TextSlot('');
   const yes = new TextSlot('');
   let promptId = '';
-  const accept = hudButton([el('b', '', [yes.node]), ...cap(o.keys.accept)], 'fr-yes', '', () => o.onAnswer(promptId, true));
+  /** The question that a finger came down on. */
+  let promptUnder: string | null = null;
+  const meant = noSecondAnswer();
+  const answer = (yes: boolean): void => {
+    const under = promptUnder;
+    promptUnder = null;
+    if ((under ?? promptId) === promptId && meant(promptId)) o.onAnswer(promptId, yes);
+  };
+  const accept = hudButton([el('b', '', [yes.node]), ...cap(o.keys.accept)], 'fr-yes', '', () => answer(true));
   accept.removeAttribute('title');
-  const prompt = el('div', 'panel fr-prompt', [el('div', 'fr-ask', [promptText.node]), el('div', 'fr-acts', [accept, hudButton(['Not now'], 'fr-no', 'Decline', () => o.onAnswer(promptId, false))])], { role: 'alertdialog' });
+  const answers = el('div', 'fr-acts', [accept, hudButton(['Not now'], 'fr-no', 'Decline', () => answer(false))]);
+  const prompt = el('div', 'panel fr-prompt', [el('div', 'fr-ask', [promptText.node]), answers], { role: 'alertdialog' });
+  prompt.addEventListener('pointerdown', () => (promptUnder = promptId));
   prompt.dataset['testid'] = 'prompt';
   const promptShow = hiddenFlag(prompt);
 
@@ -329,6 +344,8 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
       }
       promptShow.set(v.prompt !== null);
       if (v.prompt) {
+        // (A second tap at the last one does nothing here: the buttons are seen to come.)
+        if (v.prompt.id !== promptId) answers.animate?.([{ opacity: 0.3 }, { opacity: 1 }], HURRY.ms);
         promptId = v.prompt.id;
         promptText.set(v.prompt.text);
         yes.set(v.prompt.yes);
