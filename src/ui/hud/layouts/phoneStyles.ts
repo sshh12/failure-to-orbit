@@ -25,7 +25,7 @@ export const PHONE_CSS = /* css */ `
 .hud .ph-more { order: 1; flex: 0 0 calc(32 * var(--pt)); height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: calc(5 * var(--pt)); padding-bottom: calc(6 * var(--pt)); border-left: 1px solid rgba(170, 198, 235, 0.2); color: var(--accent); font-size: max(11px, calc(10.5 * var(--pt))); font-style: normal; font-weight: 600; line-height: 1.08; }
 .hud .ph-more::before { content: ''; width: calc(8 * var(--pt)); height: calc(8 * var(--pt)); border: solid var(--accent); border-width: 0 calc(2 * var(--pt)) calc(2 * var(--pt)) 0; transform: rotate(45deg); }
 .hud .ph-more::after { content: 'More'; }
-.hud:is(.ph-open, :has(:is(.fr-list, .fr-say):not([hidden]))) .ph-more::before { transform: translateY(calc(4 * var(--pt))) rotate(225deg); }
+.hud:is(.ph-open, :has(.fr-list:not([hidden]))) .ph-more::before { transform: translateY(calc(4 * var(--pt))) rotate(225deg); }
 .hud[data-kind] .ph-strip.lead { box-shadow: 0 0 0 3px rgba(85, 212, 255, 0.7); }
 
 /* ---------------------------------------------------------------- dial */
@@ -46,7 +46,7 @@ export const PHONE_CSS = /* css */ `
 .hud .ph-round.held .ph-here { display: none; }
 @keyframes ph-here { 0%, 15% { transform: none; opacity: 1; } 70% { transform: rotate(84deg); opacity: 1; } 85%, 100% { transform: rotate(84deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hud .ph-here { animation: none; } }
-.hud[data-form="tall"]:is(.ph-open, :has(:is(.fr-list, .fr-say):not([hidden]))) :is(.ph-dial, .ph-cards) { visibility: hidden; }
+.hud[data-form="tall"]:is(.ph-open, :has(.fr-list:not([hidden]))) :is(.ph-dial, .ph-cards) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- card of the guide, notes */
 /* (Their text has a size of its own: phone.ts.) */
@@ -137,10 +137,10 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form="tall"][data-short] .fr-line:nth-last-child(n + 2) { display: none; }
 
 /* ---------------------------------------------------------------- the sheet, and lists of the same place */
-.hud[data-form] :is(.ph-sheet, .fr-list, .fr-say) { left: var(--sx); top: var(--sy); right: auto; width: var(--sw); height: var(--sh); max-height: none; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgb(9, 13, 20); border: 1px solid rgba(120, 150, 190, 0.5); border-radius: calc(12 * var(--pt)); padding: calc(8 * var(--pt)); z-index: 6; }
+.hud[data-form] :is(.ph-sheet, .fr-list) { left: var(--sx); top: var(--sy); right: auto; width: var(--sw); height: var(--sh); max-height: none; pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgb(9, 13, 20); border: 1px solid rgba(120, 150, 190, 0.5); border-radius: calc(12 * var(--pt)); padding: calc(8 * var(--pt)); z-index: 6; }
 /* (Out of the column it is written in: the HUD's root holds what is fixed.) */
 /* (And seen while the card they may be written in is not.) */
-.hud[data-form] :is(.fr-list, .fr-say) { position: fixed; z-index: 7; visibility: visible; }
+.hud[data-form] .fr-list { position: fixed; z-index: 7; visibility: visible; }
 /* (All of the list goes under the thumb, but for the way out of it.) */
 .hud[data-form] .fr-list { gap: calc(6 * var(--pt)); }
 .hud[data-form] .fr-list > * { flex: none; }

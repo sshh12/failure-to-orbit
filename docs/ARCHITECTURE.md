@@ -175,21 +175,21 @@ mission is a script of `bots/`; the engine knows neither. A launch that is given
 
 ## 8. Whose it is
 
-Whoever acts is a **principal** (`src/universe/principal.ts`): an account's session, or one of its goals. Rights, quotas, friends and
-notices go by its account. A thing has an owner (an account, a crew, the world, nobody) and three levels: who may **use** it, **take**
-it, **edit** it; what it does not say is usual for its kind. `mayUse` in `src/core/rights.ts` is the only place where owners are
-compared, and one table in `src/universe/access.ts` says which deed asks for which. An owner named in a message is a wish: the server
-takes the asker or one of the asker's crews, never another. Crews are made and joined on the page, in the menu and in a flight, and the
-server tells each player the ships of others that they may fly beside their own.
+Whoever acts is a **principal** (`src/universe/principal.ts`): an account's session, or one of its goals. Rights, quotas and
+notices go by its account. A thing has an owner (an account, the world, nobody) and says for three acts whether they are its owner's
+alone or anyone's: to **use** it, **take** it, **edit** it. What it does not say is usual for its kind: anybody may dock with a craft, come
+aboard and ride along; only its owner flies, drives, tows or lifts it, until they let anyone. `mayUse` in `src/core/rights.ts` is the only
+place where owners are compared, on the server and on the page, and one table in `src/universe/access.ts` says which deed asks for which.
+Of two docked ships whoever is aboard may have the helm. What one makes is one's own: no message names an owner.
 
 **World things** (carriers, jets, jeeps at their stands) are formulas until somebody touches them, are vessels while they are
 used, and go home when nobody can see either end of it (W3). They are never anybody's.
 
-How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an account and
-its crews own. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
+How long a thing is kept is worked out from when its owner was last seen, never written down: one visit keeps everything an account
+owns. A structure nobody came back to for a year, a vehicle for 180 days, is **anybody's**: the first to take it owns it, and
 until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A universe that runs full takes what was
-left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it. What a crew
-owns counts for the member who gave it, and for the crew's lead once that member is out. Whoever gives a ship up scraps it for good;
+left behind, the longest left first. Over a quota a launch is refused with a list of what stands unused; nothing is removed for it.
+Whoever gives a ship up scraps it for good;
 one that is docked, or that somebody else sits in, stays and is nobody's.
 
 ## 9. Time in a shared universe
@@ -207,14 +207,14 @@ now. Never under thrust, in the air or between two bodies. What a pilot leaves b
 takes the whole **company**, all or none: what is docked, latched or riding, whoever is aboard, and friends on foot beside it.
 
 Ships touch only when they are at the same moment. A ship left coasting is solid to anyone who arrives after its last commit. **What rests
-is touched in the present**: ahead of live, parked things of others and of one's own crew are echoes, seen and not solid, and nobody goes
+is touched in the present**: ahead of live, parked things of others are echoes, seen and not solid, and nobody goes
 ahead from on top of one. Towns are solid at every moment (W1). Nothing tunnels through warp: every fast-forward is screened and drops to 1x before an encounter. The rules live
 in `src/universe/{timeRules,clockPlan,homecoming}.ts`. The engine also has meetings, ask-to-advance, hold and follow; the interface does
-not offer them.
+not offer them. Two accounts that agreed to be one party on one clock are **linked** (`src/universe/access.ts`): only these rules of time
+ask for it, never a right, and nothing on the page makes a link today.
 
-An invitation is a prompt on the other pilot's screen; accepting it is their own jump, screened as any other. A launch may start on the
-live clock or on the clock of a pilot who is flying: that is how a friend's link (`?join=<callsign>`) brings somebody to a friend who is
-ahead.
+Pilots find each other in the list of who is online. An invitation is a prompt on the other pilot's screen; accepting it is their own
+jump, screened as any other. Nobody jumps ahead from a pad: whoever wants to be with a friend who is ahead launches first and joins them then.
 
 Two pilots in one vessel are at one time. Neither jumps while the other is there and online: a Join is refused with who is docked, and
 they undock first. A warp needs the word of both, from the moment they dock to the moment they undock and not a second longer; until both
@@ -275,8 +275,8 @@ server shut meanwhile stays shut, whatever the lever on the page says.
 
 A pilot whose ship ended keeps being sent its island until they leave it or it closes: the page draws the others where the server has them.
 
-What pilots know of each other is the roster and the feed. There is no free text between players: phrases are chosen from
-`QUICK_PHRASES`. Public, slow-moving facts (who is online, the ship census, pad boards) are cacheable HTTP documents from the `pub`
+What pilots know of each other is the roster and the feed of what happened in the world. They send each other no words: only invitations
+to a time. Public, slow-moving facts (who is online, the ship census, pad boards) are cacheable HTTP documents from the `pub`
 module, not socket traffic.
 
 ## 11. Persistence
@@ -367,7 +367,7 @@ A page of a build the browser had before may be an old one from the edge or a re
 
 The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
 build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,
-no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way. The
+no simulation and no definitions: one signs in, sees ships, places and how many are online, and a launch holds its pad, while the rest is on its way. The
 scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
 behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
 journey is loaded in the same way before one gets there (W5).

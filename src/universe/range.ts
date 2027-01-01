@@ -180,7 +180,7 @@ export function tow(u: UniverseCore, rec: VesselRec, pad: Tow, tick: number, uns
     appeared(u, m, null);
     u.effect({ kind: 'towed', vesselId: m.id, from: { latitude: from.latitude, longitude: from.longitude }, to: { latitude: to.latitude, longitude: to.longitude }, tick: m.headTick });
     for (const c of m.crafts) {
-      const told = c.ownerId === null ? [] : ownersBehind(u, c.ownerId).filter((a) => sessionOf(u, a)?.connected);
+      const told = c.ownerId === null ? [] : ownersBehind(c.ownerId).filter((a) => sessionOf(u, a)?.connected);
       if (told.length === 0) continue;
       u.effect({ kind: 'notice', accountIds: told, notice: 'range', text: pad.said(c.name, Math.round(distance)), vesselIds: [m.id], untilUpMs: null });
     }

@@ -31,8 +31,9 @@
  */
 import type { CommandResult } from '../contracts/controls';
 import type { DefLibrary, SiteId } from '../contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type AssemblyView, type CensusEntry, type FeedEvent, type LaunchDelay, type LinkState, type LobbySummary, type MovedShip, type PadClass, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type SharedShip, type ShipRecord, type UniverseRules } from '../contracts/net';
-import type { ClientStores, CrewsState, LaunchQueueEntry, SeatResult, SpawnRequest, Store, UniverseCommands } from '../contracts/session';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type AssemblyView, type CensusEntry, type FeedEvent, type LaunchDelay, type LinkState, type LobbySummary, type MovedShip, type PadClass, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type UniverseRules } from '../contracts/net';
+import type { ClientStores, LaunchQueueEntry, SeatResult, SpawnRequest, Store, UniverseCommands } from '../contracts/session';
+import { DEFAULT_ACCESS } from '../contracts/things';
 import { presentableVehicleIds } from '../access/presentable';
 import { padOf, padsOf } from '../defs/sites';
 
@@ -257,9 +258,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     ships: new MenuStore<readonly ShipRecord[]>(opts.ships ?? []),
     removedShips,
     movedShips,
-    sharedShips: new MenuStore<readonly SharedShip[]>([]),
     shipSlots: new MenuStore<number>(opts.ships?.length ?? 0),
-    crews: new MenuStore<CrewsState | null>(null),
     assembly: new MenuStore<AssemblyView | null>(null),
     roster: new MenuStore<readonly RosterEntry[]>([]),
     rules: new MenuStore<UniverseRules>(rules),
@@ -292,7 +291,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     seq++;
     const vesselId = `menu-launch-${seq}`;
     held = { vesselId, craftName: request.name, until: time + rules.pads.reservationHold };
-    finish({ ok: true, vesselId, clockId: request.slot.kind === 'clock' ? request.slot.clockId : null });
+    finish({ ok: true, vesselId, clockId: null });
   };
   const publishQueue = (): void => {
     if (!waiting?.queued) return;
@@ -408,9 +407,15 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
         stores.ships.set(list);
         return null;
       }),
-    crew: () => command(() => null),
-    give: (craftId) => command(() => (ships().some((s) => s.craftId === craftId) ? null : 'That ship is not yours any more.')),
-    quick: () => undefined,
+    setAccess: (craftId, access) =>
+      command(() => {
+        const list = ships();
+        const i = list.findIndex((s) => s.craftId === craftId);
+        if (i < 0) return 'That ship is not yours any more.';
+        list[i] = { ...list[i]!, access };
+        stores.ships.set(list);
+        return null;
+      }),
   };
 
   return {
@@ -522,7 +527,7 @@ export function menuShipsFixture(defs: DefLibrary, nowWallMs: number): ShipRecor
   const day = 86400_000;
   const online = { atWallMs: null, rule: 'craftRetention', reasonText: 'Kept while its owner is online', protectedBy: null };
   // (`liftoffTick`, protocol 7: each of the three has left its pad; the fixture's ticks are all 0, its heads among them.)
-  const base = { padUntilTick: null, vehicleId, isAssembly: false, members: [], crew: 3, nodesSaved: 0, flownBy: null, headTick: 0, presence: 'solid' as const, liftoffTick: 0, damaged: null };
+  const base = { padUntilTick: null, vehicleId, isAssembly: false, members: [], crew: 3, nodesSaved: 0, flownBy: null, headTick: 0, presence: 'solid' as const, liftoffTick: 0, damaged: null, access: DEFAULT_ACCESS };
   const damaged = { cause: 'collision' as const, wallMs: nowWallMs - 26 * 3600_000 };
   return [
     { ...base, craftId: 'ship-1', vesselId: 'ship-1', name: 'Meridian 3', damaged, situation: 'orbiting', bodyId: home, orbit: { apoapsisAltitude: 412_000, periapsisAltitude: 398_000, inclination: 0.33 }, surface: null, deltaVRemaining: 4210, lastFlownWallMs: nowWallMs - 2 * 3600_000, expiry: online, nodesSaved: 2, sessionState: 'idle' },

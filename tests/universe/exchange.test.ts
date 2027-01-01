@@ -153,7 +153,7 @@ async function site(which: 'moon' | 'air' = 'moon', ships: readonly string[] = [
     towns,
     town,
     put(id, vehicle, owner, east, north, days = 0, full = 0, onNose) {
-      if (!rg.u.crews.has(owner)) rg.u.account(owner);
+      rg.u.account(owner);
       const made = (craftId: string, of: string, share: number): Vessel => {
         const craft = assembleVessel(defs, of, { stagesAlreadyFired: 0, craft: { craftId, ownerId: owner, joinedTick: 0, ids: seededCraftIds() } });
         for (const p of craft.parts) p.resources = (p.def.resources ?? []).map((r) => r.capacity * share);
@@ -400,7 +400,7 @@ describe('a line to a town', () => {
     s.put('works', 'works', 'ann', 0, APART, 0, 0.3);
     s.put('ann-ship', 'ship', 'ann', 0, -16);
     s.rg.seat('ann', 'ann-ship');
-    expect(said(s.ask('ann', { op: 'found', plan: 'row', at: null, name: 'First Light', owner: 'ann' }))).toBe('done');
+    expect(said(s.ask('ann', { op: 'found', plan: 'row', at: null, name: 'First Light' }))).toBe('done');
     expect(said(s.ask('ann', { op: 'anchor', vesselId: 'hub', settlement: null, slot: 'hub' }))).toBe('done');
     expect(said(s.ask('ann', { op: 'anchor', vesselId: 'works', settlement: null, slot: 'home' }))).toBe('done');
     const line = (): LineAnswer => s.line('ann-ship', 'ann', { host: { craft: 'hub', part: 'b' }, tank: { craft: 'works', part: 'hull' } });

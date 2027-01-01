@@ -8,12 +8,13 @@
  * its own nodes. The shell rebuilds a screen only when its key changes, and never under a pressed pointer or a
  * text field in use. No screen holds a number that is a rule, a pad count or a rate: they are read here.
  */
+import type { AccessLevel } from '@/core/contracts/assembly';
 import type { LaunchSiteDef } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type LobbySummary, type PadClass, type PadState, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
+import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { flyableShips, ownShips } from '@/core/crews';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { spanText } from '@/core/spans';
 import { byHand, hasKeys } from './dom/hands';
@@ -22,8 +23,7 @@ import { leaveOutcome, standingReady, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import type { MenuLibrary, MenuVehicle } from './library';
 import { delayWords } from './notices';
-import { findFriend, friendPad, friendSlot, friendWhen, friendWords, sitesIn } from './friend';
-import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, readyToBoard, recommendedPad, type PadRow, type VehicleFit } from './pads';
+import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, readyToBoard, recommendedPad, sitesIn, type PadRow, type VehicleFit } from './pads';
 import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
@@ -100,8 +100,8 @@ export interface Selection {
   /** The player has taken this pad on the page of the pads. */
   padTaken?: boolean;
   slot: SpawnSlot;
-  /** The friend this launch is to bring the player next to (their callsign): the pad and the time are theirs. */
-  friend: string | null;
+  /** Who may fly the craft beside its owner. */
+  lends: AccessLevel;
   craftName: string;
   startView: 'chase' | 'cockpit';
   /** The ship My Ships has selected. */
@@ -485,22 +485,6 @@ function lobbyLine(ctx: ScreenCtx, l: LobbySummary): string {
   return `${num(ctx, l.flying)} flying · ships kept ${isNever(rules.expiry.craftRetention) ? 'for ever' : spanOf(ctx, rules.expiry.craftRetention)}`;
 }
 
-/** The link that brings a friend next to this pilot, on the clipboard; shown where the browser does not copy it. */
-export function inviteFriends(ctx: ScreenCtx): void {
-  const { friends, identity } = ctx.deps;
-  const callsign = identity?.callsign() ?? null;
-  if (!friends) return;
-  if (callsign === null) {
-    ctx.note('Choose a callsign first: press Launch');
-    return;
-  }
-  const link = friends.link(callsign);
-  friends.copy(link).then(
-    () => ctx.note('Link copied. Whoever opens it launches next to you.'),
-    () => ctx.modal({ name: 'inviteLink', title: 'Invite friends', body: ['Send this link to your friends. Whoever opens it launches next to you.'], field: { label: 'Your link', value: link, maxLength: 400 }, primary: { text: 'Done', run: () => null } }),
-  );
-}
-
 /** To the first pad of the first site, as somebody who only looks. */
 function lookAround(ctx: ScreenCtx): void {
   const site = sitesIn(ctx.deps.defs)[0];
@@ -511,17 +495,15 @@ function lookAround(ctx: ScreenCtx): void {
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(deps.defs.shown);
-  const idleShips = () => ownShips(deps.lobby.stores).filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
+  const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
   /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
-  const aboard = () => flyableShips(deps.lobby.stores).find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
+  const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
   const mine = closed === null ? aboard() : null;
   const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
   const idle = idleShips();
   const lobbies = deps.lobby.stores.presence.get().lobbies;
-  const callsign = deps.friends?.join ?? null;
-  const friend = callsign !== null ? card(ctx, 'join-friend', 'hub-launch', '', `Fly with ${callsign}`, '', () => ((ctx.sel.friend = callsign), ctx.startLive()), back ? 'sh-small' : 'sh-lead', closed) : null;
-  const launch = card(ctx, 'launch', friend ? null : 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ((ctx.sel.friend = null), ctx.startLive()), back || friend ? 'sh-small' : 'sh-lead', closed);
+  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), back ? 'sh-small' : 'sh-lead', closed);
   const resumeText = idle[0] ? null : 'No ship yet. A ship you fly is kept here.';
   const resume = card(ctx, 'resume', 'hub-resume', '', 'Resume', '', () => ctx.send({ type: 'tab', tab: 'ships' }), 'sh-small', closed !== null && idle.length > 0 ? 'Your ships wait until the universe is back.' : resumeText);
   const practice = card(ctx, 'practice', 'hub-practice', 'Offline', 'Practice', 'Your own pads, no network. Nothing is kept.', () => ctx.startPractice(), 'sh-small', deps.practice ? null : 'This page offers no Practice.');
@@ -531,7 +513,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx)), deps.crews ? button('crews', 'Crews', () => deps.crews!.open()) : null, deps.spectate ? button('look-around', 'Look around', () => lookAround(ctx)) : null) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.spectate ? el('div', 'sh-btns', button('look-around', 'Look around', () => lookAround(ctx))) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();
@@ -542,13 +524,6 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     const told = up || deps.lobby.stores.link.get().state === 'queued';
     const word = lobbyWord(deps.lobby.stores, deps.identity);
     const open = word === null || word === 'open';
-    if (friend && callsign !== null) {
-      // (Who is online is told to a pilot with a callsign only.)
-      const known = deps.identity?.callsign() != null;
-      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs, up) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft. If they are online, you launch next to them.' };
-      setText(friend.kicker, words.where);
-      if (friend.root.getAttribute('aria-disabled') !== 'true') setText(friend.text, words.what);
-    }
     for (const { id, parts } of lobbyRows) {
       const l = deps.lobby.stores.presence.get().lobbies.find((x) => x.id === id);
       if (!l) continue;
@@ -565,7 +540,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     bar: 'tabs',
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     // With the live flow closed the focus starts where the player can go: Practice.
-    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : friend ? 'join-friend' : 'launch',
+    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : 'launch',
     hero: () => ({ subject: 'earth' }),
     key: () => `${liveClosedReason(ctx) ?? ''}|${aboard()?.vesselId ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
     live,
@@ -724,27 +699,13 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     ctx.sel.exploded = false;
     ctx.rebuild();
   };
-  const friend = inDeploy && !ctx.practice ? ctx.sel.friend : null;
-  /** A launch to a friend: the pad is chosen for the player, next to them; false when no pad takes the craft. */
-  const withFriend = (v: MenuVehicle): boolean => {
-    if (friend === null) return false;
-    const { cls, fit } = classOfVehicle(ctx, v);
-    const { stores } = ctx.session;
-    const to = friendPad(deps.defs, findFriend(stores.roster.get(), friend), stores.pads.get(), cls, liveTickOf(ctx), fit);
-    if (!to) return false;
-    ctx.sel.siteId = to.site;
-    ctx.sel.padId = to.pad;
-    ctx.spawn.acknowledge();
-    return true;
-  };
   const goOn = (v: MenuVehicle): void => {
     ctx.sel.vehicleId = v.id;
     if (byHand()) {
       ctx.send(inDeploy ? { type: 'home' } : { type: 'tab', tab: 'play' });
       return;
     }
-    if (!inDeploy) ctx.sel.friend = null;
-    if (inDeploy) ctx.send({ type: 'step', step: withFriend(v) ? 'briefing' : 'pad' });
+    if (inDeploy) ctx.send({ type: 'step', step: 'pad' });
     else if (liveOpen) ctx.startLive();
     else ctx.startPractice();
   };
@@ -771,7 +732,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     building > 0 ? el('p', 'sh-note', el('b', '', `${num(ctx, building)} more craft`), building === 1 ? ' is being built.' : ' are being built.') : null,
     detail,
   );
-  const main = el('div', 'sh-rail-body', titles(inDeploy ? 'Choose a craft' : 'Hangar', inDeploy && ctx.practice ? 'Practice · offline' : friend !== null ? `To fly with ${friend}` : null), body);
+  const main = el('div', 'sh-rail-body', titles(inDeploy ? 'Choose a craft' : 'Hangar', inDeploy && ctx.practice ? 'Practice · offline' : null), body);
   const chosen = (): MenuVehicle | undefined => vehicles.find((x) => x.id === ctx.sel.vehicleId);
   const toggle = (): void => {
     ctx.sel.exploded = !ctx.sel.exploded;
@@ -788,7 +749,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   };
   paintToggle();
   strip?.offer(drawn());
-  const go = v0 ? primary('vehicle-go', byHand() ? 'Take this craft' : inDeploy ? (friend !== null ? 'To the briefing' : 'Choose a pad') : liveOpen ? 'Launch this craft' : 'Practise with this craft', vehicleTitle(ctx, v0), () => goOn(chosen() ?? v0), deps.keys.label('Enter'), canGo || byHand() ? null : (liveClosedReason(ctx) ?? '')) : null;
+  const go = v0 ? primary('vehicle-go', byHand() ? 'Take this craft' : inDeploy ? 'Choose a pad' : liveOpen ? 'Launch this craft' : 'Practise with this craft', vehicleTitle(ctx, v0), () => goOn(chosen() ?? v0), deps.keys.label('Enter'), canGo || byHand() ? null : (liveClosedReason(ctx) ?? '')) : null;
   const turn = (t: number, z: number): (() => boolean) => () => (chosen() && drawn() ? (deps.intent({ kind: 'turntable', turn: t, zoom: z }), true) : false);
   const turner = byHand() ? turnedByHand((t, z) => turn(t, z)()) : null;
   return {
@@ -896,9 +857,7 @@ function refusalCard(ctx: ScreenCtx, phase: Extract<SpawnPhase, { kind: 'refused
       () => {
         ctx.sel.siteId = alt.site;
         ctx.sel.padId = alt.pad;
-        // (The time offered with the pad stands, a friend's or not.)
         ctx.sel.slot = alt.slot;
-        ctx.sel.friend = null;
         ctx.spawn.acknowledge();
         ctx.send({ type: 'step', step: 'briefing' });
         ctx.rebuild();
@@ -1081,7 +1040,6 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
           ctx.sel.siteId = site.id;
           ctx.sel.padId = usable[0]!.padId;
           ctx.sel.slot = { kind: 'cohort', tick: cohortTick };
-          ctx.sel.friend = null;
           ctx.spawn.acknowledge();
           ctx.send({ type: 'step', step: 'briefing' });
         })
@@ -1220,6 +1178,28 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
 
 // ---------------------------------------------------------------------------------------------- briefing
 
+/** "Only me" or "Anyone": who flies a ship of the player's. `shut`: it cannot be changed now. */
+export function lendChoice(now: () => AccessLevel, choose: (to: AccessLevel) => void): { root: HTMLElement; show(shut?: boolean): void } {
+  const choices = (['owner', 'anyone'] as const).map((to) => {
+    const b = focusable(el('button', 'sh-seg-b', to === 'owner' ? 'Only me' : 'Anyone'), `lend-${to}`, () => {
+      if (to !== now()) choose(to);
+      show();
+    });
+    return { to, b };
+  });
+  const show = (shut = false): void => {
+    for (const { to, b } of choices) {
+      b.setAttribute('aria-pressed', String(to === now()));
+      b.setAttribute('aria-disabled', String(shut));
+    }
+  };
+  show();
+  return { root: el('div', 'sh-seg', ...choices.map(({ b }) => b)), show };
+}
+
+/** What a launch says of it. (Practice has nobody to lend to.) */
+export const lent = ({ sel, practice }: ScreenCtx): Pick<SpawnRequest, 'access'> => (practice || sel.lends === 'owner' ? {} : { access: { ...DEFAULT_ACCESS, take: sel.lends } });
+
 export function briefingScreen(ctx: ScreenCtx): ScreenView {
   const { deps, sel } = ctx;
   const vehicle = deps.defs.vehicles[sel.vehicleId ?? ''];
@@ -1230,9 +1210,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   }
   const rules = rulesOf(ctx);
   const itsName = shortName(vehicle);
-  const friend = (): RosterEntry | null => (sel.friend === null ? null : findFriend(ctx.session.stores.roster.get(), sel.friend));
-  const slotNow = (): SpawnSlot => (sel.friend === null || ctx.practice ? sel.slot : friendSlot(friend()));
-  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: slotNow(), name: sel.craftName.trim().slice(0, NAME_MAX).trim() || itsName });
+  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: sel.slot, name: sel.craftName.trim().slice(0, NAME_MAX).trim() || itsName, ...lent(ctx) });
   const name = el('input', 'sh-field');
   name.value = sel.craftName || itsName;
   name.maxLength = NAME_MAX;
@@ -1278,6 +1256,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     phase.kind === 'refused' ? refusalCard(ctx, phase) : null,
     el('label', 'sh-fieldset', el('span', 'sh-label', ctx.practice ? 'Name your craft' : 'Name your craft · everyone sees it'), name),
     vehicle.crew.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Crew'), el('p', 'sh-body', vehicle.crew.map((c) => c.name).join(' · '))) : null,
+    ctx.practice ? null : el('div', 'sh-group', el('div', 'sh-label', 'Who may fly it'), lendChoice(() => sel.lends, (to) => (sel.lends = to)).root),
     vehicle.cockpit ? el('div', 'sh-group', el('div', 'sh-label', 'You start'), views) : el('div', 'sh-group', el('div', 'sh-label', 'You start'), el('p', 'sh-body', 'Outside: this craft has no cabin.')),
     el('div', 'sh-group', el('div', 'sh-label', 'When'), when),
     onPadGroup,
@@ -1314,26 +1293,12 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   const launch = primary('launch-commit', 'Launch', pad.name, () => ctx.launch(request()), deps.keys.label('Enter'), closed);
   // The other way to have this craft on this pad: stood ready with nobody aboard, for whoever is named.
   const standReady = (): void => {
-    let access: BoardAccess = 'owner';
-    const who = el('div', 'sh-seg');
-    const choices = (['owner', 'crew', 'anyone'] as const).map((a) => {
-      const b = focusable(el('button', 'sh-seg-b'), `access-${a}`, () => {
-        access = a;
-        paint();
-      });
-      b.textContent = a === 'owner' ? 'Only me' : a === 'crew' ? 'My linked pilots' : 'Anyone';
-      who.append(b);
-      return { a, b };
-    });
-    const paint = (): void => {
-      for (const { a, b } of choices) b.setAttribute('aria-pressed', String(a === access));
-    };
-    paint();
+    let access = sel.lends;
     const r = request();
     ctx.modal({
       name: 'standReady',
       title: `Stand it ready on ${pad.name}?`,
-      body: [`It stands on the pad with nobody aboard for ${spanOf(ctx, rules.pads.preparedStay)} at a time. When launches wait for the pad you are told, and have ${spanOf(ctx, rules.pads.preparedNotice)} to board it.`, el('div', 'sh-group', el('div', 'sh-label', 'Who may board it'), who)],
+      body: [`It stands on the pad with nobody aboard for ${spanOf(ctx, rules.pads.preparedStay)} at a time. When launches wait for the pad you are told, and have ${spanOf(ctx, rules.pads.preparedNotice)} to board it.`, el('div', 'sh-group', el('div', 'sh-label', 'Who may board it'), lendChoice(() => access, (to) => (access = to)).root)],
       primary: {
         text: 'Stand it ready',
         run: async () => {
@@ -1354,8 +1319,8 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     if (!ctx.practice && closed === null) foot.append(el('div', 'sh-btns', button('stand-ready', 'Stand it ready for later', standReady)));
   }
   const live = (): void => {
-    const slot = slotNow();
-    setText(when, sel.friend !== null && !ctx.practice ? friendWhen(sel.friend, friend(), ctx.linkUp()) : slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
+    const { slot } = sel;
+    setText(when, slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.`);
     const own = ownOnPad();
     onPadGroup.hidden = own === null;
     setText(onPadLine, own !== null ? launchOverOwnCraft(clipText(own, 24)) : '');

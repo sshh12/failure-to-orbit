@@ -51,7 +51,7 @@ function moduleAt(body: string, kind: string, craft: string, east: number, north
 
 /** Ten streets of ten, a dozen metres from one to the next. */
 const townOn = (body: string): SettlementDoc => ({
-  format: 1, id: 'town', name: 'First Light', body, revision: 7, plan: null, site: { id: null, ...ORIGIN }, owner: 'crew', access: moduleOfClass('module-hab', 'x', 'x').access, links: [], claims: [],
+  format: 1, id: 'town', name: 'First Light', body, revision: 7, plan: null, site: { id: null, ...ORIGIN }, owner: 'ann', access: moduleOfClass('module-hab', 'x', 'x').access, links: [], claims: [],
   modules: Array.from({ length: 100 }, (_, i) => moduleAt(body, KINDS[i % 5]!, `m${i}`, 12 * (i % 10), 12 * Math.floor(i / 10))),
 });
 

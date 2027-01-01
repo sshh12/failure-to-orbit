@@ -158,7 +158,7 @@ a game that did not say whom it ran for stand at the end of the line as "not tol
 goal not arrive:* `GOALS` lists the last that failed with the reason; `/ops/goal/<id>` has its record, its last fifty lines and the row of
 its ship. *Why can nobody get in:* `WHO IS IN` says so when the load keeps the door shut. Every trigger stands beside its threshold,
 `MET` where it is past it. What was done is counted from midnight UTC or the start of the process; the log keeps all of it, one line
-each: `home`, `home-refused`, `tow`, `range-warning`, `range-destroyed`, `goal`, `goal-over`, `claim`, `crew`, `roster-out`, `roster-home`,
+each: `home`, `home-refused`, `tow`, `range-warning`, `range-destroyed`, `goal`, `goal-over`, `claim`, `roster-out`, `roster-home`,
 `allowance`, `admission-shut`, `admission-open`, `deploy-wait`, `deploy-wait-over`.
 
 **The door follows the load.** With one pass in twenty at 16 ms or more, or four fifths of the memory limit held, nobody new is let in:

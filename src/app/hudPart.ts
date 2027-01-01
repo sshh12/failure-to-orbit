@@ -50,17 +50,13 @@ export function createHudPart(g: GameScene): HudPart {
 
   const thumbs = createThumbs(g, !onMenuPath);
   const friendsHud = createFriendsHud({
-    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt'), address: keyFor('toggleNavballMode') },
+    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt') },
     timeRules: TIME_RULES,
     onList: (open) => g.embodiment?.friends.openList(open),
     onTarget: (id) => g.embodiment?.friends.aimAt(id),
     onMeet: (id) => g.embodiment?.friends.meet(id),
     onHome: () => g.embodiment?.friends.goHome(),
-    onInviteLink: () => g.embodiment?.friends.copyLink(),
-    onCrews: () => g.embodiment?.friends.openCrews(),
     onAnswer: (id, accept) => g.embodiment?.friends.answer(id, accept),
-    onPhrase: (index) => g.embodiment?.friends.say(index),
-    onPhraseTo: () => g.embodiment?.friends.sayTo(),
     onClearTarget: () => g.embodiment?.friends.clearTarget(),
     onPorts: () => g.embodiment?.friends.aimAtPort(),
   });
@@ -187,7 +183,7 @@ export function createHudPart(g: GameScene): HudPart {
       const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
       // (On a phone what opens covers half the picture, and controls come back as it shuts: not a frame later.)
-      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${embodiment?.friends.view?.phrases != null} ${thumbs.held ? thumbs.places.length : 0}`;
+      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${thumbs.held ? thumbs.places.length : 0}`;
       const others = thumbs.held && opened !== lately;
       lately = opened;
       if (hud.visible && (others || g.frames % OBSTACLE_INTERVAL === 0)) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];

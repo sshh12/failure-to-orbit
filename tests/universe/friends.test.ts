@@ -144,29 +144,6 @@ describe('an invitation', () => {
   });
 });
 
-describe('a launch at a friend\'s time', () => {
-  it('seats a stranger on the pad on the clock of a pilot who is ahead, once a minute, and says so when nobody is there any more', async () => {
-    const rg = await pair();
-    goAhead(rg, 'bob', 1200);
-    const site = Object.values(rg.defs.sites).find((s) => s.bodyId === rg.earth && s.pads.filter((p) => p.class === 'light').length >= 2)!;
-    const pads = site.pads.filter((p) => p.class === 'light');
-    const clockId = clockOf(rg, 'bob').id;
-    const launch = (account: string, pad: number) => {
-      if (!rg.u.pilots.has(account)) rg.u.connect(account, account.toUpperCase());
-      return rg.u.spawn(account, 1, { vehicleId: LIGHT_FACTS.vehicleId, name: 'Finch', site: site.id, pad: pads[pad]!.id, slot: { kind: 'clock', clockId } }, LIGHT_FACTS);
-    };
-    expect(launch('cat', 0)).toMatchObject({ state: 'seated', clockId });
-    expect(tickGap(rg, 'cat', 'bob')).toBe(0);
-    expect(rg.u.leave('cat')).toMatchObject({ ok: true });
-    expect(launch('cat', 1)).toMatchObject({ state: 'refused', reason: expect.stringMatching(/^You joined somebody a moment ago/) });
-    // Everybody has left that time: it is a time like any other again.
-    expect(rg.u.leave('bob')).toMatchObject({ ok: true });
-    rg.wait(120);
-    expect(rg.u.clocks.has(clockId)).toBe(false);
-    expect(launch('dan', 1)).toMatchObject({ state: 'refused', reason: 'Nobody is at that time any more' });
-  });
-});
-
 describe("the lobby's news", () => {
   it('tell who came online, launched and reached orbit: once each, and not at the start of a server or for a link that blinks', async () => {
     const rg = await pair();

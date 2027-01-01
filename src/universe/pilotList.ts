@@ -22,8 +22,8 @@ export interface PilotFacts extends Omit<RosterEntry, 'timeOffset' | 'aboard'> {
 }
 
 /** A craft as another pilot is told of it: "HERON's Kestrel", or its name alone when it is nobody's or the listener's own. */
-export function craftText(u: Pick<Universe, 'callsignOf' | 'crews'>, craft: { ownerId: string | null; name: string }, listener: string | null = null): string {
-  return craft.ownerId === null || craft.ownerId === listener || u.crews.has(craft.ownerId) ? craft.name : `${u.callsignOf(craft.ownerId)}'s ${craft.name}`;
+export function craftText(u: Pick<Universe, 'callsignOf'>, craft: { ownerId: string | null; name: string }, listener: string | null = null): string {
+  return craft.ownerId === null || craft.ownerId === listener ? craft.name : `${u.callsignOf(craft.ownerId)}'s ${craft.name}`;
 }
 
 /** Height above the body's reference radius below which there is air, or ground to hit, m. */

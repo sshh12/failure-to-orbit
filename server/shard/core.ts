@@ -959,7 +959,7 @@ export class ShardCore {
     const facts = r.load?.length ? ladenFacts(this.deps.defs, this.deps.defs.vehicles[r.vehicle]!, r.load, bare) : bare;
     if (typeof facts === 'string') return facts;
     // (No pad named: the smallest that is free and takes it.)
-    return { request: { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name, ...(r.owner !== undefined ? { owner: r.owner } : {}), ...(r.access ? { access: r.access } : {}), ...(r.load?.length ? { load: r.load } : {}) }, facts };
+    return { request: { vehicleId: r.vehicle, site: r.site, pad: r.pad ?? '', slot: r.slot, name: r.name, ...(r.access ? { access: r.access } : {}), ...(r.load?.length ? { load: r.load } : {}) }, facts };
   }
 
   private launch(s: ShardSession, m: EnterMessage, r: LaunchRequest): void {
@@ -1016,10 +1016,9 @@ export class ShardCore {
       this.dir.shipsDue(s.n);
       return answer.ok ? this.answer(s, m.cmdId, null, null, ask.op.op === 'found' ? answer.settlement : undefined) : this.answer(s, m.cmdId, answer.reason);
     }
-    if (ask.kind === 'thing' || ask.kind === 'crew' || ask.kind === 'claim') {
+    if (ask.kind === 'thing' || ask.kind === 'claim') {
       const done = this.dir.manage(s.accountId, ask);
       if (done.ok && ask.kind === 'claim') this.deed('claim', { by: s.accountId, craft: ask.craft });
-      if (done.ok && ask.kind === 'crew') this.deed('crew', { by: s.accountId, crew: ask.crew, ask: Object.keys(ask).filter((k) => k !== 'kind' && k !== 'crew') });
       this.host.settle();
       this.dir.shipsDue(s.n);
       return this.answer(s, m.cmdId, done.ok ? null : done.reason);
@@ -1201,9 +1200,6 @@ export class ShardCore {
       }
       case 'target':
         this.dir.setTarget(s.accountId, m.ref === null ? null : m.ref.kind === 'vessel' ? m.ref.id : m.ref.kind === 'port' ? m.ref.vesselId : null);
-        return;
-      case 'quick':
-        this.dir.quick(s.n, m.phrase, m.toAccountId);
         return;
       case 'subscribe':
         this.dir.subscribe(s.n, m.change);

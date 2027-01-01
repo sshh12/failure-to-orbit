@@ -2,9 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { WORLD_OWNER } from '@/core/contracts/ids';
-import type { Crew } from '@/core/contracts/things';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
-import { crewsOf, editCraft, may, type Deed } from '@/universe/access';
+import { editCraft, may, type Deed } from '@/universe/access';
 import { anchorCraft, expiryOf, isClaimable, placeRefusal, slotRefusal, slotsUsed, takeOver } from '@/universe/keep';
 import { MemoryStorage } from '@/universe/memory';
 import { admitLaunch, padsOf } from '@/universe/pads';
@@ -45,7 +44,6 @@ const allowed = (rg: Rig, who: string, deed: Deed, id: string): boolean => {
   return may(rg.u, who, deed, rec, rec.crafts[0]!);
 };
 const orbit = (rg: Rig, i: number) => circular(rg.mu, 8_000_000 + i * 40_000, 0.3, i);
-const crew = (id: string, ...members: string[]): Crew => ({ format: 1, id, name: id, members: Object.fromEntries(members.map((m) => [m, 'member' as const])), invited: {} });
 
 /** The server was down for a while. */
 function down(rg: Rig, seconds: number): void {
@@ -53,10 +51,8 @@ function down(rg: Rig, seconds: number): void {
   const stored = rg.storage.read()!;
   rg.time.down(seconds * 1000);
   const storage = new MemoryStorage(Infinity, stored);
-  const { crews } = rg.u;
   rg.u = restoreUniverse({ defs: rg.defs, system: rg.system, rules: rg.u.rules, time: rg.time, storage, epochTick: EPOCH }, stored);
   rg.storage = storage;
-  rg.u.crews = crews;
   rg.u.restarted(false);
 }
 
@@ -117,19 +113,17 @@ describe('a rover somebody left', () => {
 });
 
 describe('what a visit keeps', () => {
-  it('a town whose crew looks in once a year stands after ten years, and is anybody\'s a year after the last of them', async () => {
+  it('a town whose owner looks in once a year stands after ten years, and is anybody\'s a year after the last visit', async () => {
     const rg = await rig();
-    rg.u.crews = crewsOf([crew('crew-1', 'ann', 'bob')]);
     const structure = Object.values(rg.defs.vehicles).find((v) => v.kind === 'structure')!.id;
     const town = Array.from({ length: 12 }, (_, i) => `module-${i}`);
-    town.forEach((id, i) => parked(rg, id, 'crew-1', i * 30, structure));
+    town.forEach((id, i) => parked(rg, id, 'ann', i * 30, structure));
     for (let year = 0; year < 10; year++) {
-      // (One of them, in turn.)
-      visit(rg, year % 2 ? 'ann' : 'bob');
+      visit(rg, 'ann');
       for (let week = 0; week < 52; week++) expect(later(rg, 7 * DAY)).toEqual([]);
       expect(town.map((id) => allowed(rg, 'eve', 'part', id))).toEqual(town.map(() => false));
     }
-    expect(town.map((id) => ownerOf(rg, id))).toEqual(town.map(() => 'crew-1'));
+    expect(town.map((id) => ownerOf(rg, id))).toEqual(town.map(() => 'ann'));
     expect(allowed(rg, 'ann', 'part', town[0]!)).toBe(true);
     expect(later(rg, 3 * DAY)).toEqual([]);
     expect(town.every((id) => rg.u.vessels.has(id) && allowed(rg, 'eve', 'part', id))).toBe(true);
@@ -363,16 +357,15 @@ describe('how much one account may have', () => {
     expect(slotsUsed(rg.u, 'ann')).toBe(1);
   });
 
-  it('modules count for themselves, and what is given to a crew for whoever gave it', async () => {
+  it('modules count for themselves, and ships for their owner, whoever may fly them', async () => {
     const rg = await rig(rulesWith({ expiry: { shipSlots: 2, structureSlots: 1 } }));
-    rg.u.crews = crewsOf([crew('crew-1', 'ann', 'bob')]);
     const structure = Object.values(rg.defs.vehicles).find((v) => v.kind === 'structure')!.id;
     parked(rg, 'module', 'ann', 0, structure);
     expect(slotRefusal(rg.u, 'ann', structure)).toMatch(/structure slots are in use/);
     expect(slotRefusal(rg.u, 'ann', 'jeep')).toBeNull();
     for (const id of ['one', 'two']) {
       parked(rg, id, 'ann');
-      expect(editCraft(rg.u, 'ann', id, { owner: 'crew-1' }).ok).toBe(true);
+      expect(editCraft(rg.u, 'ann', id, { access: { use: 'anyone', take: 'anyone', edit: 'owner' } }).ok).toBe(true);
     }
     expect(slotRefusal(rg.u, 'ann', 'jeep')).toMatch(/ship slots are in use/);
     expect(slotRefusal(rg.u, 'bob', 'jeep')).toBeNull();
@@ -468,22 +461,21 @@ describe('a universe that runs full', () => {
 describe('a craft that changes hands where it stands', () => {
   it('is its new owner\'s in what is stored of it, and after the server was started again', async () => {
     const rg = await hostRig();
-    rg.u.crews = crewsOf([crew('crew-1', 'ann', 'bob')]);
-    for (const [i, id] of ['given', 'taken', 'left'].entries()) stand(rg, id, 'ann', i * 100, 0, 0, FERRY);
+    for (const [i, id] of ['lent', 'taken', 'left'].entries()) stand(rg, id, 'ann', i * 100, 0, 0, FERRY);
     await rg.fly(5);
     await rg.restore();
-    rg.u.crews = crewsOf([crew('crew-1', 'ann', 'bob')]);
     rg.u.account('eve');
-    expect(editCraft(rg.u, 'ann', 'given', { owner: 'crew-1', name: 'Mule' }).ok).toBe(true);
+    const lent = { use: 'anyone', take: 'anyone', edit: 'owner' } as const;
+    expect(editCraft(rg.u, 'ann', 'lent', { access: lent, name: 'Mule' }).ok).toBe(true);
     const taking = takeOver(rg.u, rg.u.vessel('taken')!, 'eve');
     expect(taking.ok).toBe(true);
     expect(rg.u.abandon('ann', 'left')).toBe(true);
     await rg.fly(5);
     await rg.restore();
     const whose = (id: string) => [rg.u.row(id)!.crafts[0]!.ownerId, rg.host.vesselOf(id)!.vessel.crafts[0]!.ownerId];
-    expect(whose('given')).toEqual(['crew-1', 'crew-1']);
+    expect(whose('lent')).toEqual(['ann', 'ann']);
     expect(whose('taken')).toEqual(['eve', 'eve']);
     expect(whose('left')).toEqual([null, null]);
-    expect(rg.u.row('given')!.crafts[0]!.name).toBe('Mule');
+    expect(rg.u.row('lent')!.crafts[0]).toMatchObject({ name: 'Mule', access: lent });
   });
 });

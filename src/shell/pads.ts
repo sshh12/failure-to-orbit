@@ -10,6 +10,10 @@ import { TICKS_PER_SECOND, type PadClass, type PadState, type ShipRecord, type U
 import type { LaunchSiteDef } from '@/core/contracts/defs';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { padLimitsOf, padsOf } from '@/core/defs/sites';
+import type { MenuLibrary } from './library';
+
+/** The launch sites in the order the menu lists them (by name). */
+export const sitesIn = (defs: Pick<MenuLibrary, 'sites'>): LaunchSiteDef[] => Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
 
 /** Classes from the smallest to the largest: the order in which a pad hosts "its class and anything smaller". */
 export const PAD_CLASSES: readonly PadClass[] = ['light', 'medium', 'heavy'];

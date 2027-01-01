@@ -35,10 +35,9 @@ import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { LaunchDelay, PadClass, PadState } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import { padLimitsOf, padLocationOf } from '@/core/defs/sites';
-import { ownerAsked } from '@/core/rights';
-import { linked, ownersBehind } from './access';
+import { ownersBehind } from './access';
 import { upMsAtTick } from './clock';
-import { cohortClock, planClock, wake } from './clockPlan';
+import { cohortClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { capAllowsLaunch, sweep, sweepDue } from './keep';
 import { uprightFoot } from './footprint';
@@ -50,7 +49,6 @@ import { clearForLaunch, clearWreckage, inKeepOut, mountBlocked, mountWait, reco
 import { TPS, ticksOf, type ClockRec, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
 import { removeVessel } from './removal';
 import { endSeat, takeSeat } from './sessions';
-import { joinWait } from './solid';
 import { timerKind } from './timers';
 import { PadTimetable, intervalName, type PadInterval } from './timetable';
 
@@ -113,19 +111,14 @@ export function usablePads(u: UniverseCore, siteId: string, facts: VehicleFacts)
 
 export const cycleTicks = (u: UniverseCore): number => ticksOf(u.rules.pads.meanCycle);
 
-/** The clock of a slot: the live clock, the cohort clock of the bucket a tick falls in, or a named clock somebody is on; null when the slot does not exist. */
+/** The clock of a slot: the live clock, or the cohort clock of the bucket a tick falls in; null when the slot does not exist. */
 function clockOfSlot(u: UniverseCore, slot: SpawnSlot): ClockRec | null {
   if (slot.kind === 'live') return u.live;
   const t = u.rules.time;
-  if (slot.kind === 'cohort') {
-    const bucket = ticksOf(t.cohortBucket);
-    const k = Math.round((slot.tick - u.liveTick()) / bucket);
-    if (k < 0 || k * t.cohortBucket > t.cohortHorizon) return null;
-    return cohortClock(u, k);
-  }
-  const clock = u.clockOf(slot.clockId) ?? null;
-  if (!clock) return null;
-  return clock.kind === 'live' || clock.kind === 'cohort' || clock.members.size > 0 ? clock : null;
+  const bucket = ticksOf(t.cohortBucket);
+  const k = Math.round((slot.tick - u.liveTick()) / bucket);
+  if (k < 0 || k * t.cohortBucket > t.cohortHorizon) return null;
+  return cohortClock(u, k);
 }
 
 /** A pad that has a slot free for the vehicle at `tick` on its timetable, the requested pad first; null when every one is taken. */
@@ -533,15 +526,8 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, accountId
  * vessel from here (its document under its first tick goes), its hold counted from the seat; else one is booked now.
  */
 function seatOnPad(u: UniverseCore, pilot: PilotRec, pad: PadRec, clock: ClockRec, tick: number, request: SpawnRequest, facts: VehicleFacts, booked: PadInterval | null = null): VesselRec {
-  // (She flew on while she waited: now that her ship is there she goes to it. A clock of her own does not end between the two; a
-  // flight begins at 1x, whatever the last one ran at.)
-  if (pilot.vesselId !== null) {
-    endSeat(u, pilot.principal, true, clock);
-    if (clock.kind !== 'live' && clock.kind !== 'cohort' && clock.members.size === 0) {
-      clock.requestedRate = 1;
-      planClock(u, clock, tick, false);
-    }
-  }
+  // (She flew on while she waited: now that her ship is there she goes to it.)
+  if (pilot.vesselId !== null) endSeat(u, pilot.principal, true);
   const rec = standOnPad(u, pad, tick, pilot.accountId, request.name, facts, request);
   let interval: PadInterval;
   if (booked !== null) {
@@ -616,7 +602,7 @@ function seatWarmed(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   if (u.launchesHeld) return;
   if (!clock || !pilot) return dropQueued(u, entry, 'The launch could not be seated');
   const tick = u.tickOf(clock);
-  // (A clock that warps may have run past the ticks that were booked: the pad is booked anew where the clock is.)
+  // (The word may come when the ticks that were booked are over: the pad is booked anew where the clock is.)
   const passed = tick >= interval.toTick;
   if (passed) {
     disarmInterval(u, pad, interval);
@@ -683,7 +669,6 @@ export function spawn(u: UniverseCore, who: PrincipalId, reqId: number, request:
   }
   const site = u.defs.sites[request.site];
   if (!site) return refuse('No such site');
-  if (ownerAsked(accountId, request.owner, u.crews) === null) return refuse('It can be yours or belong to a crew you are in');
   const no = padRefusal(u, accountId, facts, request.load);
   if (no !== null) return refuse(no);
   const padClass = classOf(u, facts)!;
@@ -696,19 +681,9 @@ export function spawn(u: UniverseCore, who: PrincipalId, reqId: number, request:
   const cap = admitLaunch(u);
   if (!cap.ok) return refuse(cap.reason);
   const clock = clockOfSlot(u, request.slot);
-  if (!clock) return refuse(request.slot.kind === 'clock' ? 'Nobody is at that time any more' : 'No such launch slot');
-  // Whoever sits in a vehicle on its pad and asks for another one gives that pad up first: it may be the only one there is. Nobody
-  // else at that time: it would end with the seat.
+  if (!clock) return refuse('No such launch slot');
+  // Whoever sits in a vehicle on its pad and asks for another one gives that pad up first: it may be the only one there is.
   const onPad = pilot.vesselId !== null && u.vessels.get(pilot.vesselId)?.pad != null;
-  if (onPad && clock.kind !== 'live' && clock.kind !== 'cohort' && pilot.clockId === clock.id && clock.members.size === 1) return refuse('Nobody else is at that time: launch in the present');
-  // A launch at another pilot's time is a join, and waits as one.
-  if (clock.kind !== 'live' && clock.kind !== 'cohort') {
-    if (![...clock.members.values()].some((m) => linked(u, accountId, m.accountId))) {
-      const wait = joinWait(u, accountId);
-      if (wait !== null) return refuse(wait);
-      u.account(accountId).cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
-    }
-  }
   // THE QUEUE IS SERVED IN ORDER (review 1, finding 8): whoever waits for a pad of this site on this clock is
   // seated before a request that only now arrives. (A pad may have become free by the passing of ticks, with no
   // event to serve the queue: the newcomer took it, and the first in the queue waited a hold longer.)
@@ -719,8 +694,6 @@ export function spawn(u: UniverseCore, who: PrincipalId, reqId: number, request:
   const enqueue = (): QueueEntry => {
     const entry: QueueEntry = { principal: who, accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
     u.queue.push(entry);
-    // (At the time of a friend who is away: no pad frees while it stands.)
-    if (wake(u, clock)) planClock(u, clock);
     return entry;
   };
   if (pad && warmFirst(u)) {
@@ -731,8 +704,7 @@ export function spawn(u: UniverseCore, who: PrincipalId, reqId: number, request:
   }
   if (pad) {
     const rec = seatOnPad(u, pilot, pad, clock, tick, request, facts);
-    // (The clock she is on: somebody who warps is joined at their tick, and their rate is not taken along from a pad.)
-    return { state: 'seated', vesselId: rec.id, clockId: pilot.clockId ?? clock.id, siteId: pad.siteId, padId: pad.padId };
+    return { state: 'seated', vesselId: rec.id, clockId: clock.id, siteId: pad.siteId, padId: pad.padId };
   }
   const entry = enqueue();
   pressPrepared(u, request.site, clock);
@@ -1038,7 +1010,7 @@ export function rollBack(u: UniverseCore, pad: PadRec, interval: PadInterval, te
   const clock = u.clockOf(interval.clockId);
   const tick = clock ? u.tickOf(clock) : interval.fromTick;
   const owner = interval.phase === 'prepared' ? interval.ready?.ownerId : interval.accountId;
-  if (owner != null) u.effect({ kind: 'notice', accountIds: [...ownersBehind(u, owner)], notice: 'info', text, vesselIds: rec ? [rec.id] : [], untilUpMs: null });
+  if (owner != null) u.effect({ kind: 'notice', accountIds: [...ownersBehind(owner)], notice: 'info', text, vesselIds: rec ? [rec.id] : [], untilUpMs: null });
   if (rec) {
     rec.pad = null;
     removeVessel(u, rec, 'rolledBack', true);
@@ -1052,7 +1024,7 @@ export function rollBack(u: UniverseCore, pad: PadRec, interval: PadInterval, te
  */
 export function padGivenUp(u: UniverseCore, who: AccountId, rec: VesselRec, text: string): boolean {
   const found = intervalOf(u, rec);
-  if (!found || found.interval.phase === 'safing') return false;
+  if (!found || found.interval.phase === 'safing' || found.interval.phase === 'prepared') return false;
   if (staysPrepared(u, who, rec, found.pad, found.interval)) return false;
   rollBack(u, found.pad, found.interval, text);
   return true;

@@ -351,9 +351,8 @@ export const codecCases: NetCase[] = [
       new DataView(sync.buffer).setFloat64(sync.length - 8, Infinity, true);
       const nf = decodeFrame(sync, { source: 'client' });
       ok(!nf.ok && nf.error.code === 'nonFinite', 'an infinite float');
-      const quick = encodeFrame([{ type: 'quick', phrase: 'ab', toAccountId: null }]);
-      const bu = quick.slice();
-      bu[bu.length - 3] = 0xc3;
+      const bu = encodeFrame([{ type: 'names', vessels: ['ab'], accounts: [] }]);
+      bu[bu.length - 2] = 0xc3;
       const ub = decodeFrame(bu, { source: 'client' });
       ok(!ub.ok && ub.error.code === 'badUtf8', `invalid UTF-8: ${JSON.stringify(!ub.ok && ub.error)}`);
     },

@@ -16,7 +16,7 @@ export { leaveOutcome, shouldGuardUnload, standsOnItsPad, type LeaveOutcome } fr
 export { LINK_DOT_CLASS, linkReachable, linkTone, linkWords, type LinkTone } from './link';
 export { formatSolarClock, solarViewAt, type SolarView } from './solar';
 export { creditEntries } from './screensMore';
-export { sitesIn } from './friend';
+export { sitesIn } from './pads';
 export { menuLibraryOf, type MenuLibrary, type MenuVehicle } from './library';
 export { offeredVehicles, type ModalSpec } from './screens';
 export { recoverCard } from './settingsScreen';

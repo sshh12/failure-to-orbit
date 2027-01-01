@@ -5,11 +5,11 @@
  *
  * A store's `get()` returns the same object until it changes; `version` counts the changes.
  */
-import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type SharedShip, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type AssemblyView, type CensusEntry, type FeedEvent, type LinkState, type LobbySummary, type MovedShip, type PadState, type PresenceSummary, type Prompt, type RemovedShip, type RosterEntry, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
 import type { GoalId } from '@/core/contracts/ids';
 import type { FlightPlan, GoalRecord } from '@/core/contracts/plan';
 import type { ServerMessage } from '@/core/contracts/wire';
-import type { ClientStores, CrewsState, LaunchQueueEntry, Store } from '@/core/contracts/session';
+import type { ClientStores, LaunchQueueEntry, Store } from '@/core/contracts/session';
 
 export class MutableStore<T> implements Store<T> {
   version = 0;
@@ -45,9 +45,7 @@ export interface NetStores extends ClientStores {
   ships: MutableStore<readonly ShipRecord[]>;
   removedShips: MutableStore<readonly RemovedShip[]>;
   movedShips: MutableStore<readonly MovedShip[]>;
-  sharedShips: MutableStore<readonly SharedShip[]>;
   shipSlots: MutableStore<number>;
-  crews: MutableStore<CrewsState | null>;
   assembly: MutableStore<AssemblyView | null>;
   roster: MutableStore<readonly RosterEntry[]>;
   rules: MutableStore<UniverseRules>;
@@ -69,9 +67,7 @@ export function createNetStores(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, p
     ships: new MutableStore<readonly ShipRecord[]>([]),
     removedShips: new MutableStore<readonly RemovedShip[]>([]),
     movedShips: new MutableStore<readonly MovedShip[]>([]),
-    sharedShips: new MutableStore<readonly SharedShip[]>([]),
     shipSlots: new MutableStore<number>(0),
-    crews: new MutableStore<CrewsState | null>(null),
     assembly: new MutableStore<AssemblyView | null>(null),
     roster: new MutableStore<readonly RosterEntry[]>([]),
     rules: new MutableStore<UniverseRules>(rules),
@@ -97,7 +93,6 @@ export function applyStoreMessage(stores: NetStores, m: ServerMessage): boolean 
       return true;
     case 'ships':
       stores.ships.set(m.ships);
-      stores.sharedShips.set(m.shared ?? []);
       stores.shipSlots.set(m.slots);
       if (m.removed) stores.removedShips.set(m.removed);
       if (m.moved) stores.movedShips.set(m.moved);

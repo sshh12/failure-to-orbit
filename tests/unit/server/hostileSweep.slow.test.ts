@@ -113,7 +113,6 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
       const kinds: { name: string; make: () => ClientMessage; fields: Path[] }[] = [
         { name: 'enter craft', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'X' }), fields: [['reqId'], ['request', 'vehicle'], ['request', 'site'], ['request', 'pad'], ['request', 'name'], ['request', 'owner'], ['request', 'access'], ['request', 'load'], ['request', 'slot', 'kind']] },
         { name: 'enter craft, cohort', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'cohort', tick: 112_588_900_000 }, name: 'X' }), fields: [['request', 'slot', 'tick']] },
-        { name: 'enter craft, clock', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'clock', clockId: 'live' }, name: 'X' }), fields: [['request', 'slot', 'clockId']] },
         { name: 'enterCancel', make: () => ({ type: 'enterCancel', reqId: ++id }), fields: [['reqId']] },
         { name: 'enter station', make: () => board(++id, seated[1]!), fields: [['reqId'], ['request', 'craft'], ['request', 'station']] },
         { name: 'enter place', make: () => ({ type: 'enter', reqId: ++id, request: { kind: 'place', place: 'p' } }), fields: [['request', 'place'], ['request', 'kind']] },
@@ -135,8 +134,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         act({ kind: 'reference', reference: 'surface' }, ['value']),
         manage({ kind: 'scrap', craft: 'c' }, ['craft']),
         manage({ kind: 'claim', craft: 'c' }, ['craft']),
-        manage({ kind: 'thing', craft: 'c', name: 'n' }, ['craft', 'name', 'owner']),
-        manage({ kind: 'crew', crew: null, name: 'n' }, ['crew', 'name', 'invite']),
+        manage({ kind: 'thing', craft: 'c', name: 'n' }, ['craft', 'name', 'access']),
         manage({ kind: 'prepare', vehicle: 'meridian-lunar', site: 'ka-lae', pad: null, name: 'n', access: 'owner' }, ['vehicle', 'site', 'pad', 'name', 'access', 'load']),
         { name: 'goal', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'cancel', id: 'g' } }), fields: [['cmdId'], ['ask', 'id'], ['ask', 'kind']] },
         { name: 'goal taken back', make: () => ({ type: 'goal', cmdId: ++id, ask: { kind: 'takeBack', cmdId: 1 } }), fields: [['ask', 'cmdId']] },

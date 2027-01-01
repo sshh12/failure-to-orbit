@@ -76,9 +76,7 @@ export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSe
     ships: followingStore<ReturnType<ClientStores['ships']['get']>>([]),
     removedShips: followingStore<ReturnType<NonNullable<ClientStores['removedShips']>['get']>>([]),
     movedShips: followingStore<ReturnType<NonNullable<ClientStores['movedShips']>['get']>>([]),
-    sharedShips: followingStore<ReturnType<NonNullable<ClientStores['sharedShips']>['get']>>([]),
     shipSlots: followingStore<number>(0),
-    crews: followingStore<ReturnType<NonNullable<ClientStores['crews']>['get']>>(null),
     assembly: followingStore<ReturnType<ClientStores['assembly']['get']>>(null),
     roster: followingStore<ReturnType<ClientStores['roster']['get']>>([]),
     rules: followingStore<UniverseRules>(localRules(defs)),
@@ -125,9 +123,7 @@ export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSe
     rename: (craftId, name) => session.then((s) => s.rename(craftId, name)),
     abandon: (craftId) => session.then((s) => s.abandon(craftId)),
     prepare: (request) => session.then((s) => s.prepare(request)),
-    crew: (ask) => session.then((s) => s.crew(ask)),
-    give: (craftId, owner) => session.then((s) => s.give(craftId, owner)),
-    quick: (phrase, toAccountId) => real?.quick(phrase, toAccountId),
+    setAccess: (craftId, access) => session.then((s) => s.setAccess(craftId, access)),
   };
   return {
     stores,

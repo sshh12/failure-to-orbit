@@ -1,14 +1,14 @@
 /**
- * Two friends who want to fly together, on the whole local stack: one opens the other's link and launches beside them;
- * in orbit one aims at the other, warps away, invites them, and both are at one time again; they talk in phrases; a
- * third follows a link into the future, and the one who went ahead steps home to the live clock.
+ * Two friends who want to fly together, on the whole local stack: they launch from one site and find each other in the list
+ * of who is online; in orbit one aims at the other, warps away, invites them, and both are at one time again; a third
+ * finds the one who went ahead in the list and joins them, and that one steps home to the live clock.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, saveScreenshot } from '../harness';
-import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, choosesCallsign, flight, inFlight, launch, ops, press, sees, SHOTS, takesShip, test, type Player } from './players';
+import { hooks, key, settle, waitMain } from '../app/menuDriver';
+import { arrive, flight, launch, ops, sees, SHOTS, takesShip, test, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 
@@ -31,47 +31,36 @@ async function tap(p: Player, code: string): Promise<void> {
   await settle(p.page, 12);
 }
 
-/** The link a pilot copies from the list of pilots, as a friend would paste it. */
-async function copiesLink(p: Player): Promise<string> {
-  await p.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await tap(p, 'o');
-  await hud(p.page, 'invite-friends').click();
-  await expect(p.page.locator('.hud .toasts')).toContainText(/copied/i);
-  const link = await p.page.evaluate(() => navigator.clipboard.readText());
-  expect(new URL(link).origin).toBe(new URL(p.page.url()).origin);
-  return new URL(link).search.slice(1);
-}
+/** The account of whoever flies the ship on the page. */
+const accountOf = (p: Player): Promise<string> =>
+  p.page.evaluate(() => {
+    const s = window.__test!.state()!;
+    return s.vessels.find((v) => v.id === s.activeVesselId)!.helm.accountId!;
+  });
+/** A ship of theirs on one low orbit, so far along it, that no flight of this test would reach in time. */
+const ferry = async (p: Player, trueAnomalyDeg: number) => ({
+  form: 'vehicles',
+  orbit: { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg },
+  crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: await accountOf(p), name: `${p.callsign} up there` }],
+});
+const seed = (seeds: unknown[]) => ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds });
+/** The line of a pilot in the open list. */
+const row = (p: Player, callsign: string) => hud(p.page, 'pilot-list').locator(`[data-pilot="${callsign}"]`);
 
-/** From a friend's link to the flight: the card of the friend, a craft, and no choice of a pad. */
-async function followsLink(browser: Browser, callsign: string, friend: Player, link: string): Promise<Player> {
-  const p = await arrive(browser, callsign, { query: `&${link}`, viewport });
-  const { page } = p;
-  await expect(page.locator('[data-focus="join-friend"]')).toContainText(`Fly with ${friend.callsign}`);
-  await settle(page, 60);
-  await saveScreenshot(page, SHOTS, `${callsign}-link`);
-  await press(page, 'join-friend');
-  await choosesCallsign(p);
-  await waitState(page, 'deploy/vehicle');
-  await page.keyboard.press('Enter');
-  await waitState(page, 'deploy/briefing');
-  await expect(page.locator('[data-shell]')).toContainText(`ith ${friend.callsign}`);
-  await heroSettled(page);
-  await saveScreenshot(page, SHOTS, `${callsign}-link-briefing`);
-  await press(page, 'launch-commit');
-  await inFlight(p);
-  return p;
-}
-
-test('two friends find each other by link, in the list and in time, and talk', async ({ browser }) => {
+test('two friends find each other in the list and in time, and a third joins them', async ({ browser }) => {
   if (!process.env['STACK_URL']) throw new Error('This needs the local stack: npm run e2e:multiplayer');
   const mira = await arrive(browser, 'MIRA', { viewport });
   await launch(mira, 0);
 
-  // BOB opens her link: the pad beside hers, now.
-  const link = await copiesLink(mira);
-  await picture(mira, 'friends-invite-friends');
+  // Nobody is there yet, and the list says so.
   await tap(mira, 'o');
-  const bob = await followsLink(browser, 'BOB', mira, link);
+  await expect(hud(mira.page, 'pilot-list')).toContainText('Nobody else is online now.', { timeout: 60_000 });
+  await picture(mira, 'friends-nobody-online');
+  await tap(mira, 'o');
+
+  // BOB launches from the same site.
+  const bob = await arrive(browser, 'BOB', { viewport });
+  await launch(bob, 1);
   await sees(bob, mira);
   await sees(mira, bob);
   const siteOf = async (p: Player): Promise<string> => (await hooks(p.page)).lastTransit!.site;
@@ -80,7 +69,6 @@ test('two friends find each other by link, in the list and in time, and talk', a
 
   // Who is online, from the key the card names.
   await tap(bob, 'o');
-  const row = (p: Player, callsign: string) => hud(p.page, 'pilot-list').locator(`[data-pilot="${callsign}"]`);
   await expect(row(bob, 'MIRA')).toContainText('now');
   await expect(row(bob, 'MIRA')).toContainText('On the pad'.toLowerCase());
   await picture(bob, 'friends-pilot-list');
@@ -90,14 +78,8 @@ test('two friends find each other by link, in the list and in time, and talk', a
   // Whose hands are on each ship is known on both pages.
   await expect.poll(() => bob.page.evaluate(() => window.__test!.state()!.vessels.map((v) => v.helm.callsign))).toEqual(expect.arrayContaining(['MIRA', 'BOB']));
 
-  // Two ships in one orbit, 4 km apart, that no flight of this test would reach in time.
-  const accounts = await bob.page.evaluate(() => {
-    const s = window.__test!.state()!;
-    return s.vessels.map((v) => ({ callsign: v.helm.callsign, id: v.helm.accountId }));
-  });
-  const orbit = (trueAnomalyDeg: number) => ({ bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg });
-  const ferry = (callsign: string, at: number) => ({ form: 'vehicles', orbit: orbit(at), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: accounts.find((x) => x.callsign === callsign)!.id, name: `${callsign} up there` }] });
-  const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [ferry('MIRA', 40.034), ferry('BOB', 40)] });
+  // Two ships in one orbit, 4 km apart.
+  const { made } = await seed([await ferry(mira, 40.034), await ferry(bob, 40)]);
   await takesShip(mira, made[0]!.vesselId);
   await takesShip(bob, made[1]!.vesselId);
   await sees(bob, mira);
@@ -175,18 +157,22 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await picture(bob, 'friends-together-again');
   await tap(bob, 'o');
 
-  // A word, from a key.
-  await tap(mira, 'Enter');
-  await picture(mira, 'friends-phrases');
-  await tap(mira, '1');
-  await expect(bob.page.locator('.hud .fr-lines')).toContainText('MIRA: Hello!');
-  await picture(bob, 'friends-hello');
+  // BOB reads that she came.
+  await expect(bob.page.locator('.hud .fr-lines')).toContainText('MIRA has joined your time');
   await mira.page.context().close();
 
-  // Somebody follows BOB's link while he is ahead: the launch starts at his time.
-  const ivo = await followsLink(browser, 'IVO', bob, await copiesLink(bob));
+  // Somebody who is at everyone's time finds BOB ahead in the list, and joins him there.
+  const ivo = await arrive(browser, 'IVO', { viewport });
+  await launch(ivo, 0);
+  await takesShip(ivo, (await seed([await ferry(ivo, 40.5)])).made[0]!.vesselId);
+  await expect(hud(ivo.page, 'time-chip')).toHaveText('LIVE');
+  await tap(ivo, 'o');
+  await expect(row(ivo, 'BOB')).toContainText('ahead');
+  await picture(ivo, 'friends-ivo-finds-bob');
+  await row(ivo, 'BOB').getByText('Join').click();
   await expect.poll(async () => (await time(ivo)).clockId).toBe((await time(bob)).clockId);
   await expect(hud(ivo.page, 'time-chip')).toContainText('ahead of live');
+  await expect(row(ivo, 'BOB')).toContainText('now');
   await picture(ivo, 'friends-ivo-at-his-time');
 
   // From a stable orbit BOB steps home: the same ship, at everyone's time, over the same orbit.

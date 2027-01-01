@@ -60,8 +60,8 @@ it('what a player asks for', () => {
   const cmdId = 300;
   between(size({ type: 'enter', reqId: 1, request: { kind: 'last' } }, 'up'), 2, 40);
   between(size({ type: 'enter', reqId: 1, request: { kind: 'craft', vehicle: 'falcon9-crew', site: 'cape', pad: null, slot: { kind: 'live' }, name: 'Ada Two' } }, 'up'), 6, 40);
-  between(size({ type: 'manage', cmdId, ask: { kind: 'settlement', settlement: null, op: { op: 'found', plan: 'moon-village', at: 'shackleton', name: 'Port Ada', owner: ACCOUNT } } }, 'up'), 10, 200);
-  between(size({ type: 'manage', cmdId, ask: { kind: 'thing', craft: CRAFT, name: 'Ada', access: { use: 'crew', take: 'crew', edit: 'owner' } } }, 'up'), 10, 200);
+  between(size({ type: 'manage', cmdId, ask: { kind: 'settlement', settlement: null, op: { op: 'found', plan: 'moon-village', at: 'shackleton', name: 'Port Ada' } } }, 'up'), 10, 200);
+  between(size({ type: 'manage', cmdId, ask: { kind: 'thing', craft: CRAFT, name: 'Ada', access: { use: 'anyone', take: 'anyone', edit: 'owner' } } }, 'up'), 10, 200);
   expect(size({ type: 'exit', reqId: 200 }, 'up')).toBe(2);
   expect(size({ type: 'enterCancel', reqId: 200 }, 'up')).toBe(2);
   const act = (arg: Extract<WireMessage, { type: 'act' }>['arg']): number => size({ type: 'act', cmdId, tick: TICK, station: 1, action: 4, arg }, 'up');
@@ -192,8 +192,6 @@ it('what the world says now and then', () => {
   };
   expect(size({ type: 'goals', goals: [goal], plan: null })).toBeLessThanOrEqual(120);
   expect(size({ type: 'worldThings', seq: 9, slots: [{ entry: 'carrier-jets', k: 2, n: 14, state: 'out', sinceUpMs: 9e7 }] })).toBeLessThanOrEqual(60);
-  const members = Object.fromEntries(['a-93c0ffee1234', 'a-93c0ffee1235', 'a-93c0ffee1236'].map((a, i) => [a, i === 0 ? ('lead' as const) : ('member' as const)]));
-  expect(size({ type: 'crews', mine: [{ format: 1, id: 'crew-1', name: 'Night Shift', members, invited: {} }], invited: [] })).toBeLessThanOrEqual(60 + 45 * 3);
   const part = size({ type: 'document', kind: 'structure', id: VESSEL, revision: 3, part: 0, parts: 2, blob: { encoding: 'deflate-raw', rawLength: 60_000, bytes: new Uint8Array(8192) } });
   expect(part).toBeLessThanOrEqual(8192 + 16);
   expect(() => size({ type: 'document', kind: 'structure', id: VESSEL, revision: 3, part: 0, parts: 1, blob: { encoding: 'deflate-raw', rawLength: 60_000, bytes: new Uint8Array(8193) } })).toThrow(/document/);

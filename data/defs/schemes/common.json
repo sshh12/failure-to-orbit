@@ -8,7 +8,6 @@
     { "act": "view.centre", "key": "Home", "touch": "sheet", "icon": "centre", "label": "Centre" },
     { "act": "view.hud", "key": "F2", "touch": "sheet", "icon": "hud", "label": "HUD" },
     { "act": "view.keys", "key": "Backquote", "touch": "sheet", "icon": "help", "label": "Help" },
-    { "act": "view.talk", "key": "Enter", "touch": "sheet", "icon": "talk", "label": "Talk" },
     { "act": "view.people", "key": "KeyO", "touch": "sheet", "icon": "people", "label": "People" },
     { "act": "view.accept", "key": "KeyY", "touch": "sheet", "icon": "yes", "label": "Accept" },
     { "act": "time.slower", "key": "Comma", "touch": "sheet", "icon": "slower", "label": "Slower" },

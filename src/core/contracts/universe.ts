@@ -136,8 +136,6 @@ export interface CraftRow {
   damaged?: ShipDamage;
   /** What its owner lets others do with it; absent: what its vehicle or its kind says (`DEFAULT_ACCESS`). */
   access?: Access;
-  /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
-  placedBy?: string;
   /** Who has been with it ahead of the live clock, aboard or on the clock it was put down on: there it is solid to them. Absent: it is in the present, or was when it was last touched. */
   broughtBy?: readonly string[];
   /** The craft and the bay it is to ride in, and what is in its parts, until its host has built the vessel. */
@@ -278,7 +276,7 @@ export type DirectoryTable = 'mirror' | 'chain' | 'clock' | 'member' | 'accepted
 /** The tables the host of the islands writes and reads (the directory does neither). */
 export const HOST_TABLES: readonly DirectoryTable[] = ['hosted', 'far', 'host'];
 
-export const DOCUMENT_TABLES: readonly Exclude<DocumentKind, 'vessel'>[] = ['settlement', 'settlementState', 'person', 'crew', 'goal', 'rosterSlot', 'booking', 'legRecord'];
+export const DOCUMENT_TABLES: readonly Exclude<DocumentKind, 'vessel'>[] = ['settlement', 'settlementState', 'person', 'goal', 'rosterSlot', 'booking', 'legRecord'];
 
 /** Every table of `DirectoryTable`, in the order a restart reads them: the directory's, the host's, the documents. */
 export const DIRECTORY_TABLES: readonly DirectoryTable[] = ['meta', 'account', 'clock', 'member', 'accepted', 'island', 'look', 'mirror', 'chain', 'session', 'input', 'pad', 'interval', 'queue', 'prompt', 'meeting', 'deferred', 'denied', 'busy', 'timer', ...HOST_TABLES, ...DOCUMENT_TABLES];

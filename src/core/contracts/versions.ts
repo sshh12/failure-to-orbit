@@ -14,7 +14,7 @@ import type { Hold } from './support';
 import type { QuatTuple } from '../math/quat';
 import type { Vec3Tuple } from '../math/vec3';
 
-export type DocumentKind = 'settlement' | 'settlementState' | 'person' | 'vessel' | 'crew' | 'goal' | 'booking' | 'rosterSlot' | 'legRecord';
+export type DocumentKind = 'settlement' | 'settlementState' | 'person' | 'vessel' | 'goal' | 'booking' | 'rosterSlot' | 'legRecord';
 
 export interface DocumentFormat<T> {
   kind: DocumentKind;

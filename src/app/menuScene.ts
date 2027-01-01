@@ -25,7 +25,6 @@ import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { flyableShips } from '@/core/crews';
 import { homeBodyId } from '@/core/defs/home';
 import { padLocationOf, padOf, padsOf } from '@/core/defs/sites';
 import { quat, type Quat } from '@/core/math/quat';
@@ -875,7 +874,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     );
   };
   const resume = (vesselId: string): void => {
-    const name = [...flyableShips(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...lobby.stores.ships.get(), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
   };
   const comeIn = ({ place, name }: ComesIn): void => {

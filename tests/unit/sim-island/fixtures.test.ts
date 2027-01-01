@@ -157,7 +157,7 @@ const LIFT: Slide = { axis: [0, 0, 1], at: [0, 0, 0.3], size: [16, 16, 1] };
 const GATE: Slide = { axis: [1, 0, 0], at: [0, 0, 3], size: [1, 12, 6] };
 
 function machineAt(site: Site, x: number, { axis, at, size }: Slide): Documents {
-  const mat = makersOf().craft(moduleOfClass('mat', 'machine', 'crew'));
+  const mat = makersOf().craft(moduleOfClass('mat', 'machine', 'ann'));
   const def = {
     id: 'machine', name: 'Machine', category: 'structure', dryMass: 9000, comOffset: [0, 0, 0], inertiaShape: { kind: 'box', size: [16, 1, 16] }, bounds: { radius: 8, yMin: 0, yMax: 1 }, attachNodes: [], thermal: { surfaces: [] }, joint: { maxAccelG: 10 }, visual: null,
     modules: [{ type: 'drive', id: 'slide', joint: 'slide', rate: 0.5, soft: 0.5 }],

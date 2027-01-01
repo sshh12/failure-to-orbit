@@ -248,7 +248,7 @@ export class Exchange {
   private readonly accountOf = (by: PrincipalId): AccountId => this.u.pilots.get(by)?.accountId ?? (by as string);
 
   private mayTake(by: PrincipalId, module: SettlementDoc['modules'][number]): boolean {
-    return mayUse(this.accountOf(by), module, 'take', this.u.crews);
+    return mayUse(this.accountOf(by), module, 'take');
   }
 
   private heldOf(p: Pump): SettlementState['held'][number] | undefined {

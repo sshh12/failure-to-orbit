@@ -227,8 +227,6 @@ export type ButtonAction =
   /** Aims at the next ship in view. */
   | 'cycleTarget'
   | 'toggleRoster'
-  /** The quick phrases. */
-  | 'openQuickComms'
   /** The oldest open prompt. */
   | 'acceptPrompt';
 

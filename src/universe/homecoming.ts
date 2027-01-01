@@ -432,13 +432,13 @@ const HOME_AGAIN = timerKind('homeAgain', (u, who: string, clockId: string, ...a
 // ------------------------------------------------------------------------------ what a pilot leaves behind
 
 /**
- * What the account, those linked with it and their crews have parked ahead of the live clock, and what came there with it: with
+ * What the account and those linked with it have parked ahead of the live clock, and what came there with it: with
  * nobody aboard and nobody of its owners' ahead who may be on the way to it. What stands on each other is one, by the id of the first.
  */
 function leftAhead(u: UniverseCore, accountId: AccountId): VesselRec[][] {
   const live = u.liveTick();
   const party = partyOf(u, accountId);
-  const hers = (rec: VesselRec): boolean => rec.crafts.some((c) => (c.ownerId !== null && ownersBehind(u, c.ownerId).some((a) => party.has(a))) || c.broughtBy?.includes(accountId) === true);
+  const hers = (rec: VesselRec): boolean => rec.crafts.some((c) => (c.ownerId !== null && ownersBehind(c.ownerId).some((a) => party.has(a))) || c.broughtBy?.includes(accountId) === true);
   let ahead: Set<string> | null = null;
   const awaited = (rec: VesselRec): boolean => {
     if (ahead === null) {

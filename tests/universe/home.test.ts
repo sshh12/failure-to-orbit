@@ -12,7 +12,7 @@ import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createIsland } from '@/sim/island';
 import { standing } from '@/sim/settlement/build';
-import { crewsOf } from '@/universe/access';
+import { editCraft } from '@/universe/access';
 import { seatsIn } from '@/universe/persons';
 import { viewOf } from '@/universe/solid';
 import { box, truck, yardSetup } from '../unit/docking/stacks';
@@ -74,7 +74,7 @@ async function yard(): Promise<Yard> {
         v.r = quat.rotate(turn, v3.scale(s.up, radius + up));
         v.v = v3.add(v3.cross(spin, v.r), quat.rotate(turn, v3.scale({ x: -s.up.y, y: s.up.x, z: 0 }, speed)));
         for (const c of v.crafts) c.ownerId = owner;
-        if (!rg.u.crews.has(owner)) rg.u.account(owner);
+        rg.u.account(owner);
         return v;
       });
       if (speed !== 0) return vessels.forEach((v) => rg.host.enter(v, moon, tick));
@@ -94,6 +94,12 @@ async function yard(): Promise<Yard> {
       return { east: (Math.atan2(p.y, p.x) - 0.3) * radius, up: v3.len(p) - radius };
     },
   };
+}
+
+/** Its owner lets anybody drive it. */
+function toAnyone(rg: HostRig, id: string): void {
+  const { craftId, ownerId } = rg.u.vessel(id)!.crafts[0]!;
+  expect(editCraft(rg.u, ownerId!, craftId, { access: { use: 'anyone', take: 'anyone', edit: 'owner' } })).toEqual({ ok: true });
 }
 
 const ahead = (rg: HostRig, id: string): number => (rg.u.headOf(rg.u.vessel(id)!) - rg.u.liveTick()) / DAY;
@@ -374,8 +380,8 @@ describe('two in one truck come home', () => {
   it.each(['first', 'last'] as const)('each sits where they sat, the friend in the %s seat, which they had asked for', async (which) => {
     const y = await yard();
     const { rg } = y;
-    rg.u.crews = crewsOf([{ format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
-    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'crew-1', kind: 'truck' }]);
+    y.put(0, rg.u.liveTick() + 3 * DAY, [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    toAnyone(rg, 'a');
     const { craftId } = rg.u.vessel('a')!.crafts[0]!;
     const seats = seatsIn(rg.u, craftId).map((s) => s.item);
     const his = which === 'first' ? seats[0]! : seats[seats.length - 1]!;
@@ -489,11 +495,11 @@ describe('what she leaves behind ahead of the live clock', () => {
 });
 
 describe('what rests ahead of the live clock', () => {
-  it('a mate who is five days ahead finds the truck of their crew an echo, while she drives it at home; home again they meet it', async () => {
+  it('somebody five days ahead finds the truck he may drive too an echo, while she drives it at home; home again he meets it', async () => {
     const y = await yard();
     const { rg } = y;
-    rg.u.crews = crewsOf([{ format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
-    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'crew-1', kind: 'truck' }]);
+    y.put(0, rg.u.liveTick(), [{ id: 'a', owner: 'ann', kind: 'truck' }]);
+    toAnyone(rg, 'a');
     y.put(12, rg.u.liveTick() + 5 * DAY, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
     rg.seat('bob', 'b');
     await rg.fly(3);
@@ -541,23 +547,23 @@ describe('what rests ahead of the live clock', () => {
     expect(inIslandOf(rg, 'a')).toEqual(['a', 'b']);
   });
 
-  it('the truck of her crew that she took to a mate\'s time and got out of is there for her when she sits in her own beside it', async () => {
+  it('the truck that she took to a friend\'s time and got out of is there for her when she sits in another beside it', async () => {
     const y = await yard();
     const { rg } = y;
-    rg.u.crews = crewsOf([{ format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    link(rg, 'ann', 'bob');
     const H = rg.u.liveTick() + 2 * DAY;
     y.put(2000, H, [{ id: 'b', owner: 'bob', kind: 'truck' }]);
-    y.put(0, rg.u.liveTick(), [{ id: 'crews', owner: 'crew-1', kind: 'truck' }]);
+    y.put(0, rg.u.liveTick(), [{ id: 'first', owner: 'ann', kind: 'truck' }]);
     y.put(12, H, [{ id: 'hers', owner: 'ann', kind: 'truck' }]);
     const { clockId } = rg.seat('bob', 'b');
-    rg.seat('ann', 'crews');
+    rg.seat('ann', 'first');
     expect(ask(rg, 'ann', { kind: 'jumpToClock', clockId })).toMatchObject({ ok: true, clockId });
     await rg.fly(1);
     rg.u.leave('ann');
     await rg.fly(1);
     rg.seat('ann', 'hers', clockId);
     await rg.fly(2);
-    expect(inIslandOf(rg, 'hers')).toEqual(['crews', 'hers']);
+    expect(inIslandOf(rg, 'hers')).toEqual(['first', 'hers']);
   });
 
   it('a friend who drops out beside her there and comes back is with her again, on one clock', async () => {

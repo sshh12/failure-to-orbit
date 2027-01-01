@@ -151,7 +151,7 @@ export interface SettingsModel {
   };
   audio: {
     master: number;
-    /** Volume per bus, 0..1 (a bus that is not listed is at 1): the buses of today and the v2 buses (music, comms). */
+    /** Volume per bus, 0..1 (a bus that is not listed is at 1): the buses of today and the v2 bus (music). */
     buses: Partial<Record<AudioBusName | AudioBusNameV2, number>>;
   };
   controls: {

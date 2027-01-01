@@ -96,8 +96,8 @@ export type Carrier =
   | { kind: 'home'; entry: string; k: number };
 
 export type Use = 'use' | 'take' | 'edit';
-export type AccessLevel = 'owner' | 'crew' | 'anyone';
-/** What each act may be done by: `use` its seats, doors and pumps; `take` it away or something out of it; `edit` its name, paint and owner. */
+export type AccessLevel = 'owner' | 'anyone';
+/** What each act may be done by: `use` its seats, doors and pumps; `take` it away or something out of it; `edit` its name and paint, who may do what with it, and give it up. */
 export type Access = Record<Use, AccessLevel>;
 export interface Owned {
   owner: OwnerId | null;

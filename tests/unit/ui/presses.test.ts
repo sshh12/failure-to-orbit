@@ -30,7 +30,7 @@ const shows = (e: HTMLElement): HTMLElement => {
 };
 
 const nothing = (): void => undefined;
-const options = (o: Partial<FriendsHudOptions>): FriendsHudOptions => ({ keys: { list: null, accept: null, address: null }, timeRules: [], onList: nothing, onTarget: nothing, onMeet: nothing, onHome: nothing, onInviteLink: nothing, onCrews: nothing, onAnswer: nothing, onPhrase: nothing, onPhraseTo: nothing, onClearTarget: nothing, onPorts: nothing, ...o });
+const options = (o: Partial<FriendsHudOptions>): FriendsHudOptions => ({ keys: { list: null, accept: null }, timeRules: [], onList: nothing, onTarget: nothing, onMeet: nothing, onHome: nothing, onAnswer: nothing, onClearTarget: nothing, onPorts: nothing, ...o });
 
 describe('two presses at once', () => {
   beforeEach(() => void noSecondTap([page.uiRoot as unknown as HTMLElement]));
@@ -83,7 +83,7 @@ describe('the list of pilots', () => {
     const aimed: string[] = [];
     const hud = createFriendsHud(options({ onTarget: (id) => aimed.push(id) }));
     const root = shows(el('div', 'hud', [...hud.over]));
-    const at = (metres: number): FriendsView => ({ time: null, online: 1, list: { rows: [{ id: 'mira', callsign: 'MIRA', when: 'now', tone: 'now', what: `Curlew 7 · ${metres} m`, flies: true, targeted: false, meet: null, invited: false }], empty: '', link: null }, prompt: null, phrases: null, feed: [], target: null });
+    const at = (metres: number): FriendsView => ({ time: null, online: 1, list: { rows: [{ id: 'mira', callsign: 'MIRA', when: 'now', tone: 'now', what: `Curlew 7 · ${metres} m`, flies: true, targeted: false, meet: null, invited: false }], empty: '' }, prompt: null, feed: [], target: null });
     const button = (): Element => [...root.querySelectorAll('.fr-row button')].find((b) => b.textContent === 'Target')!;
     hud.show(at(60));
     const pressed = button();
@@ -107,7 +107,7 @@ describe('a question', () => {
     const hud = createFriendsHud(options({ onAnswer: (id, yes) => said.push([id, yes]) }));
     shows(el('div', 'hud', [hud.centre]));
     const yes = hud.centre.querySelector<HTMLElement>('.fr-yes')!;
-    const asks = (id: string | null): void => hud.show({ time: null, online: 1, list: null, prompt: id === null ? null : { id, text: `${id} asks`, yes: 'Join them' }, phrases: null, feed: [], target: null });
+    const asks = (id: string | null): void => hud.show({ time: null, online: 1, list: null, prompt: id === null ? null : { id, text: `${id} asks`, yes: 'Join them' }, feed: [], target: null });
     asks('mira');
     page.send(yes as unknown as Box, 'click', {});
     asks(null);

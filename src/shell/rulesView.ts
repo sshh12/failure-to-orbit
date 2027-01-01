@@ -187,7 +187,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
               : `Every ship you own is kept for ${keptFor} after your last visit. Nothing expires while you are online: a ship's entry then says "kept while its owner is online", and the ${keptFor} begin when your visit ends. Any visit renews all of them at once: you do not have to fly each one.`,
           ),
           line('expiry.structureRetention', isNever(e.structureRetention) ? 'Stations and structures are kept for ever.' : `Stations and structures, and what is docked to one, are kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`),
-          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. A ship you give to a crew still counts as one of yours, and one you abandon while it is docked until its station is gone. One launch more is refused and told which of them you left longest ago; nothing is removed for it.`),
+          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. One you abandon while it is docked counts until its station is gone. One launch more is refused and told which of them you left longest ago; nothing is removed for it.`),
           line('', 'A docked ship is never removed alone, and the visits of any owner aboard keep all of it.'),
           line('', "A ship past its time stays where it is: come back before anybody has taken it and it is simply yours again. A ship you abandon is gone at once; one that is docked, or that another pilot sits in, stays and is nobody's. Whoever boards a ship that is nobody's has it."),
           line(
@@ -233,6 +233,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         summary: `Up to ${n(k.maxCraftPerAssembly)} craft in one station`,
         lines: [
           line('docking.hardDockDwell', `Ports latch when they are held together for ${span(k.hardDockDwell)}: within ${n(k.hardDockOffset * 1000)}${NBSP}mm, ${n(k.hardDockAngleDeg)}° and ${n(k.hardDockSpeed * 1000)}${NBSP}mm/s.`),
+          line('', 'Anybody may dock with your ship and come aboard. Only you fly it, until you let anyone: My ships, “Who may fly it”.'),
           line('', 'One pilot flies a docked station. When they leave it, the helm passes to another pilot aboard.'),
           line('docking.maxCraftPerAssembly', `A station holds at most ${n(k.maxCraftPerAssembly)} craft and ${n(k.maxPartsPerAssembly)} parts.`),
           line('docking.portCooldownTime', `After undocking, the two ports refuse each other for ${span(k.portCooldownTime)} or until they are ${metres(k.portCooldownDistance)} apart.`),

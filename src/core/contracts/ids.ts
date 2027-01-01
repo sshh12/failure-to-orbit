@@ -11,7 +11,6 @@ export interface PartKey {
 type IdOf<K extends string> = string & { readonly [named]?: K };
 declare const named: unique symbol;
 export type AccountId = IdOf<'account'>;
-export type CrewId = string;
 export type PersonId = string;
 export type SettlementId = string;
 export type PlaceId = string;
@@ -22,7 +21,7 @@ export type GoalId = string;
  * What is done and where goes by the principal; what is allowed, owned and owed goes by its account (`Principal.account`).
  */
 export type PrincipalId = IdOf<'principal'>;
-/** An account or a crew: both ids come from one issuer and are never equal, so one table lookup says which. */
-export type OwnerId = AccountId | CrewId;
+/** An account, or `WORLD_OWNER`. */
+export type OwnerId = AccountId;
 /** Owner of what belongs to nobody in particular. No issuer makes this id. */
 export const WORLD_OWNER = '#world';

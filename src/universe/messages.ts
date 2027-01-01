@@ -65,7 +65,6 @@ import type {
   Prompt,
   PromptsMessage,
   RulesMessage,
-  SharedShip,
   ShipRecord,
   ShipsMessage,
   TimeOffer,
@@ -88,9 +87,9 @@ import type {
   ServerMessage,
   WelcomeMessage,
 } from '@/core/contracts/wire';
-import { WORLD_OWNER, type PrincipalId } from '@/core/contracts/ids';
+import type { PrincipalId } from '@/core/contracts/ids';
 import type { View } from '@/core/contracts/view';
-import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS, WIRE_CONSTANTS } from '@/core/contracts/net';
+import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, ShipEnd } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
@@ -104,7 +103,7 @@ import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { launchedCraftId, legsDeployed, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
-import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
+import { accessOf, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
@@ -484,8 +483,7 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
     name: name ?? rec.crafts[0]?.name ?? rec.id,
     vehicleId: rec.crafts[0]?.vehicleId ?? '',
     ownerIds: rec.crafts.map((c) => (anybodys ? null : c.ownerId)),
-    // (A crew has no callsign.)
-    ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null || u.crews.has(c.ownerId) ? null : u.callsignOf(c.ownerId))),
+    ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null ? null : u.callsignOf(c.ownerId))),
     bodyId: rec.bodyId,
     patches,
     landed: rec.landed ? { bodyId: rec.bodyId, latitude: rec.x, longitude: rec.y, altitude: rec.z, q: restsAs(rec) } : null,
@@ -1029,7 +1027,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     name: facts.name,
     vehicleId: craft.vehicleId,
     isAssembly: rec.crafts.filter((c) => c.parent === null).length > 1,
-    members: [...new Set(rec.crafts.filter((c) => c.ownerId !== null && c.ownerId !== accountId && !u.crews.has(c.ownerId)).map((c) => u.callsignOf(c.ownerId!)))].sort(),
+    members: [...new Set(rec.crafts.filter((c) => c.ownerId !== null && c.ownerId !== accountId).map((c) => u.callsignOf(c.ownerId!)))].sort(),
     situation: facts.situation,
     bodyId: rec.bodyId,
     orbit: facts.orbit,
@@ -1046,6 +1044,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     liftoffTick: rec.liftoffTick,
     padUntilTick: standsUntil(u, rec),
     damaged: craft.damaged ?? null,
+    access: accessOf(u, craft),
   };
 }
 
@@ -1058,24 +1057,9 @@ export interface ShipFigures {
 
 const ownedRows = (u: Universe, owner: string): VesselRec[] => [...(u.owned.get(owner) ?? [])].sort().map((id) => u.vessels.get(id)).filter((rec) => rec !== undefined && rec.status !== 'tombstone') as VesselRec[];
 
-/** What an account flies that is not its own: its crews' ships, then its crewmates', as many as one message states. */
-function sharedWith(u: Universe, accountId: string): Map<VesselRec, Craft> {
-  const out = new Map<VesselRec, Craft>();
-  const crews = [...u.crewBook.keys()].filter((id) => u.crews.role(id, accountId) !== null).sort();
-  for (const owner of [...crews, ...u.crews.mates(accountId)])
-    for (const rec of ownedRows(u, owner)) {
-      if (out.size === WIRE_CONSTANTS.sharedShipsMax) return out;
-      // (Docked to a ship of one's own it is reached through that.)
-      if (out.has(rec) || rec.crafts.some((c) => c.ownerId === accountId)) continue;
-      const craft = craftToFly(u, rec, accountId);
-      if (craft && isCraft(u, craft) && craft.ownerId !== null && craft.ownerId !== WORLD_OWNER) out.set(rec, craft);
-    }
-  return out;
-}
-
 /** The rows of the ships `shipsOf` states to an account, by id, sorted: what it wants the figures of (`shipFiguresOf`). */
 export function shipIdsOf(u: Universe, accountId: string): string[] {
-  return [...new Set([...ownedRows(u, accountId), ...sharedWith(u, accountId).keys()].map((rec) => rec.id))].sort();
+  return ownedRows(u, accountId).map((rec) => rec.id);
 }
 
 /**
@@ -1143,14 +1127,13 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     );
   };
   const ships = ownedRows(u, accountId).flatMap((rec) => recordsOf(rec, rec.crafts.filter((c) => c.ownerId === accountId && isCraft(u, c))));
-  const shared = [...sharedWith(u, accountId)].map(([rec, craft]): SharedShip => ({ ship: recordsOf(rec, [craft])[0]!, ownerId: craft.ownerId!, access: accessOf(u, craft) }));
   // What was removed while the owner had no session (15.5; review 1, finding 17), newest first: the gateway's session bounds and orders what travels.
   // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2), as the wire states it: oldest first, none older than the account retention on the wall
   // clock (an account away that long is itself removed), at most the directory's `removedShipsMax` (it keeps no
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
   const moved = u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
-  return { type: 'ships', ships, slots: slotsUsed(u, accountId), ...(shared.length > 0 ? { shared } : {}), removed: u.removedWhileAway(accountId), moved };
+  return { type: 'ships', ships, slots: slotsUsed(u, accountId), removed: u.removedWhileAway(accountId), moved };
 }
 
 // -------------------------------------------------------------------------- the slow part state (2 Hz)
@@ -1234,7 +1217,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
         });
       });
     }
-    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null && !u.crews.has(c.ownerId) ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: lentBy(u, c), ports };
+    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: lentBy(u, c), ports };
   });
   const anchor = anchorCraft(u, rec) ?? senior[0]!;
   return {

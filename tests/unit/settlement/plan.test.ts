@@ -227,8 +227,8 @@ describe('the first station', () => {
     const doc: SettlementDoc = { ...project, filled: { spar: 's1' }, claims: [{ slot: 'node-1', by: 'goal-ann', untilUpMs: 1000 }] };
     const docked = (owner: string, upMs = 0) => filledByDock(doc, station, [{ craft: 's1', part: 'b' }, { craft: 'n1', part: 'a' }], { ...facts, upMs }, (id) => moduleOfClass(id === 'n1' ? 'node' : 'spar', id, owner));
     expect(docked('eve')).toBeNull();
-    // Her own, her crew mate's, and anybody's once the time is over.
-    for (const change of [docked('ann'), docked('ben'), docked('eve', 1000)]) expect(change).toMatchObject({ filled: { spar: 's1', 'node-1': 'n1' }, claims: [] });
+    // Her own, and anybody's once the time is over.
+    for (const change of [docked('ann'), docked('eve', 1000)]) expect(change).toMatchObject({ filled: { spar: 's1', 'node-1': 'n1' }, claims: [] });
   });
 
   it.each<[string, string, string, Partial<Flyer>]>([

@@ -1,10 +1,9 @@
 /**
  * Two pilots who want to meet: what the pilot list says and offers, invitations and their answers, targets, the warning
- * before the first warp away from somebody, the phrases, the feed, and the names over the ships.
+ * before the first warp away from somebody, the feed, and the names over the ships.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFriends, WARP_WARNING_KEY, type Friends } from '@/app/friends';
-import { joinLink, joinOf } from '@/app/joinLink';
 import { createNameplates, type PlatesInput } from '@/app/nameplates';
 import { MutableStore } from '@/client/net';
 import type { ButtonAction, CommandResult, PlayerCommands } from '@/core/contracts/controls';
@@ -56,7 +55,6 @@ const pilotOnline = (callsign: string, change: Partial<RosterEntry> = {}): Roste
 class Page {
   readonly notes: string[] = [];
   readonly calls: unknown[][] = [];
-  readonly said: [string, string | null][] = [];
   readonly kept: Record<string, string> = {};
   readonly roster = new MutableStore<readonly RosterEntry[]>([]);
   readonly prompts = new MutableStore<readonly Prompt[]>([]);
@@ -71,8 +69,6 @@ class Page {
   ahead = 0;
   warp = 1;
   now = 100;
-  /** A crew that asks the player in. */
-  crew: { crew: string; text: string } | null = null;
   private events: SimSnapshot['events'] = [];
   private cmdId = 0;
 
@@ -87,22 +83,13 @@ class Page {
     } as unknown as PlayerCommands;
     this.friends = createFriends({
       defs,
-      net: { stores: { link: this.link, roster: this.roster, prompts: this.prompts, feed: this.feed, rules: new MutableStore({ time: { inviteTime: 60 } } as UniverseRules) }, universe: { quick: (phrase, to) => void this.said.push([phrase, to]) } },
-      crews: ((p: Page) => ({
-        open: () => undefined,
-        get invitation() {
-          return p.crew;
-        },
-        answer: (crew: string, yes: boolean) => (p.calls.push(['crew', crew, yes]), Promise.resolve(yes ? 'The Diggers is full' : null)),
-      }))(this),
+      net: { stores: { link: this.link, roster: this.roster, prompts: this.prompts, feed: this.feed, rules: new MutableStore({ time: { inviteTime: 60 } } as UniverseRules) } },
       shared: () => this.shared,
       me: () => 'BOB',
       commands: () => commands,
       names: shipKeys(defs),
       storage: { getItem: (k) => this.kept[k] ?? null, setItem: (k, v) => void (this.kept[k] = v) },
       notify: (m) => this.notes.push(m),
-      inviteLink: (c) => `https://game.example/?join=${c}`,
-      copy: () => Promise.resolve(),
     });
     this.frame();
   }
@@ -141,7 +128,7 @@ class Page {
   }
 
   lines(): string[] {
-    return this.friends.view.feed.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text));
+    return this.friends.view.feed.map((l) => l.text);
   }
 }
 
@@ -208,16 +195,13 @@ describe('the pilot list', () => {
     expect(p.friends.view).toMatchObject({ list: null, online: null, time: null });
   });
 
-  it('copies the link a friend joins with, and the page of that friend reads the callsign from it', async () => {
+  it('says in one line that nobody else is online', () => {
     const p = new Page();
     p.frame('toggleRoster');
-    p.friends.copyLink();
-    await Promise.resolve();
+    expect(p.friends.view.list).toEqual({ rows: [], empty: 'Nobody else is online now.' });
+    p.roster.set([pilotOnline('MIRA')]);
     p.frame();
-    expect(p.friends.view.list!.link).toBe('https://game.example/?join=BOB');
-    const link = joinLink({ origin: 'https://game.example', pathname: '/' }, 'MIRA-7');
-    expect(joinOf(new URL(link).searchParams)).toBe('MIRA-7');
-    expect(joinOf(new URLSearchParams('join=<script>'))).toBeNull();
+    expect(p.friends.view.list!.rows.map((r) => r.callsign)).toEqual(['MIRA']);
   });
 });
 
@@ -323,23 +307,6 @@ describe('an invitation', () => {
     expect(p.friends.view.prompt).not.toBeNull();
   });
 
-  it('into a crew waits behind what cannot wait, and is answered in the same place', async () => {
-    const p = new Page();
-    p.crew = { crew: 'crew-1', text: 'ANA asks you into the crew The Diggers' };
-    p.prompts.set([{ id: 'q1', kind: 'invite', fromCallsign: 'MIRA', text: 'MIRA invites you to their time', expiresUpMs: null, onExpire: 'decline' }]);
-    p.frame();
-    expect(p.friends.view.prompt).toMatchObject({ text: 'MIRA invites you to their time' });
-    p.prompts.set([]);
-    p.frame();
-    expect(p.friends.view.prompt).toMatchObject({ text: 'ANA asks you into the crew The Diggers', yes: 'Join' });
-    p.frame('acceptPrompt');
-    expect(p.calls).toEqual([['crew', 'crew-1', true]]);
-    await Promise.resolve();
-    expect(p.notes).toEqual(['The Diggers is full']);
-    p.friends.answer(p.friends.view.prompt!.id, false);
-    expect(p.calls[1]).toEqual(['crew', 'crew-1', false]);
-  });
-
   it('Y without one says so', () => {
     const p = new Page();
     p.frame('acceptPrompt');
@@ -401,39 +368,16 @@ describe('targets', () => {
   });
 });
 
-describe('what pilots say', () => {
-  it('Enter opens the phrases, a number says one, Tab chooses to whom; the flight does not see the keys', () => {
-    const p = new Page();
-    p.roster.set([pilotOnline('MIRA')]);
-    p.frame('openQuickComms');
-    expect(p.friends.view.phrases).toMatchObject({ to: 'everybody', items: expect.arrayContaining([{ key: '1', text: 'Hello!' }]) });
-    expect(p.frame('toggleNavballMode')).toEqual([]);
-    expect(p.friends.view.phrases!.to).toBe('MIRA');
-    // (The keys 1 to 8 are the holds' while the phrases are closed.)
-    expect(p.frame('sas:stability')).toEqual([]);
-    expect(p.said).toEqual([['hello', 'acc-MIRA']]);
-    expect(p.friends.view.phrases).toBeNull();
-    expect(p.frame('sas:stability')).toEqual(['sas:stability']);
-  });
-
-  it('9 turns the page and comes round again', () => {
-    const p = new Page();
-    p.roster.set([pilotOnline('MIRA')]);
-    p.frame('openQuickComms');
-    const first = p.friends.view.phrases!.items;
-    p.frame('mfdCycle:0');
-    expect(p.friends.view.phrases!.items).not.toEqual(first);
-    p.frame('mfdCycle:0');
-    expect(p.friends.view.phrases!.items).toEqual(first);
-  });
-
-  it('the feed names who speaks, leaves out what the player did, and keeps the last four lines for a while', () => {
+describe('the feed', () => {
+  it('says what others did, leaves out what the player did, and keeps the last four lines for a while', () => {
     const p = new Page();
     p.feed.set([line('0', 'online', 'IVO is online', ['IVO'])]);
+    p.frame();
+    expect(p.lines()).toEqual(['IVO is online']);
     const q = new Page();
-    q.feed.set([line('1', 'launch', 'BOB launched Curlew 7', ['BOB']), line('2', 'quick', 'Hello!', ['BOB']), line('3', 'quick', 'On my way.', ['MIRA']), line('4', 'launch', 'MIRA launched Curlew 7', ['MIRA'])]);
+    q.feed.set([line('1', 'launch', 'BOB launched Curlew 7', ['BOB']), line('2', 'launch', 'MIRA launched Curlew 7', ['MIRA']), line('3', 'docked', 'BOB docked with MIRA', ['BOB', 'MIRA'])]);
     q.frame();
-    expect(q.lines()).toEqual(['You: Hello!', 'MIRA: On my way.', 'MIRA launched Curlew 7']);
+    expect(q.lines()).toEqual(['MIRA launched Curlew 7', 'BOB docked with MIRA']);
     q.feed.set([...q.feed.get(), ...['5', '6', '7'].map((id) => line(id, 'orbit', `${id} reached orbit`, [id]))]);
     q.frame();
     expect(q.lines()).toHaveLength(4);

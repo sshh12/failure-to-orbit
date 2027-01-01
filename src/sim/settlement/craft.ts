@@ -100,7 +100,6 @@ export interface Holding {
   /** Absent: who had it when it was launched, which is all the sim keeps. */
   owner?: CraftDoc['owner'];
   access?: CraftDoc['access'];
-  placedBy?: CraftDoc['placedBy'];
 }
 
 /** The document of craft `craft` of a vessel. `held`: what the sim does not know of it. */
@@ -109,10 +108,9 @@ export function craftDocOf(defs: DefLibrary, vessel: Vessel, craft: number, held
   const own = vessel.parts.filter((p) => p.craft === craft);
   const who = {
     owner: held.owner !== undefined ? held.owner : c.ownerId,
-    access: held.access ?? c.vehicle.access ?? DEFAULT_ACCESS[c.vehicle.kind] ?? DEFAULT_ACCESS.launcher,
+    access: held.access ?? c.vehicle.access ?? DEFAULT_ACCESS,
     craft: c.craftId,
     name: c.name,
-    placedBy: held.placedBy !== undefined ? held.placedBy : c.ownerId,
   };
   const ruin = ruinIn(c.vehicle);
   if (ruin !== null) return { ...ruin.doc, ...who };

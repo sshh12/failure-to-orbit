@@ -15,7 +15,7 @@ import { spanText } from '@/core/spans';
 import type { Vec3 } from '@/core/math/vec3';
 import { chainStateAt } from '@/sim/orbit/conjunction';
 import { launchedCraftId } from '@/sim/vessel';
-import { countsFor, findCraft, may, ownersBehind } from './access';
+import { findCraft, may, ownersBehind } from './access';
 import type { UniverseCore } from './core';
 import { isCraft, isStructure, kindOf } from './kinds';
 import { scrappedOnPad } from './pads';
@@ -75,10 +75,10 @@ export function keepOf(t: KeepFacts, seenWallMs: number, r: Rules): Keep {
 /** An account with a session is here: connected or inside its grace, seated or in the menu. A goal that acts for an account is not the account being seen. */
 const isHere = (u: UniverseCore, accountId: AccountId): boolean => sessionOf(u, accountId) !== undefined;
 
-/** When an owner was last seen: a crew by whichever member was here last, now while one is. The world is always here. */
+/** When an owner was last seen: now while they are here. The world is always here. */
 export function lastSeen(u: UniverseCore, owner: OwnerId): number {
   if (owner === WORLD_OWNER) return NEVER;
-  return Math.max(0, ...ownersBehind(u, owner).map((a) => (isHere(u, a) ? u.wall : (u.accountRec(a)?.lastSessionWallMs ?? 0))));
+  return isHere(u, owner) ? u.wall : (u.accountRec(owner)?.lastSessionWallMs ?? 0);
 }
 
 /** A vessel is kept as one, by whichever owner aboard was seen last: that owner, and the dates. */
@@ -135,7 +135,7 @@ export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
   const assembly = rec.crafts.length > 1;
   const protectedBy = assembly ? u.callsignOf(keep.by) : null;
   // (The date begins to count when the session ends.)
-  if (ownersBehind(u, keep.by).some((a) => isHere(u, a))) return none(rule, 'Kept while its owner is online', protectedBy);
+  if (ownersBehind(keep.by).some((a) => isHere(u, a))) return none(rule, 'Kept while its owner is online', protectedBy);
   return { atWallMs: keep.claimableAtWallMs, rule, reasonText: assembly ? 'Kept while an owner in the assembly is active' : 'Kept after its owner was last seen', protectedBy };
 }
 
@@ -151,15 +151,14 @@ export function anchorCraft(u: UniverseCore, rec: VesselRec): Craft | null {
 // ----------------------------------------------------------------------------------------------- whose it is
 
 /** What a craft has of its owner, and whoever it belongs to next has not. */
-type Hands = Pick<Craft, 'ownerId' | 'placedBy' | 'abandonedBy' | 'advanceLimit' | 'station'>;
+type Hands = Pick<Craft, 'ownerId' | 'abandonedBy' | 'advanceLimit' | 'station'>;
 
-const handsOf = ({ ownerId, placedBy, abandonedBy, advanceLimit, station }: Craft): Hands => ({ ownerId, placedBy, abandonedBy, advanceLimit, station });
+const handsOf = ({ ownerId, abandonedBy, advanceLimit, station }: Craft): Hands => ({ ownerId, abandonedBy, advanceLimit, station });
 
 /** The index of the row, the clocks its owner let it be taken along by, and what is stored of the craft follow whoever owns it. */
 function handTo(u: UniverseCore, rec: VesselRec, craft: Craft, hands: Hands): void {
   u.unindexOwners(rec);
   Object.assign(craft, hands);
-  if (hands.placedBy === undefined) delete craft.placedBy;
   u.indexOwners(rec);
   u.carried(rec);
   u.writeRow(rec);
@@ -169,7 +168,7 @@ function handTo(u: UniverseCore, rec: VesselRec, craft: Craft, hands: Hands): vo
 /** A craft changes hands, or goes back to nobody. */
 export function giveTo(u: UniverseCore, rec: VesselRec, craft: Craft, ownerId: OwnerId | null): void {
   if (craft.ownerId === ownerId) return;
-  handTo(u, rec, craft, { ownerId, placedBy: undefined, abandonedBy: null, advanceLimit: null, station: craft.station });
+  handTo(u, rec, craft, { ownerId, abandonedBy: null, advanceLimit: null, station: craft.station });
 }
 
 /**
@@ -195,7 +194,7 @@ export function takeOver(u: UniverseCore, rec: VesselRec, accountId: AccountId):
     if (!lost) return;
     rec.crafts.forEach((c, i) => {
       const was = before[i]!.ownerId;
-      if (was !== null && was !== c.ownerId) for (const a of ownersBehind(u, was)) u.wentWhileAway(rec, c, a, 'expired');
+      if (was !== null && was !== c.ownerId) for (const a of ownersBehind(was)) u.wentWhileAway(rec, c, a, 'expired');
     });
   };
   return { ok: true, undo, told };
@@ -210,19 +209,18 @@ export function abandon(u: UniverseCore, accountId: AccountId, craftId: string, 
   const found = findCraft(u, craftId);
   if (!found || !may(u, accountId, 'scrap', found.rec, found.craft)) return false;
   const { rec, craft } = found;
-  handTo(u, rec, craft, { ownerId: null, placedBy: undefined, abandonedBy: rec.crafts.length > 1 ? countsFor(u, craft, accountId) : null, advanceLimit: null, station: false });
+  handTo(u, rec, craft, { ownerId: null, abandonedBy: rec.crafts.length > 1 ? accountId : null, advanceLimit: null, station: false });
   if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
   u.writeRow(rec);
   if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId) && !scrappedOnPad(u, rec)) removeVessel(u, rec, 'recovered', true);
   return true;
 }
 
-/** An account is seen: all that is its own, and its crews', is kept from now on. Nothing of a vessel is written for it; whoever shows one is told that its date is another. */
+/** An account is seen: all that is its own is kept from now on. Nothing of a vessel is written for it; whoever shows one is told that its date is another. */
 export function renew(u: UniverseCore, accountId: AccountId): void {
   const a = u.account(accountId);
   const rows: { rec: VesselRec; date: number | null }[] = [];
-  const crews = [...u.owned.keys()].filter((id) => u.crews.has(id) && u.crews.role(id, accountId) !== null).sort();
-  for (const id of new Set([accountId, ...crews].flatMap((owner) => [...(u.owned.get(owner) ?? [])]))) {
+  for (const id of u.owned.get(accountId) ?? []) {
     const rec = u.vessels.get(id);
     if (rec) rows.push({ rec, date: expiryOf(u, rec).atWallMs });
   }
@@ -248,19 +246,19 @@ export function noteOutage(u: UniverseCore, fromWallMs: number, toWallMs: number
 
 // ---------------------------------------------------------------------------------------------------- quotas
 
-/** The crafts on an account's quota, vehicles or structures: those it owns or gave to a crew, and those it abandoned while docked for as long as their assembly exists. */
+/** The crafts on an account's quota, vehicles or structures: those it owns, and those it abandoned while docked for as long as their assembly exists. */
 function counted(u: UniverseCore, accountId: AccountId, structures: boolean): { rec: VesselRec; craft: Craft }[] {
   const out: { rec: VesselRec; craft: Craft }[] = [];
   for (const id of u.owned.get(accountId) ?? []) {
     const rec = u.vessels.get(id);
     if (!rec) continue;
-    for (const craft of rec.crafts) if (isCraft(u, craft) && isStructure(u, craft) === structures && ((craft.placedBy ?? craft.ownerId) === accountId || (craft.abandonedBy === accountId && rec.crafts.length > 1))) out.push({ rec, craft });
+    for (const craft of rec.crafts) if (isCraft(u, craft) && isStructure(u, craft) === structures && (craft.ownerId === accountId || (craft.abandonedBy === accountId && rec.crafts.length > 1))) out.push({ rec, craft });
   }
   return out;
 }
 
-/** (A module that stands in a town is on the quota of whoever placed it.) */
-export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length + (structures ? (u.towns?.placedBy(accountId) ?? 0) : 0);
+/** (A module that stands in a town is on its owner's quota too.) */
+export const slotsUsed = (u: UniverseCore, accountId: AccountId, structures = false): number => counted(u, accountId, structures).length + (structures ? (u.towns?.ownedBy(accountId) ?? 0) : 0);
 
 /** How many of what stands unused longest a refusal names. */
 const NAMED = 3;
@@ -359,7 +357,7 @@ export function sweep(u: UniverseCore): SweepReport {
   // An account that has nothing, that nobody acts for and that was not here for `accountRetention`.
   const acting = new Set([...u.pilots.values()].map((p) => p.accountId));
   for (const a of [...u.accounts.values()].sort((x, y) => byText(x.id, y.id))) {
-    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (u.towns?.placedBy(a.id) ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
+    if (acting.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0 || (u.towns?.ownedBy(a.id) ?? 0) > 0 || (after(a.lastSessionWallMs, e.accountRetention) ?? NEVER) > wall) continue;
     u.accounts.delete(a.id);
     u.persons.delete(personId(a.id));
     report.accountsDeleted.push(a.id);

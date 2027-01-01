@@ -34,8 +34,8 @@ export function joinWait(u: UniverseCore, accountId: AccountId): string | null {
 }
 
 /**
- * WHAT RESTS IS TOUCHED IN THE PRESENT. Ahead of the live clock everything that rests or coasts is an echo: a friend's things and
- * those of one's own crew too, or a mate who comes from five days ahead would take the crew's truck out of everybody's present. As
+ * WHAT RESTS IS TOUCHED IN THE PRESENT. Ahead of the live clock everything that rests or coasts is an echo, a friend's things
+ * too, or whoever comes from five days ahead would take their truck out of everybody's present. As
  * solid there as here is only what `accounts`, who are there themselves, own, and what came ahead with one of them.
  */
 const goesAlong = (u: UniverseCore, rec: VesselRec, craft: Craft, accounts: ReadonlySet<AccountId>): boolean =>
@@ -184,7 +184,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
   }
   const consider = (rec: VesselRec): void => {
     for (const c of rec.crafts) {
-      if (spokenFor(u, c.ownerId, agreed) || spokenFor(u, c.ownerId, party)) continue;
+      if (spokenFor(c.ownerId, agreed) || spokenFor(c.ownerId, party)) continue;
       const t = live + u.advancePolicyTicks(c);
       if (least === null || t < least) {
         least = t;
@@ -193,7 +193,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
       }
       if (t === least) {
         if (!vesselIds.includes(rec.id)) vesselIds.push(rec.id);
-        for (const a of ownersBehind(u, c.ownerId!)) if (!accountIds.includes(a)) accountIds.push(a);
+        for (const a of ownersBehind(c.ownerId!)) if (!accountIds.includes(a)) accountIds.push(a);
       }
     }
   };
@@ -215,7 +215,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
 }
 
 /** The crafts of `rec` whose owner is among `accountIds`, as another pilot is told of them. */
-const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && ownersBehind(u, c.ownerId).some((a) => accountIds.includes(a)) && c.parent === null).map((c) => craftText(u, c));
+const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && ownersBehind(c.ownerId).some((a) => accountIds.includes(a)) && c.parent === null).map((c) => craftText(u, c));
 
 /**
  * Why a clock goes no further ahead with what it carries, and what helps: whose craft it is, and that she lets go of it first.

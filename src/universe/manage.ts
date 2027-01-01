@@ -1,22 +1,19 @@
-/** WHAT AN ACCOUNT ASKS OF THE DIRECTORY about whose a thing is: its name, who may use it, whose it is, what is nobody's, and the crews. Everything is judged here again, whatever a page showed. */
+/** WHAT AN ACCOUNT ASKS OF THE DIRECTORY about whose a thing is: its name, who may use it, and what is nobody's. Everything is judged here again, whatever a page showed. */
 import { WORLD_OWNER, type AccountId } from '@/core/contracts/ids';
 import type { ManageMessage } from '@/core/contracts/wire';
 import { editCraft, findCraft, thingOf, type Edited } from './access';
 import type { UniverseCore } from './core';
-import { askCrew } from './crews';
 import { giveTo, isClaimable, slotRefusal, takeOver } from './keep';
 import { isCraft } from './kinds';
 import { mayHave } from './prepared';
 
 /** (A town, a scrapping and a vehicle made ready on a pad need more than the directory: whoever has it answers those.) */
-export type OwnerAsk = Extract<ManageMessage['ask'], { kind: 'thing' | 'crew' | 'claim' }>;
+export type OwnerAsk = Extract<ManageMessage['ask'], { kind: 'thing' | 'claim' }>;
 
 export function manage(u: UniverseCore, account: AccountId, ask: OwnerAsk): Edited {
   switch (ask.kind) {
     case 'thing':
       return editCraft(u, account, ask.craft, ask);
-    case 'crew':
-      return askCrew(u, account, ask);
     case 'claim':
       return claimCraft(u, account, ask.craft);
   }

@@ -73,7 +73,7 @@ export function station({ plan: planId, site }: StationChoice): Mission {
     const [owner] = players as [Player];
     const plan = planOf(owner);
     const settlement = await journal.step('founded', async () => {
-      const r = await owner.page.orders.settle(null, { op: 'found', plan: planId, at: null, name: `${plan.name} of ${owner.callsign}`, owner: owner.link.accountId });
+      const r = await owner.page.orders.settle(null, { op: 'found', plan: planId, at: null, name: `${plan.name} of ${owner.callsign}` });
       if (!r.ok || r.founded === undefined) throw new Error(`the station is not founded: ${r.reason ?? 'the server names none'}`);
       return r.founded;
     });

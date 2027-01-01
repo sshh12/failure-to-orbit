@@ -3,19 +3,17 @@
  * documents that say how something is built. A client names what the server has named by its handle and everything else by its id
  * (`said`), so its words work on a new socket too; a server uses handles (`handle`).
  */
-import type { Access, AccessLevel } from '@/core/contracts/assembly';
 import type { ActionArg } from '@/core/contracts/control';
 import type { GoalId, PartKey } from '@/core/contracts/ids';
 import type { CraftRef, Goal, GoalRecord, PartRef, PlaceRef, PlanAnswer, Task } from '@/core/contracts/plan';
 import type { SettlementAsk } from '@/core/contracts/settlement';
-import type { Crew, EnterRequest, LoadRequest, RosterSlot } from '@/core/contracts/things';
+import type { EnterRequest, LoadRequest, RosterSlot } from '@/core/contracts/things';
 import type { View } from '@/core/contracts/view';
 import { FRAME_NUMBERS, MAX_DOCUMENT_PART_BYTES } from '@/core/contracts/wire';
-import type { CrewsMessage, DocumentMessage, EnteredMessage, FramesMessage, GoalMessage, GoalsMessage, ManageMessage, WantMessage } from '@/core/contracts/wire';
+import type { DocumentMessage, EnteredMessage, FramesMessage, GoalMessage, GoalsMessage, ManageMessage, WantMessage } from '@/core/contracts/wire';
 import type { Vec3Tuple } from '@/core/math/vec3';
 import { WireEncodeError } from './bytes';
-import { accessBits, accessCode, accessOf } from './census';
-import { accessLevel, exhaustive, frameRef, handle, handleOrNull, MAX_BLOB_BYTES, partKey, said, spawnSlot, vec3 } from './common';
+import { access, accessLevel, exhaustive, frameRef, handle, handleOrNull, MAX_BLOB_BYTES, partKey, said, spawnSlot, vec3 } from './common';
 import { array, blob, bool, enumOf, f32, f64, id, name, nullable, opt, record, struct, text, u8, uint, union, varUint, type Codec, type Opt } from './schema';
 
 const fail = (msg: string): never => {
@@ -34,13 +32,6 @@ const tuple = (c: Codec<number>): Codec<Vec3Tuple> => ({
   random: (g) => [c.random(g), c.random(g), c.random(g)],
 });
 const metres = tuple(f64);
-
-export const access: Codec<Access> = {
-  min: 1,
-  write: (w, v) => accessCode.write(w, accessBits(v)),
-  read: (r) => accessOf(accessCode.read(r)) ?? { use: 'owner', take: 'owner', edit: 'owner' },
-  random: (g) => ({ use: accessLevel.random(g), take: accessLevel.random(g), edit: accessLevel.random(g) }) satisfies Record<keyof Access, AccessLevel>,
-};
 
 /** A number of the format, always the same: nothing is sent for it. */
 const always = <T extends number>(value: T): Codec<T> => ({
@@ -141,7 +132,7 @@ function loadOf(deeper: Opt<LoadRequest[]>): Codec<LoadRequest> {
 const load = array(loadOf(opt(array(loadOf(never('what rides in a load of a load carries nothing itself')), MAX_LOADS))), MAX_LOADS);
 
 export const enterRequest: Codec<EnterRequest> = union<EnterRequest, 'kind'>('kind', {
-  craft: { vehicle: said, site: said, pad: nullable(said), slot: spawnSlot, name, owner: opt(said), access: opt(access), load: opt(load) },
+  craft: { vehicle: said, site: said, pad: nullable(said), slot: spawnSlot, name, access: opt(access), load: opt(load) },
   place: { place: said },
   last: {},
   beside: { account: said },
@@ -173,30 +164,22 @@ const foundAt = either<FoundAt>((v) => (v === null ? 0 : typeof v === 'string' ?
 const saidKey: Codec<PartKey> = partKey(said);
 
 export const settlementAsk: Codec<SettlementAsk> = union<SettlementAsk, 'op'>('op', {
-  found: { plan: nullable(said), at: foundAt, name, owner: said },
+  found: { plan: nullable(said), at: foundAt, name },
   anchor: { vesselId: said, settlement: nullable(said), slot: nullable(id), name: opt(name) },
   join: { a: saidKey, b: saidKey },
   part: { a: saidKey, b: saidKey },
   lift: { craft: said },
-  edit: { craft: nullable(said), name: opt(name), access: opt(access), owner: opt(said) },
+  edit: { craft: nullable(said), name: opt(name), access: opt(access) },
   claimSlot: { slot: id },
   fill: { slot: id, craft: said },
 });
 
 export const manageAsk: Codec<ManageMessage['ask']> = union<ManageMessage['ask'], 'kind'>('kind', {
   settlement: { settlement: nullable(said), op: settlementAsk },
-  thing: { craft: said, name: opt(name), access: opt(access), owner: opt(said) },
-  crew: { crew: nullable(said), name: opt(name), invite: opt(said), answer: opt(bool), remove: opt(said), lead: opt(said) },
+  thing: { craft: said, name: opt(name), access: opt(access) },
   claim: { craft: said },
   scrap: { craft: said },
   prepare: { vehicle: said, site: said, pad: nullable(said), name, access: accessLevel, load: opt(load) },
-});
-
-type Invitation = CrewsMessage['invited'][number];
-const crew: Codec<Crew> = struct<Crew>({ format: always(1), id: handle, name, members: record(enumOf(['lead', 'member'] as const), 1024), invited: record(f64, 1024) });
-export const crews: Codec<Omit<CrewsMessage, 'type'>> = struct<Omit<CrewsMessage, 'type'>>({
-  mine: array(crew, 256),
-  invited: array(struct<Invitation>({ crew: handle, name, by: handle, untilUpMs: f64 }), 1024),
 });
 
 export const rosterSlots: Codec<RosterSlot[]> = array(struct<RosterSlot>({ entry: handle, k: uint, n: uint, state: enumOf(['home', 'out', 'away'] as const), sinceUpMs: f64 }), 65_536);

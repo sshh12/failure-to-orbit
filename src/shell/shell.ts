@@ -216,7 +216,7 @@ export function createShell(deps: ShellDeps): Shell {
   const practiceFlow = deps.practice ? createSpawnFlow(deps.practice.universe, deps.practice.stores) : null;
   const flow = (): SpawnFlow => (practiceOn() && practiceFlow ? practiceFlow : lobbyFlow);
 
-  const sel: S.Selection = { vehicleId: null, siteId: null, padId: null, slot: { kind: 'live' }, friend: null, craftName: stored.craftName ?? '', startView: stored.startView ?? 'chase', shipId: null, exploded: false, topic: null };
+  const sel: S.Selection = { vehicleId: null, siteId: null, padId: null, slot: { kind: 'live' }, lends: 'owner', craftName: stored.craftName ?? '', startView: stored.startView ?? 'chase', shipId: null, exploded: false, topic: null };
   /** The page of Settings that is open (null = its list), and the one that was open last (the list's focus; kept between visits). */
   let settingsPage: SettingsSection | null = null;
   let lastSettingsPage: SettingsSection | null = stored.section ?? null;
@@ -919,7 +919,7 @@ export function createShell(deps: ShellDeps): Shell {
   // Store changes mark the text as stale; nothing is rebuilt by them (the text clock patches, the key decides).
   const storeOffs: (() => void)[] = [];
   const watchStores = (s: ShellSession): void => {
-    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.sharedShips, s.stores.shipSlots, s.stores.crews])
+    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.shipSlots])
       if (store) storeOffs.push(
         store.subscribe(() => {
           stale = true;
@@ -1298,7 +1298,7 @@ export function createShell(deps: ShellDeps): Shell {
     const p = flow().phase();
     if (p.kind !== 'queued' && p.kind !== 'requesting') return null;
     // The briefing of the waiting request shows the queue as its primary card: no second copy beside it.
-    if (st.main === 'deploy' && st.step === 'briefing' && sel.vehicleId === p.request.vehicleId && sel.siteId === p.request.site && sel.padId === p.request.pad && (sel.friend !== null || sel.slot.kind === p.request.slot.kind)) return null;
+    if (st.main === 'deploy' && st.step === 'briefing' && sel.vehicleId === p.request.vehicleId && sel.siteId === p.request.site && sel.padId === p.request.pad && sel.slot.kind === p.request.slot.kind) return null;
     return p;
   };
   const liveChip = (): void => {

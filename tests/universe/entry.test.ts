@@ -1,5 +1,6 @@
 /** Coming into the world and going out of it: on a deck, on the ground, in a truck, in a ship that has been somewhere since; and what a launch puts on a pad. */
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { Access } from '@/core/contracts/assembly';
 import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { EnterRequest } from '@/core/contracts/things';
@@ -8,11 +9,11 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { goAfloat } from '@/sim/person/afloat';
 import { facing } from '@/sim/person/heading';
-import { crewsOf } from '@/universe/access';
+import { findCraft } from '@/universe/access';
 import type { WayIn } from '@/universe/enter';
 import type { UniverseHost } from '@/universe/host';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
-import { personMoved } from '@/universe/persons';
+import { hipsAt, personMoved, seatsIn } from '@/universe/persons';
 import type { SpawnAnswer } from '@/universe/pads';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import { formDef, partDef } from '../unit/assembly/build';
@@ -20,6 +21,9 @@ import { makeRig, type Rig } from '../unit/server/rig';
 import { flatTerrain } from '../unit/session/fixtures';
 import { circular, craft, EPOCH, LIGHT_FACTS, world } from './fixtures';
 import { auditing, stateDiff } from './restore-audit';
+
+/** What its owner says of a craft that anybody may fly. */
+const ANYONE: Access = { use: 'anyone', take: 'anyone', edit: 'owner' };
 
 /** The ground everywhere, m over the reference radius. */
 const GROUND = 12;
@@ -86,6 +90,9 @@ function northOf(c: Coast, who: string, metres: number): Vec3 {
   const up = v3.normalize(p);
   return v3.scale(v3.normalize(v3.addScaled(p, v3.normalize(v3.reject(v3.unitZ(), up)), metres)), v3.len(p));
 }
+
+/** The owner of a craft lets everybody fly it. */
+const lend = (c: Coast, id: string): void => void (findCraft(c.u, id)!.craft.access = ANYONE);
 
 /** A truck stands at a point of the ground. */
 function park(c: Coast, id: string, owner: string | null, bodyId: string, at: Vec3): void {
@@ -230,8 +237,8 @@ describe('where one was', () => {
 
   it('in the seat of a ship that has flown on since; when somebody has it, in another one, and they are told', () => {
     const c = coast();
-    c.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member', cid: 'member', dot: 'member', eve: 'member' }, invited: {} }]);
     orbit(c, 'ship', 'ann');
+    lend(c, 'ship');
     comeIn(c, 'ann', { kind: 'station', craft: 'ship' });
     comeIn(c, 'bob', { kind: 'station', craft: 'ship', station: 'ms' });
     expect([seat(c, 'ann'), seat(c, 'bob')]).toEqual(['cdr', 'ms']);
@@ -294,7 +301,7 @@ describe('beside a friend', () => {
     orbit(c, 'ship', 'ann');
     comeIn(c, 'ann', { kind: 'station', craft: 'ship' });
     expect(comeIn(c, 'bob', { kind: 'beside', account: 'ann' }).say).toBe(`You may not board SHIP, where ANN is: you are at ${startOf(c).name}`);
-    c.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    lend(c, 'ship');
     expect(comeIn(c, 'bob', { kind: 'beside', account: 'ann' }).say).toBeNull();
     expect(c.u.pilots.get('bob')).toMatchObject({ vesselId: 'ship', clockId: c.u.pilots.get('ann')!.clockId });
     c.u.leave('ann');
@@ -330,22 +337,30 @@ describe('at a station', () => {
     for (const who of ['ann', 'bob']) comeIn(c, who, { kind: 'last' });
     orbit(c, 'ferry', 'ann', 7_000, 'solstice-egret');
     expect(c.u.enter('bob', { kind: 'station', craft: 'ferry' })).toMatchObject({ ok: false });
-    c.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
+    lend(c, 'ferry');
     expect(c.u.enter('bob', { kind: 'station', craft: 'ferry' })).toMatchObject({ ok: false, reason: 'You are too far away: go there first' });
+    // A cabin without a shape is flown from anywhere, by whoever may.
+    orbit(c, 'plover', 'ann', 7_200);
+    for (const seat of [{}, { station: 'ms' }]) expect(c.u.enter('bob', { kind: 'station', craft: 'plover', ...seat })).toMatchObject({ ok: false, reason: 'PLOVER is not yours to take' });
+    lend(c, 'plover');
+    comeIn(c, 'bob', { kind: 'station', craft: 'plover' });
+    expect(c.u.pilots.get('bob')).toMatchObject({ vesselId: 'plover' });
     comeIn(c, 'ann', { kind: 'station', craft: 'ferry' });
     expect(c.u.pilots.get('ann')).toMatchObject({ vesselId: 'ferry' });
     expect(person(c, 'ann')).toMatchObject({ mode: 'station', frame: { kind: 'part', craft: 'ferry' } });
   });
 
-  it('one hand at a wheel; a stranger sits nowhere in it; from the wheel to the next seat with one word', () => {
+  it('one hand at a wheel; a stranger rides along and drives when the owner lets anybody; from the wheel to the next seat with one word', () => {
     const c = coast();
-    c.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
     const ashore = Object.values(defs.world!.places).find((p) => 'body' in p.frame && p.spots.count > 5)!;
-    for (const who of ['ann', 'bob', 'eve']) comeIn(c, who, { kind: 'place', place: ashore.id });
+    for (const who of ['ann', 'bob']) comeIn(c, who, { kind: 'place', place: ashore.id });
     park(c, 'truck', 'ann', (person(c, 'ann').frame as { body: string }).body, northOf(c, 'ann', 2));
     comeIn(c, 'ann', { kind: 'station', craft: 'truck', station: 'driver' });
+    comeIn(c, 'bob', { kind: 'station', craft: 'truck', station: 'mate' });
+    expect(seat(c, 'bob')).toBe('mate');
+    expect(c.u.enter('bob', { kind: 'station', craft: 'truck', station: 'driver' })).toMatchObject({ ok: false, reason: 'truck is not yours to take' });
+    lend(c, 'truck');
     expect(c.u.enter('bob', { kind: 'station', craft: 'truck', station: 'driver' })).toMatchObject({ ok: false, reason: 'Somebody sits there' });
-    expect(c.u.enter('eve', { kind: 'station', craft: 'truck', station: 'mate' })).toMatchObject({ ok: false });
     expect(c.u.enter('bob', { kind: 'station', craft: 'truck', station: 'roof' })).toMatchObject({ ok: false });
     const { station } = c.u.pilots.get('ann')!;
     comeIn(c, 'ann', { kind: 'station', craft: 'truck', station: 'back-l' });
@@ -485,7 +500,7 @@ describe('from a pad', () => {
     const a = await makeRig(null, { defs: cargo() });
     a.tell({ t: 'open', session: 1, accountId: 'ann', callsign: 'ANN', token: 'ann-1', resume: false });
     await a.run(0.5);
-    a.client(1, launch({ load: LOADS, access: { use: 'anyone', take: 'crew', edit: 'owner' } }));
+    a.client(1, launch({ load: LOADS, access: ANYONE }));
     for (let i = 0; i < 100 && a.seat(1)?.result.ok === undefined; i++) await a.run(0.2);
     expect(a.seat(1)?.result).toMatchObject({ ok: true });
     await a.run(1);
@@ -494,7 +509,7 @@ describe('from a pad', () => {
     expect(on).not.toBeNull();
     expect(crafts.map((x) => [x.name, x.ownerId])).toEqual([['Long Haul', 'ann'], ['Pallet', 'ann'], ['Beetle', 'ann']]);
     expect(new Set([...crafts.map((x) => x.craftId), id]).size).toBe(4);
-    expect(a.stored.vessels.get(id)!.crafts.map((x) => x.access?.take)).toEqual(['crew', 'crew', 'crew']);
+    expect(a.stored.vessels.get(id)!.crafts.map((x) => x.access?.take)).toEqual(['anyone', 'anyone', 'anyone']);
     const stands = (a.core as unknown as { host: UniverseHost }).host.islandOfMember(id)!.island.member(id)!.vessel;
     expect(stands.crafts.map((x) => [x.craftId, x.name])).toEqual(crafts.map((x) => [x.craftId, x.name]));
     const truck = stands.parts.find((p) => p.def.id === 'pickup')!;
@@ -517,35 +532,26 @@ describe('from a pad', () => {
       return m.result.reason;
     };
     expect(await refused({ load: [{ bay: 'floor', vehicle: 'pickup' }] })).toMatch(/could hold it by/);
-    expect(await refused({ owner: 'bob' })).toBe('It can be yours or belong to a crew you are in');
     expect(await refused({ load: [{ bay: 'hold', vehicle: 'pallet' }] })).toMatch(/hold/);
     expect(await refused({ load: [{ bay: 'floor', vehicle: 'pallet', load: [{ bay: 'middle', vehicle: 'constructor' }] }] })).toBe('No such vehicle: constructor');
     expect((await a.state()).rows.filter((r) => r.pad !== null && r.crafts.some((x) => x.ownerId === 'ann'))).toEqual([]);
   });
 
-  it('for a crew: its ship from the pad on, on the quota of who launched it; a pilot who left the crew has it themselves', () => {
+  it('whoever sits in a ship on its pad and asks for another gets it: the first goes back to the hangar', () => {
     const c = coast();
-    const crew = { format: 1 as const, id: 'crew', name: 'Crew', members: { ann: 'lead' as const, bob: 'member' as const }, invited: {} };
-    c.u.crews = crewsOf([crew]);
-    const go = (who: string, reqId: number, owner?: string): SpawnAnswer => {
-      if (!c.u.pilots.has(who)) c.u.connect(who, who.toUpperCase());
-      return c.u.spawn(who, reqId, { vehicleId: KESTREL, name: `craft of ${who}`, site: pad().site, pad: '', slot: { kind: 'live' }, ...(owner ? { owner } : {}) }, { ...LIGHT_FACTS, vehicleId: KESTREL });
-    };
-    expect(go('ann', 1, 'crew')).toMatchObject({ state: 'seated' });
-    const row = c.u.vessel(c.u.pilots.get('ann')!.vesselId!)!.crafts[0]!;
-    expect([row.ownerId, row.placedBy]).toEqual(['crew', 'ann']);
-    expect(go('eve', 2, 'crew')).toMatchObject({ state: 'refused' });
-    // Whoever sits in a ship on its pad and asks for another gets it: the first goes back to the hangar.
+    c.u.connect('ann', 'ANN');
+    const go = (reqId: number): SpawnAnswer => c.u.spawn('ann', reqId, { vehicleId: KESTREL, name: 'Curlew', site: pad().site, pad: '', slot: { kind: 'live' } }, { ...LIGHT_FACTS, vehicleId: KESTREL });
+    expect(go(1)).toMatchObject({ state: 'seated' });
     const first = c.u.pilots.get('ann')!.vesselId!;
-    expect(go('ann', 3)).toMatchObject({ state: 'seated' });
+    expect(c.u.vessel(first)!.crafts[0]!.ownerId).toBe('ann');
+    expect(go(3)).toMatchObject({ state: 'seated' });
     expect(c.u.vessels.get(first)).toBeUndefined();
     expect(c.u.pilots.get('ann')!.vesselId).not.toBe(first);
   });
 
-  const crewOfTwo = () => crewsOf([{ format: 1, id: 'crew', name: 'Crew', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
   const up = (c: Coast, who: string, more: Partial<SpawnRequest> = {}): SpawnAnswer => {
     if (!c.u.pilots.has(who)) c.u.connect(who, who.toUpperCase());
-    return c.u.spawn(who, 1, { vehicleId: KESTREL, name: 'Curlew', site: pad().site, pad: '', slot: { kind: 'live' }, ...more }, { ...LIGHT_FACTS, vehicleId: KESTREL });
+    return c.u.spawn(who, 1, { vehicleId: KESTREL, name: 'Curlew', site: pad().site, pad: '', slot: { kind: 'live' }, ...more }, { ...LIGHT_FACTS, vehicleId: more.vehicleId ?? KESTREL });
   };
   /** They have flown to their rocket and step out of it on its pad; it is told whom it lets aboard. */
   const stepOut = (c: Coast, who: string): { craft: string; access: string | null } => {
@@ -559,7 +565,7 @@ describe('from a pad', () => {
 
   it('one that anybody may take: also after its pilot stepped out of it, and it stays theirs', () => {
     const c = coast();
-    up(c, 'ann', { access: { use: 'anyone', take: 'anyone', edit: 'owner' } });
+    up(c, 'ann', { access: ANYONE });
     const { craft, access } = stepOut(c, 'ann');
     expect(access).toBe('anyone');
     comeIn(c, 'bob', { kind: 'station', craft });
@@ -568,7 +574,7 @@ describe('from a pad', () => {
     wait(c, 11);
     expect(comeIn(c, 'bob', { kind: 'last' }).say).toBeNull();
     expect(c.u.pilots.get('bob')!.vesselId).toBe(craft);
-    // One she says nothing of is hers and her crew's alone.
+    // One she says nothing of is hers alone.
     const d = coast();
     up(d, 'ann');
     const own = stepOut(d, 'ann');
@@ -580,39 +586,55 @@ describe('from a pad', () => {
     expect(d.u.pilots.get('ann')!.vesselId).toBe(own.craft);
   });
 
-  it('a crew\'s: whoever is in the crew boards it after its pilot stepped out, nobody else does, and it stands as long as one of them is there', () => {
+  it('stands as long as its owner is there, whoever flew it meanwhile, and is theirs to come back to', () => {
     const c = coast();
-    c.u.crews = crewOfTwo();
-    up(c, 'bob', { owner: 'crew' });
-    c.u.connect('ann', 'ANN');
-    const { craft, access } = stepOut(c, 'bob');
-    expect(access).toBe('crew');
-    c.u.connect('eve', 'EVE');
-    expect(c.u.enter('eve', { kind: 'station', craft })).toMatchObject({ ok: false });
+    up(c, 'bob', { access: ANYONE });
+    for (const who of ['ann', 'eve']) c.u.connect(who, who.toUpperCase());
+    const { craft } = stepOut(c, 'bob');
+    comeIn(c, 'ann', { kind: 'station', craft });
+    expect([c.u.pilots.get('ann')!.vesselId, c.u.vessel(craft)!.crafts[0]!.ownerId]).toEqual([craft, 'bob']);
+    c.u.leave('ann');
+    wait(c, 11);
     comeIn(c, 'bob', { kind: 'last' });
     expect(c.u.pilots.get('bob')!.vesselId).toBe(craft);
     c.u.leave('bob');
-    comeIn(c, 'ann', { kind: 'station', craft });
-    expect([c.u.pilots.get('ann')!.vesselId, c.u.vessel(craft)!.crafts[0]!.ownerId]).toEqual([craft, 'crew']);
-    c.u.leave('ann');
-    // Who launched it has gone home; the other one is still here.
-    logOff(c, 'bob');
     wait(c, c.u.rules.pads.preparedStay + 1);
     expect(c.u.vessels.has(craft)).toBe(true);
-    logOff(c, 'ann');
+    // Who flew it is still here; its owner has gone home.
+    logOff(c, 'bob');
     wait(c, c.u.rules.pads.preparedStay + 1);
     expect(c.u.vessels.has(craft)).toBe(false);
   });
 
-  it('one that was ordered for its owner alone lets nobody of the crew aboard; whoever was in it is where everybody begins', () => {
+  it('a stranger in a passenger\'s seat of one that stands on its pad has neither the ship nor the pad', () => {
     const c = coast();
-    c.u.crews = crewOfTwo();
+    up(c, 'ann', { vehicleId: 'heavy-lander' });
+    const { craft } = stepOut(c, 'ann');
+    // He has walked up to it and climbed in.
+    comeIn(c, 'bob', { kind: 'last' });
+    const mate = seatsIn(c.u, craft).find((s) => s.item === 'mate')!;
+    personMoved(c.u, 'bob', c.u.liveTick(), { ...person(c, 'bob'), frame: { kind: 'part', ...mate.key }, p: hipsAt(c.u, mate.key, 'mate').p, values: [] });
+    comeIn(c, 'bob', { kind: 'station', craft, station: 'mate' });
+    expect([c.u.pilots.get('bob')!.vesselId, seat(c, 'bob')]).toEqual([craft, 'mate']);
+    const standing = () => c.u.padStates(pad().site).find((p) => p.vesselId === craft);
+    expect(standing()).toMatchObject({ state: 'prepared', accountId: 'ann', access: 'owner' });
+    comeIn(c, 'ann', { kind: 'station', craft });
+    expect(standing()).toMatchObject({ state: 'occupied', accountId: 'ann' });
+    c.u.leave('ann');
+    c.u.leave('bob');
+    expect(standing()).toMatchObject({ state: 'prepared', accountId: 'ann' });
+    expect(c.u.vessel(craft)!.crafts[0]!.ownerId).toBe('ann');
+  });
+
+  it('one that was ordered for its owner alone lets nobody else aboard; whoever was in it is where everybody begins', () => {
+    const c = coast();
     for (const who of ['ann', 'bob']) c.u.connect(who, who.toUpperCase());
     const ready = c.u.prepare('ann', { site: pad().site, pad: null, name: 'Ready', access: 'owner' }, { ...LIGHT_FACTS, vehicleId: KESTREL });
     if (!ready.ok) throw new Error(ready.reason);
     const only = { ok: false, reason: 'Only its owner may board it', instead: null };
     expect(c.u.enter('bob', { kind: 'station', craft: ready.vesselId })).toEqual(only);
     comeIn(c, 'ann', { kind: 'station', craft: ready.vesselId });
+    lend(c, ready.vesselId);
     comeIn(c, 'bob', { kind: 'station', craft: ready.vesselId });
     c.u.leave('bob');
     c.u.leave('ann');
@@ -622,7 +644,7 @@ describe('from a pad', () => {
     expect(c.u.pilots.get('bob')).toMatchObject({ vesselId: null, clockId: 'live' });
   });
 
-  it('at a time of one\'s own: the new ship is there, runs at 1x, and the old one is left behind', async () => {
+  it('from a time of one\'s own: the new ship is there, in the present, and the old one is left behind', async () => {
     const a = await makeRig(null);
     a.tell({ t: 'open', session: 1, accountId: 'ann', callsign: 'ANN', token: 'ann-1', resume: false });
     await a.run(0.5);
@@ -633,25 +655,16 @@ describe('from a pad', () => {
     await a.run(1);
     a.client(1, { type: 'time', cmdId: 1, tick: await a.liveTick(), request: { kind: 'setRate', warpIndex: 5 } });
     await a.run(5);
-    const { clockId } = (await a.state()).pilots[0]!;
-    expect(clockId).not.toBe('live');
-    a.client(1, launch({ vehicle: KESTREL, slot: { kind: 'clock', clockId: clockId! } }));
+    expect((await a.state()).pilots[0]!.clockId).not.toBe('live');
+    a.client(1, launch({ vehicle: KESTREL }));
     for (let i = 0; i < 100 && a.seat(1, 1)?.result.ok === undefined; i++) await a.run(0.2);
-    expect(a.seat(1, 1)?.result).toMatchObject({ ok: true, clockId });
+    expect(a.seat(1, 1)?.result).toMatchObject({ ok: true, clockId: 'live' });
     await a.run(5);
-    const { u } = (a.core as unknown as { dir: { u: Universe } }).dir;
-    const pilot = u.pilots.get('ann')!;
-    expect(u.clocks.get(pilot.clockId!)).toMatchObject({ id: clockId, rate: 1 });
-    const row = (await a.state()).rows.find((r) => r.id === pilot.vesselId)!;
-    expect(row).toMatchObject({ status: 'attended', clockId });
+    const { rows, pilots } = await a.state();
+    const row = rows.find((r) => r.id === pilots[0]!.vesselId)!;
+    expect(row).toMatchObject({ status: 'attended', clockId: 'live' });
+    expect(row.pad).not.toBeNull();
     expect(row.islandId).not.toBeNull();
-    expect((await a.state()).rows.find((r) => r.crafts[0]!.craftId === old.craftIds[0])).toMatchObject({ status: 'passive' });
-    // It is their time still: they set how fast it runs.
-    expect(u.clocks.get(clockId!)!.host).toBe('ann');
-    // From its pad, where nobody else is at that time, the next one is refused, and they keep the one they have.
-    a.client(1, { ...launch({ vehicle: KESTREL, slot: { kind: 'clock', clockId: clockId! } }), reqId: 3 } as ClientMessage);
-    await a.run(1);
-    expect(a.seat(1, 3)?.result).toMatchObject({ ok: false, reason: 'Nobody else is at that time: launch in the present' });
-    expect(u.pilots.get('ann')).toMatchObject({ vesselId: row.id, clockId });
+    expect(rows.find((r) => r.crafts[0]!.craftId === old.craftIds[0])).toMatchObject({ status: 'passive' });
   });
 });

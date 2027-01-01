@@ -39,7 +39,7 @@ import type pg from 'pg';
 import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 
-export const TABLES_VERSION = 16;
+export const TABLES_VERSION = 17;
 /** `MIGRATIONS[n]`: from tables n to n + 1. */
 export const MIGRATIONS: Record<number, readonly string[]> = {};
 /** What wrote the bytes of an island: its codec and that of the vessels in it. */

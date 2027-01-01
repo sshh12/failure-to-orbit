@@ -1,27 +1,23 @@
 /**
  * THE WAY TO A FLIGHT UNDER FINGERS (dom/hands.ts): the title has one button, and the page behind it leads to a flight with
  * one more. What a launch needs (a callsign, a craft, a free pad) is chosen already and stands there with "Change", which
- * opens the pages the desk's menu walks through one after the other. Whoever has a ship is shown the way back to it first;
- * whoever came by a friend's link flies to that friend. The rest of the menu stands in the tabs.
+ * opens the pages the desk's menu walks through one after the other. Whoever has a ship is shown the way back to it first.
+ * The rest of the menu stands in the tabs.
  */
 import type { ShipRecord } from '@/core/contracts/net';
 import type { ClientStores, SpawnRequest } from '@/core/contracts/session';
-import { flyableShips, ownShips } from '@/core/crews';
 import { clipText, el, playerText, scrollBox, setText } from './dom/kit';
-import { findFriend, friendPad, friendSlot, friendWords, sitesIn } from './friend';
 import { callsignChoice, callsignField, callsignReady, needsIdentity, type IdentityFlow } from './identity';
 import type { MenuVehicle } from './library';
 import { linkTone } from './link';
 import { newestFirst, removedWords } from './notices';
-import { padRows, recommendedPad, type PadRow } from './pads';
+import { padRows, recommendedPad, sitesIn, type PadRow } from './pads';
 import * as S from './screens';
-import { isolate, resumeBlock, where } from './screensMore';
+import { resumeBlock, where } from './screensMore';
 import { sameRequest } from './spawnFlow';
 
 /** What the page remembers while the menu is open. */
 export interface StartMemory {
-  /** The friend whose link opened the page has been taken up: a player who goes alone after that goes alone. */
-  invited: boolean;
   /** Launch was pressed before it could be made: it is made as soon as the server answers and knows the pilot. It ends with the page. */
   asked: boolean;
   /** It was a pilot with a callsign who asked: nobody else's name is made for that. */
@@ -37,7 +33,7 @@ export interface StartMemory {
   /** The list of ships as it stood before the server had said a word of them; null: it may have. */
   untold: readonly ShipRecord[] | null;
 }
-export const newStart = ({ link, ships }: Pick<ClientStores, 'link' | 'ships'>): StartMemory => ({ invited: false, asked: false, named: false, taken: 0, naming: false, before: null, flown: null, untold: link.get().state === 'online' ? null : ships.get() });
+export const newStart = ({ link, ships }: Pick<ClientStores, 'link' | 'ships'>): StartMemory => ({ asked: false, named: false, taken: 0, naming: false, before: null, flown: null, untold: link.get().state === 'online' ? null : ships.get() });
 
 export interface StartExtras {
   memory: StartMemory;
@@ -56,7 +52,7 @@ export interface StartExtras {
 
 /** So many suggested callsigns are tried by one press. */
 const NAMES = 5;
-/** How long a launch waits for what the server says right after it has let the pilot in (where the friend is, what ships there are), ms. */
+/** How long a launch waits for what the server says right after it has let the pilot in (what ships there are), ms. */
 const TOLD_MS = 3000;
 
 /** The picture the menu's cards are made of: the first craft on its pad. It stands until the scene draws the craft itself. */
@@ -102,10 +98,6 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const { deps, sel } = ctx;
   const { memory } = x;
   const { stores } = ctx.session;
-  if (!memory.invited) {
-    memory.invited = true;
-    sel.friend = deps.friends?.join ?? null;
-  }
   if (memory.before) {
     if (!sel.padTaken) Object.assign(sel, memory.before);
     memory.before = null;
@@ -119,29 +111,26 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const closed = (): string | null => (ctx.practice ? null : joins() ? 'The lobby is full. Launch puts you in line for a place.' : S.liveClosedReason(ctx));
   /** The server is on its way: a launch that is asked for now is made when it answers. */
   const connecting = (): boolean => linkTone(link().state, ctx.practice) === 'stale';
-  const friend = ctx.practice ? null : sel.friend;
   /** The ship to go back to: the one she still sits in, else the one she flew last. A line that is lost for a moment takes nothing of what is known. */
   const shipNow = (): ShipRecord | null => {
     if (ctx.practice || isUnnamed() || (closed() !== null && !connecting())) return null;
-    const all = flyableShips(deps.lobby.stores).filter((s) => offered.has(s.vehicleId));
-    const mine = new Set(ownShips(deps.lobby.stores));
+    const all = deps.lobby.stores.ships.get().filter((s) => offered.has(s.vehicleId));
     const last = (s: ShipRecord): number => (s.vesselId === memory.flown ? Infinity : s.lastFlownWallMs);
-    return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => mine.has(s) && resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
+    return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
   };
   const isUnnamed = (): boolean => !ctx.practice && needsIdentity(deps.identity, x.flow);
   const unnamed = isUnnamed();
   if (unnamed && memory.named) memory.asked = memory.named = false;
   const ready = x.ready();
   const own = ready === null ? shipNow() : null;
-  /** The page leads with the ship, or, where it is about a friend or a launch that waits, has it in a line. */
-  const ship = friend === null && ctx.spawn.pending() === null ? own : null;
-  /** A pad the player took goes before a friend's. */
+  /** The page leads with the ship, or, where it is about a launch that waits, has it in a line. */
+  const ship = ctx.spawn.pending() === null ? own : null;
+  /** The player took this pad. */
   const ownPad = sel.padTaken === true;
   /** When the server let the player in, for this page. */
   let since: number | null = null;
-  /** It has not yet said who is there, or whether the pilot has a ship to go back to. */
-  const seeks = (): boolean =>
-    ((friend !== null && !ownPad && stores.roster.get().length === 0) || (!ctx.practice && !unnamed && deps.lobby.stores.ships.get() === memory.untold)) && (since === null || performance.now() - since < TOLD_MS);
+  /** It has not yet said whether the pilot has a ship to go back to. */
+  const seeks = (): boolean => !ctx.practice && !unnamed && deps.lobby.stores.ships.get() === memory.untold && (since === null || performance.now() - since < TOLD_MS);
 
   // ---- the launch: the craft, and the pad that is free for it now
   const fits = vehicle ? S.classOfVehicle(ctx, vehicle) : null;
@@ -152,14 +141,14 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     const tick = S.liveTickOf(ctx);
     const rows = padRows(sitesIn(deps.defs), states, cls, tick, fit).filter((r) => r.usable);
     const taken = rows.find((r) => r.siteId === sel.siteId && r.padId === sel.padId);
-    const to = friend !== null && !ownPad ? friendPad(deps.defs, findFriend(stores.roster.get(), friend), states, cls, tick, fit) : taken && (ownPad || taken.free || taken.state === null) ? { site: taken.siteId, pad: taken.padId } : recommendedPad(sitesIn(deps.defs), states, cls, tick, fit);
+    const to = taken && (ownPad || taken.free || taken.state === null) ? { site: taken.siteId, pad: taken.padId } : recommendedPad(sitesIn(deps.defs), states, cls, tick, fit);
     return { to, row: rows.find((r) => r.siteId === to?.site && r.padId === to?.pad) ?? null, count: rows.length };
   };
   const nameOf = (v: MenuVehicle): string => sel.craftName.trim().slice(0, S.NAME_MAX).trim() || S.shortName(v);
   const request = (): SpawnRequest | null => {
     const { to } = pads();
     if (!vehicle || !to) return null;
-    return { vehicleId: vehicle.id, site: to.site, pad: to.pad, name: nameOf(vehicle), slot: friend !== null ? friendSlot(findFriend(stores.roster.get(), friend)) : { kind: 'live' } };
+    return { vehicleId: vehicle.id, site: to.site, pad: to.pad, name: nameOf(vehicle), slot: { kind: 'live' }, ...S.lent(ctx) };
   };
   const launch = (): void => {
     const r = request();
@@ -187,7 +176,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
       memory.before = { siteId: sel.siteId, padId: sel.padId, padTaken: ownPad };
       sel.padTaken = false;
     }
-    if (friend === null) sel.slot = { kind: 'live' };
+    sel.slot = { kind: 'live' };
     ctx.spawn.acknowledge();
     ctx.send({ type: 'launch' });
     ctx.send({ type: 'step', step });
@@ -239,7 +228,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const craft = vehicle ? S.row('craft-change', 'sh-none', S.vehicleTitle(ctx, vehicle), S.vehicleLine(ctx, vehicle), 'Change', `${deps.format.number(S.offeredVehicles(deps.defs).length)} craft`, () => ctx.send({ type: 'tab', tab: 'hangar' })) : null;
   const pad = S.row('pad-change', 'sh-none', '', '', 'Change', '', () => open('pad'));
   // (Not before there is a pilot to stand a craft ready for.)
-  const details = vehicle && !unnamed ? S.row('details', 'sh-none', '', 'Its name, where you start, and standing it ready for later', 'Open', null, () => open('briefing')) : null;
+  const details = vehicle && !unnamed ? S.row('details', 'sh-none', '', 'Its name, who may fly it, where you start, and standing it ready for later', 'Open', null, () => open('briefing')) : null;
   const list = el('div', 'sh-list', callsign?.row, craft?.row, pad.row);
 
   const notice = el('div', 'sh-plate');
@@ -265,7 +254,6 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   const where_ = el('span', '', '');
   if (ready) title = head('Your pad is ready', where_);
   else if (ctx.practice) title = head('Practice', 'Your own pads, no network. Nothing is kept.');
-  else if (friend !== null) title = head(el('span', '', 'Fly with ', playerText(friend, 24)), where_);
   else if (ship) title = head(playerText(ship.name, S.NAME_MAX), where_);
   else if (unnamed) title = head('Your first flight', 'All is chosen for you. Launch, or change it.');
   else title = head('A new flight', null);
@@ -276,13 +264,8 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   if (ready) links.append(S.button('pad-give-up', 'Give the pad up', () => x.ready()?.giveUp()));
   if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', instead(x.live)));
   else {
-    const invites = deps.friends?.join ?? null;
-    if (friend !== null) links.append(S.button('fly-alone', 'Fly on your own', instead(() => ((sel.friend = null), (sel.slot = { kind: 'live' }), ctx.rebuild()))));
-    else if (invites !== null) links.append(S.button('fly-with', `Fly with ${isolate(invites, 24)}`, instead(() => ((sel.friend = invites), (sel.padTaken = false), ctx.rebuild()))));
     if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
-    if (!unnamed && deps.friends) links.append(S.button('invite-friends', 'Invite friends', instead(() => S.inviteFriends(ctx))));
-    if (!unnamed && deps.crews) links.append(S.button('crews', 'Crews', instead(() => deps.crews!.open())));
   }
 
   // ---- the one button, by what can be done now
@@ -324,7 +307,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   // (Another subject is read from its top.)
   const first = ship !== null || ready !== null;
   const waits = ctx.spawn.pending();
-  const body = scrollBox(`start-${ctx.practice ? 'practice' : (friend ?? 'own')}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, callsign ? naming : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
+  const body = scrollBox(`start-${ctx.practice ? 'practice' : 'own'}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, callsign ? naming : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
   const view = craftInView(ctx);
   /** The page was made for this ship, or for none. */
   const madeFor = own?.vesselId;
@@ -349,11 +332,6 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
       const held = ready.held();
       setText(where_, held === null ? 'Your craft stands on it.' : `Your craft stands on it. It is held for you for ${held} more.`);
     } else if (ship) setText(where_, at(ship));
-    else if (friend !== null) {
-      // (Who is online is told to a pilot with a callsign only.)
-      const words = friendWords(friend, findFriend(stores.roster.get(), friend), deps.defs, ctx.linkUp());
-      setText(where_, unnamed ? `${friend} invited you. If they are online, you launch next to them.` : `${words.where}.${ownPad ? '' : ` ${words.what}`}`);
-    }
     const { row, to, count } = pads();
     const site = to ? deps.defs.sites[to.site] : undefined;
     const state = row ? S.padStateWords(ctx, row) : null;
@@ -371,7 +349,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     if (act === 'launch') {
       const soon = memory.asked && !making;
       setText(main.text, soon ? 'Launching soon' : making ? 'One moment' : 'Launch');
-      setText(main.sub, soon ? `${why === null && friend !== null ? `Looking for ${friend}` : waitWords()}. Tap to stay.` : why !== null ? waitWords() : (row?.name ?? ''));
+      setText(main.sub, soon ? `${waitWords()}. Tap to stay.` : why !== null ? waitWords() : (row?.name ?? ''));
       main.root.setAttribute('aria-disabled', String(to === null || making || (choice !== null && !callsignReady(x.flow))));
       if (memory.asked && (why === null || joins()) && to !== null && x.inView()) {
         if (choice) choice.confirm();
@@ -402,7 +380,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     focus: main.root.dataset['focus'],
     hero: view.hero,
-    key: () => [ctx.practice, closed() !== null, actNow(), x.ready() === null && shipNow()?.vesselId, isUnnamed(), friend, sel.vehicleId, deps.lobby.stores.removedShips?.get().length].join('|'),
+    key: () => [ctx.practice, closed() !== null, actNow(), x.ready() === null && shipNow()?.vesselId, isUnnamed(), sel.vehicleId, deps.lobby.stores.removedShips?.get().length].join('|'),
     live,
   };
 }

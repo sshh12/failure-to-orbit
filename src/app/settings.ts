@@ -62,7 +62,6 @@
 import { isPresentableVehicle } from '@/core/access/presentable';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { GraphicsTier } from '@/core/gpu/device';
-import { joinOf, placeOf } from './joinLink';
 
 export interface AppSettings {
   scenarioId: string | null;
@@ -109,8 +108,6 @@ export interface AppSettings {
    * 22.68): Play is held by the ground and the opening move, never by the sea.
    */
   nearSea: 'starts' | 'first';
-  /** The friend whose link opened the page (`?join=`), a callsign; null without one. */
-  join: string | null;
   /** The place the page was opened for (`?at=`): the first press leads there. */
   at: string | null;
   /**
@@ -137,6 +134,12 @@ function positiveParam(query: URLSearchParams, key: string, max = Infinity): num
   if (raw === null || raw.trim() === '') return null;
   const x = Number(raw);
   return Number.isFinite(x) && x > 0 && x <= max ? x : null;
+}
+
+/** The place the page was opened for (`?at=`), by its id; null without one. */
+function placeOf(query: URLSearchParams): string | null {
+  const id = query.get('at') ?? '';
+  return /^[a-z0-9-]{1,64}$/.test(id) ? id : null;
 }
 
 export function readSettings(query: URLSearchParams): AppSettings {
@@ -171,7 +174,6 @@ export function readSettings(query: URLSearchParams): AppSettings {
     endpoints: query.has('endpoints') ? query.get('endpoints') === '1' : null,
     bootPack: query.get('bootpack') !== '0',
     packCache: query.get('packcache') !== '0',
-    join: joinOf(query),
     at: placeOf(query),
     nearSea: query.get('nearsea') === 'starts' ? 'starts' : 'first',
   };

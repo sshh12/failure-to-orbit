@@ -34,7 +34,6 @@ import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument, 
 import type { ClientStores, FlightSession, SeatResult, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
-import { flyableShips } from '@/core/crews';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { Vessel } from '@/sim/vessel';
 import type { FlightEnd, IdentityHost, WatchedFrom } from '@/shell';
@@ -581,7 +580,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   };
   /** One seat at a time: a craft the account still sits in (this page's before a reload, a pad nobody flew from) is left first. */
   const vacated = async (s: ClientLink, next: string | null): Promise<void> => {
-    const sits = flyableShips(stores).find((x) => x.sessionState === 'flownHere')?.vesselId ?? (net === null ? s.sitsIn : net.seated ? net.activeVesselId : null);
+    const sits = stores.ships.get().find((x) => x.sessionState === 'flownHere')?.vesselId ?? (net === null ? s.sitsIn : net.seated ? net.activeVesselId : null);
     if (sits !== null && sits !== next) await s.universe.detach();
   };
   const seat = async (next: string | null, ask: (s: ClientLink) => Promise<SeatResult>): Promise<SeatResult> => {
@@ -608,9 +607,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     rename: async (craftId, name) => live().universe.rename(craftId, name),
     abandon: async (craftId) => live().universe.abandon(craftId),
     prepare: async (request) => live().universe.prepare(request),
-    crew: async (ask) => live().universe.crew(ask),
-    give: async (craftId, owner) => live().universe.give(craftId, owner),
-    quick: (phrase, toAccountId) => line?.universe.quick(phrase, toAccountId),
+    setAccess: async (craftId, access) => live().universe.setAccess(craftId, access),
   };
   const orders: Orders = {
     goals: stores.goals,
@@ -735,5 +732,5 @@ export function noUniverse(): { stores: ClientStores; universe: UniverseCommands
   const stores = createNetStores();
   stores.link.set({ ...OFFLINE_LINK, reason });
   const no = (): Promise<never> => Promise.reject(new Error(reason));
-  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, setAccess: no } };
 }

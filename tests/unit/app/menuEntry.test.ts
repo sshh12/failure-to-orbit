@@ -50,7 +50,6 @@ async function open(over: Partial<MenuOptions> = {}): Promise<MenuEntry> {
     facts,
     link: linkEntry,
     platform: (reload) => rigPlatform(world, service, null, memoryStorage(), reload),
-    invitedBy: null,
     opensAt: null,
     progress: () => ({ steps: [], pictureFinal: false }),
     trouble: TROUBLE,
@@ -98,26 +97,29 @@ async function friendOnline(callsign: string): Promise<UniverseLink> {
 }
 
 describe('the menu on a device that cannot draw the world', { timeout: 60_000 }, () => {
-  it('says why, and all the same makes an account and shows the ships, the places and the friend who is online', async () => {
+  it('says why, and all the same makes an account and shows the ships, the places and how many are online', async () => {
     expect('gpu' in navigator).toBe(false);
     const friend = await friendOnline('mira-1');
-    const menu = await open({ invitedBy: 'MIRA-1' });
+    const menu = await open();
     await reads(TROUBLE);
     page.key('Enter');
-    await reads('MIRA-1 invited you');
-    page.press('join-friend');
+    await reads('Pick a craft and a pad', '1 online');
+    page.press('launch');
     await reads('Before your first launch');
     page.type('callsign', 'heron-1');
     // (The menu waits 0.3 s for another letter before it asks for the name, by a real clock, which the world's outruns.)
     await new Promise((resolve) => setTimeout(resolve, 400));
     await reads('Fly as HERON-1');
     page.press('callsign-confirm');
-    await reads('To fly with MIRA-1', 'Azimuth 1 / Pathfinder', 'Solstice / Kestrel');
+    await reads('Choose a craft', 'Azimuth 1 / Pathfinder', 'Solstice / Kestrel');
     expect(page.text()).not.toContain('is on its way');
     const account = service.tables.account.find((a) => a.callsign === 'HERON-1')!;
 
     page.key('Enter');
-    await reads('Briefing', site().name, 'MIRA-1 is in the menu and can join you when they fly.');
+    await reads('Choose a pad', site().name);
+    page.key('Enter');
+    await reads('Good to know', site().name);
+    await until(world, () => menu.lobby.stores.link.get().state === 'online', 6, { each: () => page.frame(33) });
     // The launch is not made: a ship on this device would stand on its pad with nobody to fly it.
     page.key('Enter');
     await reads('This launch was refused', TROUBLE, ...Object.values(facts.library.sites).map((s) => s.name));
@@ -184,73 +186,45 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
   });
 });
 
-describe('ships that are shared, in the menu', { timeout: 60_000 }, () => {
+describe('who may fly a ship, in the menu', { timeout: 60_000 }, () => {
   const focused = (id: string) => page.root.querySelector(`[data-focus="${id}"]`);
-  const rowOf = (vesselId: string): string => focused(`ship-${vesselId}`)?.textContent ?? '';
 
-  it('a friend asks the player into their crew: once in, the friend\'s ship is theirs to fly, and one of their own can belong to both', async () => {
-    const friend = await friendOnline('mira-1');
-    const friendId = service.tables.account.at(-1)!.id;
+  it('is its owner alone, until they let anyone: then a stranger flies it, and it is theirs to take back', async () => {
+    const stranger = await friendOnline('mira-1');
     const menu = await open({ trouble: null });
     page.key('Enter');
     const account = await signIn(menu, 'heron-1');
-    const { vesselId: hers } = await world.server.addScenarioCraft('qa-leo', friendId, { seated: false });
     const { vesselId: own } = await world.server.addScenarioCraft('qa-leo', account, { seated: false });
-    const did = async (answer: Promise<{ ok: boolean }>): Promise<void> => {
-      let ok: boolean | null = null;
-      void answer.then((a) => (ok = a.ok));
-      await until(world, () => ok !== null, 5, { each: () => page.frame(33) });
-      expect(ok).toBe(true);
+    const told = async <T,>(answer: Promise<T>): Promise<T> => {
+      let got: { a: T } | null = null;
+      void answer.then((a) => (got = { a }));
+      await until(world, () => got !== null, 15, { each: () => page.frame(33) });
+      return got!.a;
     };
-    await did(friend.universe.crew({ crew: null, name: 'The Diggers' }));
-    await until(world, () => (friend.stores.crews!.get()?.mine.length ?? 0) === 1, 5);
-    const crew = friend.stores.crews!.get()!.mine[0]!.id;
-    await did(friend.universe.crew({ crew, invite: 'heron-1' }));
-    await reads('MIRA-1 asks you into the crew The Diggers');
-
+    const chosen = (): string[] => ['lend-owner', 'lend-anyone'].filter((id) => focused(id)!.getAttribute('aria-pressed') === 'true');
     await until(world, () => menu.lobby.stores.ships.get().length > 0, 60, { each: () => page.frame(33) });
     page.press('tab-ships');
-    await reads('1 of 30 ships');
-    // Asked is not in.
-    expect(focused(`ship-${hers}`)).toBeNull();
-    expect(page.root.querySelector('[data-testid="ship-owner"]')!.hasAttribute('hidden')).toBe(true);
-    page.press('crew-card-yes');
-    await reads('Ships you share');
-    expect(page.text()).not.toContain('asks you into');
-    expect(rowOf(hers)).toContain('MIRA-1\'s');
+    await reads('1 of 30 ships', 'Who may fly it');
+    expect(chosen()).toEqual(['lend-owner']);
+    expect(await told(stranger.universe.attach(own))).toMatchObject({ ok: false });
 
-    // It is flown like one's own, and is neither renamed nor given up by who only flies it.
-    page.press(`ship-${hers}`);
-    expect(focused('ship-resume')!.textContent).toContain('Fly this ship');
-    expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
-    expect(focused('ship-rename')!.closest('[hidden]')).not.toBeNull();
-
-    // A mate flies the player's own: it is said as it is, and it is not docked to anything.
-    let seat: boolean | null = null;
-    void friend.universe.attach(own).then((a) => (seat = a.ok));
-    await until(world, () => seat !== null && menu.lobby.stores.ships.get()[0]!.sessionState === 'flownByOther', 15, { each: () => page.frame(33) });
-    page.press(`ship-${own}`);
+    page.press('lend-anyone');
+    await reads('Anyone may fly');
+    await until(world, () => chosen()[0] === 'lend-anyone', 15, { each: () => page.frame(33) });
+    expect(await told(stranger.universe.attach(own))).toMatchObject({ ok: true });
+    await until(world, () => menu.lobby.stores.ships.get()[0]!.sessionState === 'flownByOther', 15, { each: () => page.frame(33) });
     await reads('flies it now. You can come aboard.');
     expect(page.text()).not.toContain('It is docked');
-    await did(friend.universe.detach());
-
-    // The player's own: it can belong to the crew, and only who leads that can give it back.
+    // It is flown by another and as much the player's as before.
+    expect(stranger.stores.ships.get()).toEqual([]);
     expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
-    page.press(`owner-${crew}`);
-    await reads('Give it to', 'Only the one who leads the crew can give it back');
-    page.press('modal-primary');
-    await until(world, () => rowOf(own).includes('The Diggers'), 15, { each: () => page.frame(33) });
-    expect(rowOf(own)).toContain('The Diggers');
-    // It still takes a slot, and the way back to it stays open.
-    expect(page.text()).toContain('1 of 30 ships');
+    await told(stranger.universe.detach());
+
+    page.press('lend-owner');
+    await reads('Only you fly');
+    expect(await told(stranger.universe.attach(own))).toMatchObject({ ok: false });
     expect(focused('ship-resume')!.getAttribute('aria-disabled')).toBe('false');
-    expect(focused(`owner-${account}`)!.closest('[hidden]')).not.toBeNull();
-    page.press('tab-play');
-    await reads('1 ship waiting');
-    expect(focused('resume')!.getAttribute('aria-disabled')).not.toBe('true');
-    // Whoever leads the crew reads of it too.
-    await until(world, () => (friend.stores.sharedShips!.get() ?? []).some((x) => x.ship.vesselId === own && x.ownerId === crew), 15);
-    friend.dispose();
+    stranger.dispose();
   });
 });
 

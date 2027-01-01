@@ -334,12 +334,12 @@ export function handsOn(u: UniverseCore, pilot: PilotRec): void {
  * The seat ends: the reconnect grace ran out (`explicit` false: the session is dropped with it) or the
  * pilot left (`explicit` true). Its engines are shut at that tick; a coasting vessel becomes passive at
  * its head, any other is flown to rest by an unattended run paced by its pacing clock. A goal that is done ends as a
- * session does (`explicit` false). `kept`: a clock the pilot goes on on: it does not end with this seat, whoever is left on it.
+ * session does (`explicit` false).
  */
-export function endSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: ClockRec | null = null): { ok: boolean; reason?: string } {
+export function endSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: boolean; reason?: string } {
   const seated = u.pilot(who);
   const island = islandOf(u, seated && seated.vesselId !== null ? u.vessel(seated.vesselId) : null);
-  const answer = leaveSeat(u, who, explicit, kept);
+  const answer = leaveSeat(u, who, explicit);
   // (15.4: an island that was held for this pilot after a restart is held for it no longer.)
   if (answer.ok) releasePilotHold(u, island);
   // The SESSION ended with it (lost past its grace): the account's last session is this instant, and the
@@ -349,7 +349,7 @@ export function endSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, ke
   return answer;
 }
 
-function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: ClockRec | null): { ok: boolean; reason?: string } {
+function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean): { ok: boolean; reason?: string } {
   const pilot = u.pilot(who);
   if (!pilot) return { ok: false, reason: 'No session' };
   for (const key of ['grace', 'engines']) u.disarm(`${key}:${who}`);
@@ -388,7 +388,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: C
   if (!rec || !clock) {
     if (clock) {
       clock.members.delete(who);
-      if (clock !== kept) dropClockIfEmpty(u, clock);
+      dropClockIfEmpty(u, clock);
     }
     release();
     return { ok: true };
@@ -397,7 +397,7 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: C
   if (pilot.holding) {
     // At hold the vessel is passive already.
     clock.members.delete(who);
-    if (clock !== kept) dropClockIfEmpty(u, clock);
+    dropClockIfEmpty(u, clock);
     release();
     return { ok: true };
   }
@@ -443,10 +443,8 @@ function leaveSeat(u: UniverseCore, who: PrincipalId, explicit: boolean, kept: C
   if (clock.kind !== 'live' && clock.kind !== 'cohort') {
     rebind(u, clock);
     if (clock.members.size === 0 && clock.vessels.size === 0) {
-      if (clock !== kept) {
-        repaceFrom(u, clock, true);
-        dropClockIfEmpty(u, clock);
-      }
+      repaceFrom(u, clock, true);
+      dropClockIfEmpty(u, clock);
     } else if (clock.members.size > 0) planClock(u, clock);
   }
   return { ok: true };
