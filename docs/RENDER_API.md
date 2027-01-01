@@ -413,7 +413,7 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
 - **Ambient has two sources and they are alternatives.** Terrain and water take the sky table, hardware takes the
   environment probe, which already contains the sky. Adding both lights the surface twice.
 - Planetshine: by night, where the star gives nothing, the cascades serve the brightest other body in the sky
-  (`sampleShineShadow`; not on water). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
+  (`sampleShineShadow`). By day the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
   Where a body has air, that light passes it and the air scatters it as it does the star's: the beam is dimmed by the same
   table, and what the sky gives of it (`skyShineIrradiance`) is ambient, so a shadow by moonlight is blue and not black.
 

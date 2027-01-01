@@ -18,9 +18,14 @@ import { PartHistory } from '../../vehicle/partHistory';
 import { channelsAlike, posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
 import { departedVessels, fairingPanelOf } from '../../vehicle/vesselFeature';
 import type { LookStore } from '../../shared/looks';
-import { GLOWS_FROM } from '../meshes';
+import type { Passage } from '../../shared/rooms';
+import { GLOWS_FROM, type LiteMeshes } from '../meshes';
+import type { LiteEffects } from '../renderer';
+import type { HousePart, LiteRooms } from '../rooms';
 import type { GeneratedLooks } from './generated';
-import { moved, posedAt, setPose, type DrawnPart, type DrawnThing, type Posed, type ThingDrawer, type ThingStats } from './things';
+import { glowOfLamps } from './lamps';
+import { moved, posedAt, roomsShow, setPose, type DrawnPart, type DrawnThing, type Posed, type ThingDrawer, type ThingStats } from './things';
+import { LiteTunnels, tunnelKey } from './tunnels';
 import { wearOn } from './wear';
 
 /** Seconds a craft that has expired takes to fade. */
@@ -53,6 +58,8 @@ interface Entry {
   /** What it was posed from. */
   posedFrom: { modules: PoseInput['modules']; anim: PartAnim; channels: readonly number[] } | null;
   glows: boolean;
+  /** As the rooms know it; null: it has neither rooms nor lamps of its look. */
+  house: HousePart | null;
 }
 
 interface Craft {
@@ -74,7 +81,8 @@ interface Stands {
 const alike = (a: PartAnim, b: PartAnim): boolean =>
   Math.abs(a.nozzleTemp - b.nozzleTemp) < 5 && Math.abs(a.soot - b.soot) < 0.02 && Math.abs(a.frost - b.frost) < 0.02 && a.clamp === b.clamp && a.antenna === b.antenna && a.lamp === b.lamp;
 
-export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer): LiteVessels {
+export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer, { rooms, effects, meshes }: { rooms: LiteRooms; effects: Pick<LiteEffects, 'sprite'>; meshes: LiteMeshes }): LiteVessels {
+  const tunnels = new LiteTunnels(defs, meshes, rooms);
   const history = new PartHistory();
   const crafts = new Map<string, Craft>();
   const stands = new Map<string, Stands>();
@@ -109,7 +117,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       const { bounds: b } = def;
       const half = (b.yMax - b.yMin) / 2;
       entries.push({
-        drawn: had?.drawn ?? { key: p.instanceId, look: p.def, p: v3.zero(), q: quat.identity(), centre: v3.zero(), radius: Math.hypot(b.radius, half) * UNFOLDS, posed: null, broken: panel !== null, version: 0, changedAt: -Infinity, temperature: 0, soot: 0, frost: 0 },
+        drawn: had?.drawn ?? { key: p.instanceId, look: p.def, p: v3.zero(), q: quat.identity(), centre: v3.zero(), radius: Math.hypot(b.radius, half) * UNFOLDS, posed: null, broken: panel !== null, version: 0, changedAt: -Infinity, temperature: 0, soot: 0, frost: 0, form: byForm(def) && def.form!.zones.length > 0 ? def.form! : null, room: `${id}/${p.instanceId}` },
         def,
         anim,
         engines: (mounts.get(i) ?? []).map((e) => anims[e]!),
@@ -117,6 +125,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
         input: { def, modules: p.modules, panel, anim },
         posedFrom: had?.posedFrom ?? null,
         glows: had?.glows ?? false,
+        house: byForm(def) && (def.form!.zones.length > 0 || def.look?.lamps.length) ? { key: `${id}/${p.instanceId}`, craft: id, form: def.form!, channels: null, p: v3.zero(), q: quat.identity(), lamps: def.look?.lamps ?? [], power: 1, near: false } : null,
       });
     });
     if (!ready) return null;
@@ -126,7 +135,7 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
   };
 
   /** The craft of a vessel as they are now; false: one of them waits for something. `still`: all of it is as it was. */
-  const update = (frame: FrameContext, vessel: VesselSnapshot, at: { originRelCam: Vec3; q: Quat }, elapsed: number, fade: number, out: DrawnThing[], still = false): boolean => {
+  const update = (frame: FrameContext, vessel: VesselSnapshot, at: { originRelCam: Vec3; q: Quat }, elapsed: number, fade: number, out: DrawnThing[], still = false, power = 1): boolean => {
     let whole = true;
     const lists = new Map<string, PartSnapshot[]>();
     for (const p of vessel.parts) {
@@ -163,10 +172,20 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       thing.fade = fade;
       thing.inside = frame.camera.insideVesselId === vessel.id;
       out.push(thing);
-      for (const e of craft.entries) shine(frame, thing, e);
+      const near = roomsShow(thing);
+      craft.entries.forEach((e, i) => {
+        shine(frame, thing, e);
+        if (!e.house) return;
+        const { drawn, house } = e;
+        houses.push(Object.assign(house, { channels: list[i]!.channels ?? null, p: v3.add(thing.origin, quat.rotate(thing.q, drawn.p)), q: quat.mul(thing.q, drawn.q), power, near }));
+      });
     }
     return whole;
   };
+
+  /** What the frame has of rooms and lamps. */
+  let houses: HousePart[] = [];
+  let passages: Passage[] = [];
 
   /** What stands about and is no vessel, drawn as one. */
   const standAbout = (frame: FrameContext, out: DrawnThing[]): void => {
@@ -178,7 +197,8 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       there.add(t.craft);
       let s = stands.get(t.craft);
       if (s?.of.parts !== t.parts || s.of.channels !== t.channels) stands.set(t.craft, (s = { of: t, vessel: asVessel(t), posed: false }));
-      s.posed = update(frame, s.vessel, at, 0, 1, out, s.posed);
+      s.posed = update(frame, s.vessel, at, 0, 1, out, s.posed, t.power ?? 1);
+      if (roomsShow({ origin: at.originRelCam, radius: t.radius })) t.tunnels?.forEach((rings, i) => passages.push({ key: tunnelKey(t.craft, i), rings: rings.map((ring) => ring.map((x) => v3.add(at.originRelCam, quat.rotate(at.q, x)))) }));
     }
     for (const id of stands.keys()) if (!there.has(id)) stands.delete(id);
   };
@@ -277,6 +297,8 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
       const waiting = (stats.waiting = 0);
       remember(frame);
       const things: DrawnThing[] = [];
+      houses = [];
+      passages = [];
       for (const vessel of snapshot.vessels) {
         const at = frame.vesselPose(vessel.id);
         if (!at) continue;
@@ -291,15 +313,26 @@ export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated:
         update(frame, left, { originRelCam, q: g.vessel.q }, 0, 1 - (frame.realTime - g.since) / FADE_SECONDS, things);
       }
       const unmade = stats.waiting - waiting;
+      for (const lamp of rooms.look(frame, houses, passages)) glowOfLamps(frame, lamp, effects.sprite);
+      tunnels.draw(frame, snapshot.standing ?? []);
       drawer.draw(frame, things);
       stats.waiting += unmade;
       stats.building = looks.pending;
       forget(snapshot, things);
     },
-    drawShadow: (_frame, pass) => drawer.drawShadow(pass),
-    drawGBuffer: (_frame, pass) => drawer.drawPicture(pass),
+    drawShadow(_frame, pass) {
+      drawer.drawShadow(pass);
+      tunnels.batch.drawShadow(pass);
+    },
+    drawGBuffer(_frame, pass) {
+      drawer.drawPicture(pass);
+      tunnels.batch.drawGBuffer(pass);
+    },
     isIdle: () => drawer.idle && stats.waiting === 0 && looks.pending === 0 && generated.idle,
-    dispose: () => drawer.dispose(),
+    dispose() {
+      tunnels.dispose();
+      drawer.dispose();
+    },
   };
 
   /** What is no longer anywhere, when there is something to forget. */

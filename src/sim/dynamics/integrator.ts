@@ -129,6 +129,8 @@ export interface StepOptions {
   surfaces?: readonly SurfaceDef[];
   /** How far the vessel is over what was built under it, m; `Vessel.groundClearance` is no more than that. */
   clearance?: number;
+  /** The same over what moves beneath it. Asked at the start of the step, when its feet stand where they are in this step. */
+  above?: () => number;
   /** Where the control channels stand that the parts' modules listen to. Absent = the levers of the vessel's helm. */
   channel?: ChannelSource;
 }
@@ -965,7 +967,8 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   let mNew: number[] = m;
   // A state given as an offset from the island's reference point is far from every surface: no probe is asked.
   const probeNear = origin !== undefined ? noContactBroadphase(vessel, st) : contactBroadphase(vessel, st, env, dt, opts?.support !== undefined);
-  if (opts?.clearance !== undefined && opts.clearance < vessel.groundClearance) vessel.groundClearance = Math.max(0, opts.clearance);
+  const over = Math.min(opts?.clearance ?? Infinity, opts?.above?.() ?? Infinity);
+  if (over < vessel.groundClearance) vessel.groundClearance = Math.max(0, over);
   ctx.probeNear = probeNear;
   const near = probeNear || (opts !== undefined && opts.pairContact === true);
   let cOut: ContactOut = contactOut;
