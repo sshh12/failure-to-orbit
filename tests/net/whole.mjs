@@ -32,11 +32,12 @@ const PARTS = {
   observed: { files: ['client/observed'] },
   watched: { files: ['client/watch'] },
   people: { files: ['client/people'] },
-  riders: { files: ['client/deck', 'client/riders'] },
+  decks: { files: ['client/deck', 'client/deckLanding', 'client/deckLaunch'] },
+  riders: { files: ['client/riders'] },
   ten: { files: ['server/ten.slow'] },
   ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),
   ...Object.fromEntries([0, 250, 500, 750].map((seed) => [`reversals${seed}`, { env: { REVERSAL_FROM: seed, REVERSAL_COUNT: 250 }, files: ['client/reversals'] }])),
-  client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/walkers', 'client/join', 'client/town', 'client/towns', 'client/walker', 'client/stagePress', 'client/firmGround'] },
+  client: { files: ['client/landings', 'client/cost', 'client/shardRig', 'client/walkers', 'client/join', 'client/town', 'client/towns', 'client/walker', 'client/stagePress', 'client/firmGround', 'client/away'] },
 };
 
 const fileOf = (name) => `tests/net/${name}.test.ts`;
