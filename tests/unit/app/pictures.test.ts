@@ -80,6 +80,27 @@ describe('the simple picture and the full one', () => {
     h.game.stop();
   });
 
+  it('the full one stands back while the menu waits for the place the player has chosen, and goes on behind it', async () => {
+    const h = await open('', { goesOn: true });
+    h.picture.featureMs = 200;
+    const begun = h.picture.started.length;
+    await page.until(() => h.picture.started.length > begun, 3000);
+    h.picture.settled = false;
+    await page.key('Enter');
+    await page.key('Enter');
+    expect(await page.until(() => h.menu!.stageHeld(), 300)).toBe(true);
+    // (What has begun to start is not broken off.)
+    await page.frames(20);
+    const before = h.picture.started.length;
+    await page.frames(120);
+    expect(h.menu!.stageHeld()).toBe(true);
+    expect(h.picture.started.length).toBe(before);
+    expect(h.picture.last!.by).toBe('lite');
+    h.picture.settled = true;
+    expect(await page.until(() => document.documentElement.dataset['graphics'] === 'full', 600)).toBe(true);
+    h.game.stop();
+  });
+
   it('the player goes to one and back at any time, without loading the page again', async () => {
     const h = await open('');
     await page.frames(300);
