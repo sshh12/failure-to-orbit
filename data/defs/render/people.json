@@ -32,17 +32,17 @@
   "outfits": {
     "jumpsuit": {
       "wear": "clothes",
-      "faces": { "cloth": "jumpsuit", "hard": "boot", "visor": "glass-clear", "skin": "skin", "hair": "hair", "trim": "fabric" },
+      "faces": { "cloth": "jumpsuit", "hard": "boot", "visor": "glass-clear", "skin": "skin", "hair": "hair", "eye": "rubber", "trim": "fabric" },
       "cloth": ["blue", "navy", "grey", "sand", "teal", "green", "orange", "red"]
     },
     "soft-suit": {
       "wear": "soft-suit",
-      "faces": { "cloth": "jumpsuit", "hard": "panel-grey", "visor": "glass-clear", "skin": "skin", "hair": "hair", "trim": "webbing" },
+      "faces": { "cloth": "jumpsuit", "hard": "panel-grey", "visor": "glass-clear", "skin": "skin", "hair": "hair", "eye": "rubber", "trim": "webbing" },
       "cloth": ["orange", "white", "blue"]
     },
     "hard-suit": {
       "wear": "hard-suit",
-      "faces": { "cloth": "blanket-white", "hard": "panel-white", "visor": "glass-gold", "skin": "skin", "hair": "hair", "trim": "paint/red" },
+      "faces": { "cloth": "blanket-white", "hard": "panel-white", "visor": "glass-gold", "skin": "skin", "hair": "hair", "eye": "rubber", "trim": "paint/red" },
       "cloth": ["white", "ivory", "silver"]
     }
   }

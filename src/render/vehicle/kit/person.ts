@@ -13,7 +13,7 @@ import { STOOD_UP } from './stairs';
 
 const PARTS = ['hips', 'chest', 'head', 'pack', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'bootL', 'bootR'] as const;
 type Part = (typeof PARTS)[number];
-const FACES = ['cloth', 'hard', 'visor', 'skin', 'hair', 'trim'] as const;
+const FACES = ['cloth', 'hard', 'visor', 'skin', 'hair', 'eye', 'trim'] as const;
 
 /** Metres between the joints of the person that is posed, and where the sole is under the ankle. */
 const THIGH = 0.44;
@@ -503,7 +503,7 @@ function face(d: Doing): void {
   // Lips are skin in its own shade.
   paint(d, 'skin', 0, 0.6);
   box(b, 0.01, 0.036, 0.006, [0.0885, 0, 0.099], 'mouth');
-  paint(d, 'hard');
+  paint(d, 'eye');
   for (const s of [-1, 1]) box(b, 0.01, 0.022, 0.009, [0.089, s * 0.031, 0.182], 'eye');
 }
 

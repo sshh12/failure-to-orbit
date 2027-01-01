@@ -18,8 +18,10 @@ import { RestTracker } from '@/render/core/frame/rest';
 import type { InstanceLook } from '@/render/core';
 import { BODY } from '@/render/shared/human';
 import { WARDROBE } from '@/render/shared/outfits';
+import { materialDef } from '@/render/vehicle/materials';
 import type { ModelRequest, PersonRequest } from '@/render/vehicle/modelBuild';
 import { directModelSource } from '@/render/vehicle/modelSource';
+import { outfitModels } from '@/render/vehicle/outfitModels';
 import { createVesselVisualFeature, type VesselVisualOptions } from '@/render/vehicle/vesselFeature';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
 
@@ -937,6 +939,29 @@ describe('who is in the picture', () => {
     // With the visor up they still have a face, and one head.
     expect((await tints('dark', false)).get('skin')).toEqual([...dark, 1]);
     expect(headsOf(c.people()).filter((d) => d.model.includes('|skin'))).toHaveLength(1);
+  });
+
+  it('has two dark eyes in every outfit', () => {
+    for (const { id } of [WARDROBE.clothes, ...WARDROBE.suits.values()]) {
+      const meshes = Object.values(outfitModels(id, true)).map((m) => m.lods[0]!);
+      // The darkest of what is met from in front of the face, between the nose and the brow, on either side.
+      for (const side of [-1, 1]) {
+        const met: number[] = [];
+        for (let z = 0.16; z < 0.25; z += 0.003) {
+          let near = Infinity, colour = 1;
+          for (const mesh of meshes) for (const { material, start, count } of mesh.groups) for (let i = start; i < start + count; i += 3) {
+            const [a, b, c] = [0, 1, 2].map((k) => Array.from(mesh.positions.subarray(3 * mesh.indices[i + k]!, 3 * mesh.indices[i + k]! + 3)) as Vec3Tuple) as [Vec3Tuple, Vec3Tuple, Vec3Tuple];
+            const y = side * 0.031, area = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2]);
+            const v = ((y - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (z - a[2])) / area, w = ((b[1] - a[1]) * (z - a[2]) - (y - a[1]) * (b[2] - a[2])) / area;
+            if (!(v >= 0 && w >= 0 && v + w <= 1)) continue;
+            const x = a[0] + v * (b[0] - a[0]) + w * (c[0] - a[0]);
+            if (x < 0.115 && 0.115 - x < near) { near = 0.115 - x; colour = Math.max(...materialDef(mesh.materialIds[material]!).baseColor); }
+          }
+          met.push(colour);
+        }
+        expect(Math.min(...met), `${id}, ${side < 0 ? 'right' : 'left'}`).toBeLessThan(0.05);
+      }
+    }
   });
 
   it('behind a visor one cannot see through there is a face when it is up', async () => {
