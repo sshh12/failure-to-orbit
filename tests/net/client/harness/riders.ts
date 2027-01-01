@@ -41,6 +41,8 @@ const CART = 18;
 
 /** Who walks is shown as they were within so many ticks of the picture. */
 const ON_FOOT = { before: 72, after: 8 } as const;
+/** A hand is on its levers within four pictures of 60 a second, ms: there is no wait in it. */
+export const AT_ONCE = 70;
 /** Two pictures of one's own page follow each other so soon, ticks. */
 const ON_OWN_PAGE = 6;
 
@@ -67,7 +69,7 @@ export class Riders {
   private readonly ways = new Map<Rider, Map<number, Vec3>>(RIDERS.map((r) => [r, new Map()]));
   /** What each page showed of each, the one on the other ship as 'looker'. */
   private readonly shown = new Map<string, Shown[]>();
-  /** Of each movement of a hand on the levers of a craft, the ticks until the craft has it, or what the hand did after it: also of one that it never had. */
+  /** Of each movement of a hand on the levers of a craft, how long it takes until the craft has it, or what the hand did after it, ms: also of one that it never had. */
   readonly lag = { car: [] as number[], jet: [] as number[] };
   /** How far each went on the deck, m, and how many samples of theirs came too late for their tick. */
   readonly went = new Map<Rider, number>(RIDERS.map((r) => [r, 0]));
@@ -228,7 +230,7 @@ export class Riders {
     let next = 0;
     let [levers, turn, sway]: [Levers, number, number] = [{}, 0, 0];
     /** Every way the hand has been, and from when; and the first of them the craft was not seen to have yet. */
-    const held: { at: string; tick: number }[] = [];
+    const held: { at: string; ms: number }[] = [];
     let first = 0;
     const profile = [...controlProfiles(this.sea.defs).values()].find((p) => p.def.id === { car: 'road', jet: 'aircraft', walker: 'body' }[who])!;
     // (What a button moves stands where the craft has it, whatever the hand is at.)
@@ -262,13 +264,14 @@ export class Riders {
       const station = bot.session.replica.island?.seatOf(bot.accountId)?.station ?? null;
       const values = sampleOf(profile.def, now, station?.controls.values);
       if (who !== 'walker') {
-        const { tick: at } = bot.session.replica;
+        // (By the clock and not by ticks: a page whose line gets worse goes further ahead, several ticks in one picture.)
+        const ms = this.world.scheduler.now();
         const lag = this.lag[who];
         const has = ofHand(station?.controls.values ?? []);
-        for (let k = first; k < held.length; k++) lag[k] = at - held[k]!.tick;
+        for (let k = first; k < held.length; k++) lag[k] = ms - held[k]!.ms;
         if (held.at(-1)?.at === has) first = held.length;
         else first = Math.max(first, held.findIndex((h, k) => k >= first && h.at === has) + 1);
-        if (held.at(-1)?.at !== ofHand(values)) held.push({ at: ofHand(values), tick: at });
+        if (held.at(-1)?.at !== ofHand(values)) held.push({ at: ofHand(values), ms });
       }
       bot.session.setHands({ profile: profile.number, values });
     };
