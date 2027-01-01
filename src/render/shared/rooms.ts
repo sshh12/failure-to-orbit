@@ -77,6 +77,8 @@ export interface Opening {
   clear: number;
   /** There is glass in it, which is drawn while nobody sees through it. */
   pane: boolean;
+  /** What is free round its leaf while it is shut, m: no light to speak of comes through, but one sees what is behind. */
+  crack?: number;
 }
 
 /** What an eye has in its picture. */
@@ -104,6 +106,9 @@ const DOORSTEP = 0.2;
 /** Through a pane under this many pixels nothing is made out; a doorway has nothing in it that could be seen instead. */
 const PANE_PIXELS = 8;
 const DOOR_PIXELS = 1;
+/** Round a leaf on hinges this much is free, m; what is bright behind it is seen through so small a share of a pixel. */
+const CRACK = 0.015;
+const CRACK_PIXELS = 0.25;
 /** And nothing is seen through more doors than this. */
 const MOST_DOORS = 8;
 const MOST_LOOKS = 600;
@@ -180,7 +185,9 @@ export class House {
     const look = (room: number, view: Rect, doors: number, came: Opening | null): void => {
       if (doors > MOST_DOORS) return;
       for (const o of this.openings) {
-        if (o === came || (o.a !== room && o.b !== room) || o.open * o.clear < AJAR || ++looks > MOST_LOOKS) continue;
+        if (o === came || (o.a !== room && o.b !== room)) continue;
+        if (o.open * o.clear < AJAR && ((o.crack ?? 0) * sight.scale) / Math.max(distanceTo(o, sight.eye), NEAR) < CRACK_PIXELS) continue;
+        if (++looks > MOST_LOOKS) continue;
         // (Whoever stands in a doorway has it on both sides of them.)
         if (v3.dot(v3.sub(o.at, sight.eye), o.way) * (o.a === room ? 1 : -1) < -DOORSTEP) continue;
         const rect = distanceTo(o, sight.eye) < DOORSTEP * 2 ? view : both(view, outlineOf(o, sight));
@@ -229,8 +236,9 @@ export class House {
       const to = other === '' || other === PARENT ? this.beyond(part.key, at, out) : numberOf(other);
       if (to === null || to === own) continue;
       if (other === PARENT) this.byName.set(`${part.key}|${PARENT}`, to);
-      const opening = this.add({ a: own, b: to, at, way: out, up: quat.rotate(part.q, up), width: d.width, height: d.height, open: openness(form, d, part.channels), clear: 1, pane: false });
-      const channel = form.joints.find((j) => j.id === d.joint)?.channel;
+      const joint = form.joints.find((j) => j.id === d.joint);
+      const opening = this.add({ a: own, b: to, at, way: out, up: quat.rotate(part.q, up), width: d.width, height: d.height, open: openness(form, d, part.channels), clear: 1, pane: false, crack: joint?.type === 'hinge' ? CRACK : 0 });
+      const channel = joint?.channel;
       if (channel !== undefined) this.doors.set(`${part.key}|${channel}`, opening);
     }
     for (const pane of form.panes) {

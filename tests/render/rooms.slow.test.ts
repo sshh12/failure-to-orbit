@@ -170,6 +170,41 @@ describe('a thing with rooms', () => {
     }
   }, 600_000);
 
+  it('is not seen through round the leaf of a shut door', async () => {
+    const { look } = drawnByPhone();
+    let doors = 0;
+    for (const id of ships()) {
+      for (const { def, localPos, localRot } of vesselPartSnapshots(assembleVessel(defs, id))) {
+        const form = defs.parts[def]!.form!;
+        const place = (p: Vec3): Vec3 => v3.add(localPos, quat.rotate(localRot, p));
+        for (const d of form.doors) {
+          // (Of a door to the outside one may see the day.)
+          const [a, b] = [d.zoneA, d.zoneB].map((zone) => form.zones.find((z) => z.id === zone));
+          if (!a || !b) continue;
+          doors++;
+          const up = v3.fromTuple(d.up);
+          const mid = v3.addScaled(v3.fromTuple(d.at), up, d.height / 2);
+          const joint = form.joints.find((j) => j.id === d.joint)!;
+          const across = v3.normalize(v3.sub(v3.fromTuple(joint.at), v3.fromTuple(d.at)));
+          const flat = v3.normalize(v3.addScaled(across, up, -v3.dot(across, up)));
+          for (const off of [1.5, -1.5, 4, -4]) {
+            const eye = v3.addScaled(mid, v3.cross(flat, up), off);
+            if (![a, b].some((z) => z.pieces.some(({ at, size }) => v3.toTuple(eye).every((c, i) => Math.abs(c - at[i]!) < size[i]! / 2)))) continue;
+            const picture = await look(id, place(eye), place(mid));
+            let through = 0;
+            for (let u = -0.56; u <= 0.56; u += 0.004) {
+              // (Down at the floor of the next room: over that one may look out of its windows.)
+              const way = v3.normalize(v3.sub(place(v3.addScaled(v3.addScaled(mid, flat, u * d.width), up, -d.height / 4)), place(eye)));
+              if (!firstSeen(picture, [0, 0, 0], v3.toTuple(way))?.of) through++;
+            }
+            expect.soft(through, `${d.id} of ${id} from ${off} m`).toBe(0);
+          }
+        }
+      }
+    }
+    expect(doors).toBeGreaterThan(0);
+  }, 300_000);
+
   it('has all of its decks and roofs from afar, where its rooms are not drawn', async () => {
     const LOOKS = 800;
     const { look } = drawnByPhone();
