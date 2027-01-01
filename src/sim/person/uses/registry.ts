@@ -79,8 +79,8 @@ export interface UseContext {
     /** Hands on a ladder or a rail, `s` metres along it. */
     hold(key: PartKey, item: string, s: number, on?: string): void;
     letGo(): void;
-    /** `to`: a position, or one of the drive by its name. */
-    joint(key: PartKey, joint: string, to: number | string): void;
+    /** `to`: a position, or one of the drive by its name. Null, or why it does not go: a lift with too much on it. */
+    joint(key: PartKey, joint: string, to: number | string): string | null;
   };
 }
 
@@ -91,7 +91,8 @@ export interface UseKind extends UseVerb {
   offers(c: UseContext, out: OfferSink): void;
   /** Judged at the act's tick on the server and before the press on the client. Null = go, else one sentence. */
   check(c: UseContext, key: PartKey, item: string): string | null;
-  run(c: UseContext, key: PartKey, item: string): void;
+  /** Done; a sentence where it turned out not to be possible after all. */
+  run(c: UseContext, key: PartKey, item: string): string | null | void;
   /** Who has it, where only one can. */
   by?(c: UseContext, key: PartKey, item: string): AccountId | null;
 }

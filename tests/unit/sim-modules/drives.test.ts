@@ -6,6 +6,7 @@ import type { DriveModuleState } from '@/core/contracts/machines';
 import type { ModuleDef } from '@/core/contracts/modules';
 import type { Person } from '@/core/contracts/person';
 import { personRulesOf } from '@/core/defs/controls';
+import { controlProfiles } from '@/sim/control/stations';
 import { hashLibrary } from '@/core/defs/hash';
 import { composeLaunch } from '@/core/defs/loads';
 import { quat } from '@/core/math/quat';
@@ -49,6 +50,7 @@ const SHIP: BoxKind = {
       envelope: { min: [-20, -30, -20], max: [20, 30, 5] },
       joints: [slide('lift', [0, 0, -1], [0, 11]), slide('door', [1, 0, 0], [0, 7.5], [0, -9, 0])],
       solids: [slab([0, 0, -0.25], [16, 16, 0.5], 'lift'), slab([0, -20, -0.25], [40, 23.9, 0.5]), slab([0, 20, -0.25], [40, 23.9, 0.5]), slab([0, 0, 1.5], [7.5, 0.2, 3], 'door')],
+      uses: [{ id: 'lever', at: [0, -12, 1.2], verb: 'work', label: 'Lift', set: [{ joint: 'lift', to: 11 }] }],
       rest: { lift: 0, door: 0 },
     }),
     modules: [drive('lift', 0.8, 1.2, { load: 466_000, stop: 'person', waits: { shut: ['door'] } }), drive('door', 0.5, 0.8, { stop: 'person' })],
@@ -167,11 +169,12 @@ class Pair {
     server.recordOps = true;
     this.page = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
   }
-  say(what: object): InputReceipt {
-    const told = input(this.server.tick, what as never);
+  say(what: object, account?: string): InputReceipt {
+    const told = input(this.server.tick, what as never, account);
     const answer = this.server.applyInput(told);
     // (The page hears of what was accepted.)
     if (answer.accepted) this.hear(told);
+    for (const deed of answer.report?.deeds ?? []) this.hear(deed);
     this.look();
     return answer;
   }
@@ -211,6 +214,22 @@ function settle(island: Island, seconds: number, ids: readonly string[]): void {
   for (let i = 0; i < seconds * 120; i++) island.step();
   for (const id of ids) expect(island.member(id)?.vessel.hold?.kind, `${id} sleeps`).toBe('asleep');
 }
+
+/** Somebody who stands on the deck of the ship, in its axes. */
+const stand = (pair: Pair, account: string, x: number, y: number): void => {
+  const person: Person = {
+    id: account, account, frame: { kind: 'part', craft: 'ship', part: 'box' }, mode: 'stand', p: { x, y, z: 0 }, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0,
+    timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up: v3.unitZ(), hold: null,
+    body: { suit: null, helmet: false, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [],
+  };
+  expect(pair.say({ kind: 'enter', person: encodePerson(person) })).toMatchObject(YES);
+};
+
+/** They press the lever by the lift. */
+const press = (pair: Pair, account: string): InputReceipt => {
+  const { def } = controlProfiles(s.defs).get('body')!;
+  return pair.say({ kind: 'act', station: 0, action: def.actions.findIndex((x) => x.id === 'use'), arg: { kind: 'use', key: partOf('ship'), verb: 'work', item: 'lever' } }, account);
+};
 
 /** So far down the floor of the lift, half a metre thick, meets the roof of a jeep that stands under it, m. */
 const MET = 11 - 1.2 - 0.5;
@@ -373,6 +392,17 @@ describe('a lift', () => {
     expect(new Pair(docked([...three, ['jeep', 'jeep', 0, -4]])).joint('ship', 'lift', 11)).toMatchObject({ accepted: false, reason: expect.stringMatching(/^Too heavy: 49\.5 t on it, and it moves 47\.\d t here$/) as string });
   });
 
+  it('goes at a lever, and tells whoever pulled it why it does not', () => {
+    const three = [['jet', 'one', -5, -3.5], ['jet', 'two', 0, 4], ['jet', 'three', 5, -3.5]] as const;
+    for (const [things, outcome] of [[three, { ok: true }], [[...three, ['jeep', 'jeep', 0, -4]] as const, { ok: false, reason: expect.stringMatching(/^Too heavy: 49\.5 t on it/) as string }]] as const) {
+      const pair = new Pair(docked(things));
+      stand(pair, 'ann', 0, -13);
+      expect(press(pair, 'ann').outcome).toMatchObject(outcome);
+      pair.run(2);
+      expect(driveOf(pair.server, 'ship', 'lift').to).toBe(outcome.ok ? 11 : 0);
+    }
+  });
+
   it('that is sent back half way comes to rest first and shakes nobody loose', () => {
     const pair = new Pair(docked([['jet', 'one', 0, 0]]));
     const { server } = pair;
@@ -418,16 +448,6 @@ describe('a door', () => {
     const [door, none] = [past('van'), past('block')];
     for (const x of ['r', 'v', 'w', 'q'] as const) expect(door[x], x).toEqual(none[x]);
   });
-
-  /** Somebody who stands on the deck of the ship, in its axes. */
-  const stand = (pair: Pair, account: string, x: number, y: number): void => {
-    const person: Person = {
-      id: account, account, frame: { kind: 'part', craft: 'ship', part: 'box' }, mode: 'stand', p: { x, y, z: 0 }, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0,
-      timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up: v3.unitZ(), hold: null,
-      body: { suit: null, helmet: false, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [],
-    };
-    expect(pair.say({ kind: 'enter', person: encodePerson(person) })).toMatchObject(YES);
-  };
 
   it('stops before whoever stands in its way, tries again, and shuts when they have gone', () => {
     const pair = new Pair(docked([]));

@@ -448,18 +448,20 @@ export function carryOut(island: IslandImpl, s: Somebody, way: Way): void {
 }
 
 /** Somebody sets a joint going: one of a craft at once, one of a settlement by whoever keeps it. */
-export function swing(island: IslandImpl, account: string, to: NonNullable<Way['door']>): void {
+export function swing(island: IslandImpl, account: string, to: NonNullable<Way['door']>): string | null {
   const f = around(island).find(to.key);
   if (f?.settlement) {
     (island.report.orders ??= []).push({ settlement: f.settlement.solid.id, deed: { op: 'drive', ...to, by: account } });
-    return;
+    return null;
   }
   const door: Extract<IslandInput, { kind: 'joint' }> = { kind: 'joint', tick: island.tick, accountId: account, seq: 0, ...to };
   if (f !== null && f.home !== null) {
     (island.report.atHome ??= []).push(door);
-    return;
+    return null;
   }
-  if (moveJoint(island, f?.rec ?? null, door) === null) (island.report.deeds ??= []).push(door);
+  const why = moveJoint(island, f?.rec ?? null, door);
+  if (why === null) (island.report.deeds ??= []).push(door);
+  return why;
 }
 
 /** Their own hands take hold of something in `frame`: a ladder, a rail, a timed way that leads to no seat. */
