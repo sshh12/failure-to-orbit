@@ -20,7 +20,7 @@ export const VFX_QUALITY: FeatureQualityDecl = {
       label: 'Effects',
       levels: [
         { name: 'low', params: { particles: 0.4, march: 0.6, billows: 256, cells: 0.5 } },
-        { name: 'medium', params: { particles: 0.6, march: 0.8, billows: 448, cells: 0.6 } },
+        { name: 'medium', params: { particles: 0.6, march: 0.8, billows: 320, cells: 0.5 } },
         { name: 'high', params: { particles: 0.8, march: 1, billows: 1024, cells: 1 } },
         { name: 'ultra', params: { particles: 1, march: 1, billows: 1536, cells: 1 } },
       ],
