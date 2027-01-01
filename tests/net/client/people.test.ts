@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { FrameRef } from '@/core/contracts/frames';
+import type { FrameRef, Pose } from '@/core/contracts/frames';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { Person, PersonOp } from '@/core/contracts/person';
 import type { SimSnapshot } from '@/core/contracts/sim';
@@ -34,11 +34,12 @@ import { assembleVessel, computeMassProps, seededCraftIds } from '@/sim/vessel';
 import { IslandStream } from '@/universe/messages';
 import { hostRig, type HostRig } from '../../universe/hostRig';
 import { controlProfiles } from '@/sim/control/stations';
-import type { Island, IslandInput } from '@/sim/island';
+import { frameIn, type Island, type IslandInput } from '@/sim/island';
 import type { IslandImpl } from '@/sim/island/island';
+import { goAfloat, HIPS, onFeet } from '@/sim/person/afloat';
 import { encodePerson } from '@/sim/person/codec';
 import { sameFrame } from '@/sim/person/frames';
-import { uprightIn } from '@/sim/person/heading';
+import { facing, headingOf, uprightIn } from '@/sim/person/heading';
 import { presenceAt } from '@/sim/person/presence';
 import { sinCos } from '@/sim/person/turns';
 import { clockState, reanchor } from '@/universe/clock';
@@ -476,7 +477,7 @@ class Yard {
     return v3.scale(v3.normalize(v3.addScaled(v3.addScaled(at, e, east), v3.cross(up, e), north)), this.h.system.body(this.h.moon).radius + 0.02);
   }
 
-  comes(name: string, frame: FrameRef, p: Vec3, up: Vec3): void {
+  comes(name: string, frame: FrameRef, p: Vec3, up: Vec3, as: Partial<Person> = {}): void {
     const { u } = this.h;
     u.connect(name, name.toUpperCase());
     const { clock } = this;
@@ -484,7 +485,7 @@ class Yard {
     const person: Person = {
       id: name, account: name, frame, mode: 'stand', p, v: v3.zero(), base: 0, seenTurn: 0, seenTilt: 0, pitch: 0, k: 0,
       timers: { coyote: 0, hurt: 0, water: 0, still: 0, tip: 0 }, q: null, up, hold: null,
-      body: { suit: null, helmet: true, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [],
+      body: { suit: null, helmet: true, lamp: false, boots: false, tool: null, pack: 0, o2: 0, hurt: 0, carries: null }, values: [], ...as,
     };
     const { values: _hands, ...doc } = person;
     u.persons.set(name, { doc: { ...structuredClone(doc), format: 1, name: name.toUpperCase(), look: {}, clockId: clock.id, tick: this.island.tick, upMs: u.up, home: null }, island: null, goneUpMs: null });
@@ -749,6 +750,48 @@ describe('people about a lander on the ground', () => {
     expect(behind).toBeGreaterThan(120);
   }, 60_000);
 
+  it('whoever drifts up to a ship in orbit is seen turned as they are all the way, also where she is what they are beside from there on', async () => {
+    const yard = await Yard.begin({ orbit: true });
+    // (Somebody who moves aboard keeps her at the time of her clock.)
+    yard.comes('cat', CABIN, { x: 0, y: 6.06, z: 1.6 }, v3.unitY());
+    yard.wake();
+    const { q: turn } = yard.island.member('lander')!.vessel;
+    const ship = yard.island.stateOf('lander')!;
+    const free: FrameRef = { kind: 'orbit', body: yard.h.moon };
+    const loose = { frame: free, p: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, up: v3.normalize(v3.new(0.3, 0.8, -0.5)), timers: {} } as unknown as Person;
+    goAfloat(loose);
+    const { q, up, base } = loose;
+    const from = { p: quat.rotate(turn, v3.new(215, 6, 1.6)), v: quat.rotate(turn, v3.new(-3, 0.2, 0)) };
+    yard.comes('gus', free, v3.add(ship.r, from.p), up, { mode: 'float', q, base, v: v3.add(ship.v, from.v) });
+    const eve = yard.look('eve');
+    await yard.run(1);
+    const seen = (): Pose => {
+      const ship = eve.last.vessels[0]!;
+      const { p, q } = eve.of('gus')!.poseRoot;
+      return { p: quat.rotateInv(ship.q, v3.sub(p, ship.rRoot)), q };
+    };
+    let was = seen();
+    const frames = new Set<string>();
+    let [turned, leapt] = [0, 0];
+    await yard.run(15, {
+      each: () => {
+        const is = seen();
+        turned = Math.max(turned, quat.angleBetween(is.q, was.q) / DEG);
+        leapt = Math.max(leapt, v3.dist(is.p, was.p));
+        was = is;
+        frames.add(yard.island.person('gus')!.person.frame.kind);
+      },
+    });
+    expect([...frames]).toEqual(['orbit', 'part']);
+    const there = yard.island.person('gus')!.person as Person;
+    const of = frameIn(yard.island, there.frame)!.r;
+    const looks = quat.rotate(eve.of('gus')!.poseRoot.q, v3.unitX());
+    expect(v3.angle(looks, quat.rotate(of, facing(there))) / DEG).toBeLessThan(0.5);
+    expect(turned).toBeLessThan(0.5);
+    // (They come at 3 m/s.)
+    expect(leapt).toBeLessThan(0.1);
+  }, 60_000);
+
   for (const foresees of [false, true]) {
     it(`whoever takes a seat goes the way into it and then sits there, for the others and on their own page, which ${foresees ? 'foresees them' : 'is only told of them'}`, async () => {
       const yard = await Yard.begin();
@@ -874,6 +917,43 @@ describe('from one thing onto another', () => {
     // (Drawn a quarter of a second in the past she would leap by more than a metre as the ship takes her; the seat is 6.7 m over the deck.)
     expect(most).toBeLessThan(0.4);
     expect(page.of('ann')).toMatchObject({ mode: 'stand', frame: DECK_OF, station: null });
+  }, 60_000);
+
+  it('whoever lets go of the floor when the weight goes, and stands on it again when it comes back, is where they were all the while', async () => {
+    const q = await quay();
+    const { page } = q;
+    const ann = { frame: DECK_OF, mode: 'stand', p: v3.new(3, 0, 1), v: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, q: null, up: v3.unitY(), timers: {} } as unknown as Person;
+    const say = (): void => {
+      const { tick, presence } = q.now();
+      page.say([{ type: 'people', tick, presence, samples: [{ slot: 5, frame: 2, mode: PERSON_MODES.indexOf(ann.mode), flags: 0, p: v3.clone(ann.p), v: null, heading: ann.q ? 0 : headingOf(ann), pitch: 0, q: ann.q && { ...ann.q } }] }]);
+    };
+    const seen: { hips: Vec3; ahead: Vec3 }[] = [];
+    const look = (): void => {
+      page.picture();
+      const x = page.of('ann');
+      if (x === undefined) return;
+      const ship = page.last.vessels[0]!;
+      const { p, q: turn } = x.poseRoot;
+      const hips = v3.addScaled(p, quat.rotate(turn, v3.unitZ()), x.q === null ? HIPS : 0);
+      seen.push({ hips: quat.rotateInv(ship.q, v3.sub(hips, ship.rRoot)), ahead: quat.rotateInv(ship.q, quat.rotate(turn, v3.unitX())) });
+    };
+    page.say([{ type: 'frames', entries: [{ index: 2, ref: DECK_OF, anchor: null }] }, { type: 'persons', entries: [{ slot: 5, ...ANN }] }]);
+    say();
+    await q.yard.run(0.8, { each: look });
+    goAfloat(ann);
+    say();
+    await q.yard.run(0.8, { each: look });
+    expect(page.of('ann')).toMatchObject({ mode: 'float' });
+    onFeet(ann);
+    ann.mode = 'stand';
+    say();
+    await q.yard.run(0.8, { each: look });
+    expect(page.of('ann')).toMatchObject({ mode: 'stand', q: null });
+    expect(seen.length).toBeGreaterThan(100);
+    for (const { hips, ahead } of seen) {
+      expect(v3.dist(hips, seen[0]!.hips)).toBeLessThan(0.005);
+      expect(v3.angle(ahead, seen[0]!.ahead) / DEG).toBeLessThan(0.5);
+    }
   }, 60_000);
 
   it('a number that is somebody else\'s: whoever had it is gone, and the other is drawn where they are and not before that is known', async () => {
