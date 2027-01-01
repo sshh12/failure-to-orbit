@@ -314,7 +314,8 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   };
 
   const crews = link ? createCrewDesk({ host: o.uiRoot, stores: link.stores, universe: link.universe, defs: facts.library, callsign: () => link.identity.callsign() }) : null;
-  const opensAt = link && o.opensAt !== null && facts.library.places[o.opensAt] !== undefined ? { place: o.opensAt, name: facts.library.places[o.opensAt]! } : null;
+  // (A page that was loaded anew under a flight stands at the same address still: the flight goes first.)
+  const opensAt = link && o.opensAt !== null && o.comeBack.flight === null && facts.library.places[o.opensAt] !== undefined ? { place: o.opensAt, name: facts.library.places[o.opensAt]! } : null;
   const nothing = { vehicleId: null, siteId: null, padId: null };
   const shell: Shell = createShell({
     root: o.uiRoot,

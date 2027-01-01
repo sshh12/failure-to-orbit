@@ -380,6 +380,16 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     await reads('On the way to', facts.library.places[place()]!);
   });
 
+  it.each(['a ship', 'their feet'])('a page opened by such a link that had to load anew leads back to %s, not to the place of the link', async (into) => {
+    const platform = await returning('heron-1');
+    const vesselId = into === 'a ship' ? (await world.server.addScenarioCraft('qa-leo', service.tables.account.at(-1)!.id, { seated: false })).vesselId : null;
+    const comeBack = { flight: { vesselId, name: 'Curlew' } as MenuOptions['comeBack']['flight'], taken: () => void (comeBack.flight = null) };
+    const menu = await open({ trouble: null, opensAt: place(), platform, comeBack: comeBack as unknown as MenuOptions['comeBack'] });
+    await until(world, () => menu.waiting === 'way', 20, { each: () => page.frame(33) });
+    expect(comeBack.flight).toBeNull();
+    expect(menu.enter(scene()).way).toMatchObject({ vesselId, place: null });
+  });
+
   it('a link to a place that there is not opens the menu as any other page', async () => {
     const platform = await returning('heron-1');
     const menu = await open({ trouble: null, opensAt: 'no-such-place', platform });

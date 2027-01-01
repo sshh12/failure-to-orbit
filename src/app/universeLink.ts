@@ -120,6 +120,8 @@ const PATIENCE_MS = 10_000;
 const RETRY_MS = 5_000;
 const RELOADED_FOR = 'fto.reloadedFor';
 
+/** What a flight that could not be taken up again was: a ship flew on without its pilot, somebody on foot left nothing behind. */
+const notBack = (into: InUniverse): FlightEnd['cause'] => (into.vesselId === null ? 'notLetIn' : 'sessionLost');
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
@@ -392,9 +394,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       forgotten = true;
       close();
       if (flying) {
-        const { name } = flying;
+        const was = flying;
         flying = null;
-        o.onFlightEnd({ cause: 'sessionLost', craftName: name, reason: link.reason });
+        o.onFlightEnd({ cause: notBack(was), craftName: was.name, reason: link.reason });
       }
       o.reportError(`universe: ${link.reason ?? 'the server does not know this account'}`);
       say('online');
@@ -440,7 +442,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     const lost = (reason: string | null): void => {
       if (flying !== f) return;
       flying = null;
-      o.onFlightEnd({ cause: 'sessionLost', craftName: f.name, reason });
+      o.onFlightEnd({ cause: notBack(f), craftName: f.name, reason });
     };
     // (This is said in the middle of the welcome: what is asked before its end has no number yet, and its answer finds nobody.)
     const asked = Promise.resolve().then((): Promise<{ ok: true } | { ok: false; reason: string }> => (f.vesselId === null ? on.universe.enter({ kind: 'last' }) : on.universe.attach(f.vesselId)));

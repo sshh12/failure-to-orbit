@@ -14,8 +14,10 @@ export interface FirmSpot {
   dir: Vec3;
 }
 
-/** A place this near to another has the ground of that one, m. */
-const SHARED = 150;
+/** A place this near to another has the ground of that one, m: what is firm of it may reach little further than people stand. */
+const SHARED = 5;
+/** What the heights of a place may be off from the ground where they are stood on, m: whoever stands there is moved by no more when the tiles come. */
+export const FIRM_WITHIN = 0.05;
 
 export const groundPackOf = (spot: FirmSpot): string => `ground:${spot.id}`;
 const away = (defs: DefLibrary, spot: FirmSpot, dir: Vec3): number => v3.angle(spot.dir, dir) * defs.bodies[spot.body]!.radius;

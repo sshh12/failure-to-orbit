@@ -16,7 +16,8 @@ import { AccountService } from '../client/accountService';
 let link: UniverseLink | null = null;
 afterEach(() => link?.dispose());
 
-it('somebody is in as soon as the ground of their place is there, and stands there again when the server comes back', async () => {
+/** Somebody who has come in at a place, on a page that had the ground of it only after they asked. */
+async function standing() {
   const defs = yard(await library());
   const { bodyId, location } = defs.sites['yard']!;
   const service = new AccountService();
@@ -54,14 +55,17 @@ it('somebody is in as soon as the ground of their place is there, and stands the
   await until(world, () => page.seatedIn(null) !== null, 2, { each });
   shown = page.session;
   page.shown(shown);
-  const where = world.server.u.present!.whereIs(service.tables.account[0]!.id)!;
+  return { world, page, ends, each, online, account: service.tables.account[0]!.id };
+}
 
-  // (Longer gone than a session is kept: it is another one that finds them there.)
+/** The server is gone for longer than a session is kept: it is another one that finds them there. `back`: done before anybody can reach it again. */
+async function goneAWhile({ world, each, online }: Awaited<ReturnType<typeof standing>>, back: () => void = () => undefined): Promise<void> {
   world.server.kill();
   world.server.reachable = false;
   await world.server.revive(true);
   await until(world, () => !online(), 10, { each });
   await world.run(world.rules.disconnect.reconnectGrace + 30);
+  back();
   world.server.reachable = true;
   await until(world, online, 60, { each });
   for (const end = world.scheduler.now() + 3000; world.scheduler.now() < end; ) {
@@ -69,8 +73,23 @@ it('somebody is in as soon as the ground of their place is there, and stands the
     await world.run(0.1);
     each();
   }
+}
+
+it('somebody is in as soon as the ground of their place is there, and stands there again when the server comes back', async () => {
+  const s = await standing();
+  const { world, page, ends, account } = s;
+  const where = world.server.u.present!.whereIs(account)!;
+  await goneAWhile(s);
   expect(ends).toEqual([]);
   expect(page.seatedIn(null)).not.toBeNull();
   expect(page.session!.snapshot().viewer).toMatchObject({ station: null, person: { mode: 'stand' } });
-  expect(world.server.u.present!.whereIs(service.tables.account[0]!.id)!.p).toEqual(where.p);
+  expect(world.server.u.present!.whereIs(account)!.p).toEqual(where.p);
+}, 60_000);
+
+it('somebody who cannot be let in again is told that and why, and nothing of a ship that flew on', async () => {
+  const s = await standing();
+  const { u } = s.world.server;
+  await goneAWhile(s, () => void s.world.server.u.account(s.account).cooldowns.set('enter', s.world.server.u.up + 3_600_000));
+  expect(s.world.server.u).not.toBe(u);
+  expect(s.ends).toEqual([{ cause: 'notLetIn', craftName: 'quay', reason: expect.stringContaining('You came in a moment ago') }]);
 }, 60_000);

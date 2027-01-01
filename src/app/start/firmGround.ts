@@ -5,13 +5,15 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { Vec3 } from '@/core/math/vec3';
 import { firmSpotNear, groundPackOf, GroundRings, PackError, readPack, type FirmSpot, type PackList } from '@/core/packs';
-import { CONTACT, type RegionHeights } from '@/terrain/region';
+import type { RegionHeights } from '@/terrain/region';
 import list from '../../../deploy/place-packs.json';
 
 /** What did not come is asked for again after this long, ms. */
 const AGAIN_MS = 3000;
 /** A request that takes longer hangs, ms. */
 const HANGS_MS = 60_000;
+/** So near to a place its ground is worth having, m. */
+const ABOUT = 400;
 
 export interface FirmGround {
   /** Settles when the ground is here, or will not come. */
@@ -56,7 +58,7 @@ export function createFirmGround(defs: DefLibrary, region: RegionHeights, load: 
     under(body, dir) {
       // (The places are looked through again when somebody has gone some way: a millionth of the way round.)
       const moved = last === null || last.body !== body || Math.abs(last.dir.x - dir.x) + Math.abs(last.dir.y - dir.y) + Math.abs(last.dir.z - dir.z) > 1e-5;
-      if (moved) last = { body, dir: { ...dir }, spot: firmSpotNear(defs, body, dir, CONTACT) };
+      if (moved) last = { body, dir: { ...dir }, spot: firmSpotNear(defs, body, dir, ABOUT) };
       void ask(last!.spot);
     },
   };

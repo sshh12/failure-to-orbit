@@ -2,11 +2,13 @@
  * GROUND TO STAND ON BEFORE THE TILES ARE HERE. A page asks its height authority for the ground of half an ocean before
  * anybody can move; the heights round the one place they come in at are a small file (src/core/packs/rings.ts). This is
  * the authority with such places laid over it: at a place the small file answers until the tiles that say the same are in,
- * and from then on the authority does. The two are the same ground to a few centimetres, so nobody is moved by the change.
+ * and from then on the authority does.
  *
- * Where a place answers it is believed as far as `CONTACT` from its middle, and over the deep sea, where nothing comes near
- * the bottom. Further out its heights are good to metres: they are there to be measured against, and whoever gets there
- * waits for the tiles as everywhere else.
+ * A place is believed as far from its middle as its heights were found to be the ground itself when they were baked
+ * (`RingsEntry.firm`: everywhere within FIRM_WITHIN, so nobody there is moved by the change), and over the deep sea, where
+ * nothing comes near the bottom. Further out they are good to metres: they are there to be measured against, and whoever gets
+ * there waits for the tiles as everywhere else. Beyond the last ring, until the body is in, no height is known: the
+ * ground is then taken to be as high as the body has any, and `bodyLoaded` says so of the direction.
  *
  * For a page that is told by a server where it stands. A page that decides itself takes the authority as it is.
  */
@@ -16,8 +18,6 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { ringSpacing, type GroundRings } from '@/core/packs';
 import type { TerrainAuthority } from './provider';
 
-/** How far from the middle of a place its ground is firm, m: as far as its points lie close enough together. */
-export const CONTACT = 400;
 /** Nothing that floats or dives reaches this deep, m. */
 const DEEP = 150;
 /** What the ground between two points of a place may stand above the line between them: this much, and this share of their distance. */
@@ -53,15 +53,15 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
     return false;
   };
 
-  /** The place nearest to a direction, among those that reach it; `far`: among all. */
-  const placeAt = (body: string, dir: Vec3, far = false): GroundRings | null => {
+  /** The place nearest to a direction among those that reach it. */
+  const placeAt = (body: string, dir: Vec3): GroundRings | null => {
     let best: GroundRings | null = null;
     let least = Infinity;
     for (const p of places.get(body) ?? []) {
       const away = v3.angle(p.up, dir);
       if (away >= least) continue;
       const at = p.plane(dir);
-      if (!far && (at === null || p.ringAt(at.e, at.n) < 0)) continue;
+      if (at === null || p.ringAt(at.e, at.n) < 0) continue;
       best = p;
       least = away;
     }
@@ -81,7 +81,7 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
   const firm = (p: GroundRings, dir: Vec3): boolean => {
     const at = p.plane(dir);
     if (at === null) return false;
-    if (Math.hypot(at.e, at.n) <= CONTACT) return true;
+    if (Math.hypot(at.e, at.n) <= (p.entry.firm ?? 0)) return true;
     const sea = defs.bodies[p.entry.body]!.ocean;
     const k = p.ringAt(at.e, at.n);
     return sea !== null && sea !== undefined && k >= 0 && p.heightIn(k, at.e, at.n) + roughness(p, dir) < sea.seaLevel - DEEP;
@@ -98,23 +98,26 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
   const fine = (body: string, dir: Vec3): GroundRings | null => {
     if (!places.has(body) || (inner.bodyLoaded(body) && inDisc(body, dir, false))) return null;
     const p = placeAt(body, dir);
-    if (p !== null) return firm(p, dir) || !inner.bodyLoaded(body) || !inner.residency(body, dir).complete ? p : null;
-    return inner.bodyLoaded(body) ? null : placeAt(body, dir, true);
+    return p !== null && (firm(p, dir) || !inner.bodyLoaded(body) || !inner.residency(body, dir).complete) ? p : null;
   };
 
   /** Who answers for the stable surface. */
   const coarse = (body: string, dir: Vec3): GroundRings | null => {
     if (!places.has(body)) return null;
-    if (!inner.bodyLoaded(body)) return placeAt(body, dir, true);
+    if (!inner.bodyLoaded(body)) return placeAt(body, dir);
     return inner.regional?.(body) !== true || inDisc(body, dir, true) ? null : placeAt(body, dir);
   };
 
   const height = (p: GroundRings, dir: Vec3): number => p.heightAt(within(p, dir))!;
 
+  /** Nothing is known of the ground at a direction: there are places on the body, none reaches it, and the body is not in. */
+  const beyond = (body: string, dir: Vec3): boolean => places.has(body) && !inner.bodyLoaded(body) && placeAt(body, dir) === null;
+  const top = (body: string): number => inner.elevationRange(body).max;
+
   const terrain: TerrainAuthority = {
     ...inner,
 
-    bodyLoaded: (body) => places.has(body) || inner.bodyLoaded(body),
+    bodyLoaded: (body, dir) => inner.bodyLoaded(body) || (dir === undefined ? places.has(body) : placeAt(body, dir) !== null),
 
     loadBody(body, slot) {
       const all = inner.loadBody(body, slot).then((r) => {
@@ -155,17 +158,20 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
 
     heightAt(body, dir, lambda) {
       const p = fine(body, dir);
-      return p === null ? inner.heightAt(body, dir, lambda) : height(p, dir);
+      if (p !== null) return height(p, dir);
+      return beyond(body, dir) ? top(body) : inner.heightAt(body, dir, lambda);
     },
 
     stableHeightAt(body, dir, lambda) {
       const p = coarse(body, dir);
-      return p === null ? inner.stableHeightAt(body, dir, lambda) : height(p, dir);
+      if (p !== null) return height(p, dir);
+      return beyond(body, dir) ? top(body) : inner.stableHeightAt(body, dir, lambda);
     },
 
     stableSurfaceBoundAt(body, dir, lambda) {
       const p = coarse(body, dir);
-      return p === null ? inner.stableSurfaceBoundAt(body, dir, lambda) : roughness(p, dir);
+      if (p !== null) return roughness(p, dir);
+      return beyond(body, dir) ? 0 : inner.stableSurfaceBoundAt(body, dir, lambda);
     },
 
     stableSurfaceBound(body, lambda) {
@@ -175,7 +181,7 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
 
     normalAt(body, dir, baseline) {
       const p = fine(body, dir);
-      if (p === null) return inner.normalAt(body, dir, baseline);
+      if (p === null) return beyond(body, dir) ? v3.normalize(dir) : inner.normalAt(body, dir, baseline);
       const { radius } = p.entry;
       const half = Math.max(1, baseline) / 2;
       const across = (a: Vec3): Vec3 => {
@@ -191,21 +197,21 @@ export function createRegionHeights(inner: TerrainAuthority, defs: DefLibrary): 
 
     surfaceKind(body, dir): SurfaceKind {
       const p = fine(body, dir);
-      if (p === null) return inner.surfaceKind(body, dir);
+      if (p === null) return beyond(body, dir) ? 'land' : inner.surfaceKind(body, dir);
       const sea = defs.bodies[body]!.ocean;
       return sea && height(p, dir) < sea.seaLevel ? 'water' : 'land';
     },
 
     surfaceAt(body, dir): SurfaceDef {
       const p = fine(body, dir);
-      if (p === null) return inner.surfaceAt(body, dir);
-      const id = p.classAt(within(p, dir)) ?? defs.surfaces.default;
+      if (p === null && !beyond(body, dir)) return inner.surfaceAt(body, dir);
+      const id = p?.classAt(within(p, dir)) ?? defs.surfaces.default;
       const surface = defs.surfaces.classes[id];
       if (!surface) throw new Error(`terrain: no surface class "${id}" (data/defs/surfaces.json)`);
       return surface;
     },
 
-    prewarmCollision: (body, dir, radius, most) => (fine(body, dir) === null ? inner.prewarmCollision(body, dir, radius, most) : 0),
+    prewarmCollision: (body, dir, radius, most) => (fine(body, dir) === null && !beyond(body, dir) ? inner.prewarmCollision(body, dir, radius, most) : 0),
 
     rocksNear: (body, dir, radius, least) => (inner.bodyLoaded(body) ? inner.rocksNear(body, dir, radius, least) : []),
 

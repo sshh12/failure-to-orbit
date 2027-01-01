@@ -142,6 +142,8 @@ export interface RingsEntry extends EntryBase {
   half: number;
   /** Surface classes, by the numbers in the rings. */
   classes: string[];
+  /** So far from the middle, m, the heights were found to be those of the ground itself, to FIRM_WITHIN. Absent: they are for looking at. */
+  firm?: number;
 }
 
 export interface StandEntry extends EntryBase {

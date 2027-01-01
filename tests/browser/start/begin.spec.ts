@@ -169,11 +169,12 @@ test('over a slow line the title can be pressed and the player stands at the pla
     await saveScreenshot(page, SHOTS, 'slow-stands');
     fs.mkdirSync('out/start', { recursive: true });
     fs.writeFileSync('out/start/begin.json', JSON.stringify({ title, control, files: [...files.values()] }, null, 2));
+    // (Just above what it is today: most of the wait for control is the program itself.)
     expect(title.kilobytes).toBeLessThan(400);
-    expect(title.seconds).toBeLessThan(5);
-    // (The coarse heights of the planet alone are 3200 kB.)
-    expect(control.kilobytes).toBeLessThan(3000);
-    expect(control.seconds).toBeLessThan(30);
+    expect(title.seconds).toBeLessThan(3);
+    expect(control.kilobytes).toBeLessThan(2800);
+    expect(control.requests).toBeLessThan(65);
+    expect(control.seconds).toBeLessThan(18);
   } finally {
     await context.close();
   }

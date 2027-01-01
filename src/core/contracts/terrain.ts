@@ -308,8 +308,12 @@ export interface TerrainProvider {
    * land cover's class, else the body's default. Throws `TerrainNotLoadedError` on a body that is not loaded.
    */
   surfaceAt(bodyId: string, dir: Vec3): SurfaceDef;
-  /** True when the body's resident pyramid is in memory now: its synchronous queries answer. Always true for a body the provider does not serve lazily. */
-  bodyLoaded(bodyId: string): boolean;
+  /**
+   * True when the body's resident pyramid is in memory now: its synchronous queries answer. Always true for a body the provider does not serve lazily.
+   * With a direction: a height is known there. The two differ only where the small file of a place stands in for the body
+   * (src/terrain/region.ts): beyond what that one reaches the queries answer with the top of the elevation range, which is no height.
+   */
+  bodyLoaded(bodyId: string, dir?: Vec3): boolean;
   /**
    * Hold the body under `slot` and load it if it is not loaded: its manifest and its resident pyramid (the
    * coarse levels of the whole body, which the stable surface is made of). Resolves `{ ok: true }` when the

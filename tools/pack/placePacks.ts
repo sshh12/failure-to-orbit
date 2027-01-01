@@ -21,7 +21,7 @@ const KIT: KitSources = { assets: path.join(repoRoot, 'public', 'assets'), stars
 /** The programs that make them, beside those of the looks. */
 const KIT_MAKERS = ['kit.ts', 'images.ts', 'images.py', 'writePack.ts'];
 const PLACE_MAKERS = ['place.ts', 'ground.ts', 'images.ts', 'images.py', '../../src/core/packs/rings.ts'];
-const FIRM_MAKERS = ['firm.ts', 'ground.ts', '../../src/core/packs/rings.ts'];
+const FIRM_MAKERS = ['firm.ts', 'ground.ts', '../../src/core/packs/rings.ts', '../../src/core/packs/firmSpots.ts'];
 /** Terrain at full detail within 600 m and coarser to 35 km. */
 const TERRAIN_BYTES = 768 * 2 ** 20;
 
