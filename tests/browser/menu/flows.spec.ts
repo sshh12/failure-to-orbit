@@ -630,7 +630,7 @@ test('finding 17: the input context follows the shell, a held key does not cross
   // In flight a held key is the flight's; the flight table's own key opens the menu, and the switch releases what was held.
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.__shell!.input().held.includes('KeyW'));
-  await page.keyboard.press('KeyP');
+  await page.keyboard.press('Escape');
   await waitMain(page, 'flightMenu');
   expect(await input()).toEqual({ context: 'menu', held: [] });
   await page.keyboard.up('KeyW');

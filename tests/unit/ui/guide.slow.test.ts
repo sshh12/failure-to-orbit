@@ -4,7 +4,11 @@
  */
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_BINDINGS, keyLabel } from '@/input';
+import { createHandPlaces } from '@/app/handPlace';
+import { keyNames, type ControlNames } from '@/input';
+import { keyCap } from '@/input/labels';
+import type { Scheme } from '@/input/schemes';
+import { under } from '../app/page';
 import { Fingers, HANDS } from '../pilot/novice';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { AUTO, find, fly, GUIDE, on, orbit, page, row, sees, tap, type Flight } from './goalPage';
@@ -19,8 +23,12 @@ const FRAME = 1 / 30;
 const AGAIN = 6;
 
 let defs: DefLibrary;
+let scheme: Scheme;
+let names: ControlNames;
 beforeAll(async () => {
   defs = await loadLibrary();
+  scheme = createHandPlaces(defs).craft;
+  names = keyNames(scheme);
 });
 afterEach(() => page.close());
 
@@ -33,8 +41,10 @@ interface Shown {
 /** The key on the card. */
 function shown(): Shown | null {
   const cap = sees(`${GUIDE} .gkeys .kbd`);
-  const key = cap === '' ? undefined : DEFAULT_BINDINGS.find((b) => keyLabel(b.code) === cap && !b.requiresKeyboardLock);
-  return key ? { verb: sees(`${GUIDE} .gkeys`).split(' ')[0]!, code: key.code, button: key.kind === 'button' } : null;
+  if (cap === '') return null;
+  const codes = scheme.modes.flatMap((m) => [...m.acts.flatMap((a) => [a.key, ...a.ring.map(([code]) => code)]), ...m.binds.flatMap((b) => b.keys.map(([code]) => code))]);
+  const code = codes.find((c) => c !== null && keyCap(c) === cap)!;
+  return { verb: sees(`${GUIDE} .gkeys`).split(' ')[0]!, code, button: 'press' in under(names, cap) };
 }
 
 /** Does what the card says until something is so, for `seconds` at the most. */

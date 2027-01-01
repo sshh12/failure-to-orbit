@@ -1,32 +1,7 @@
-/**
- * Public API of src/input (flight-ui package): binding table, input system, flight controller, unload guard.
- *  */
+/** Public API of src/input: the page's input and its hands, the words for what is pressed, the controller of a flown craft, the unload guard. */
+export { ACTIONS, AXES, HOLDS, keyCodesOf, keyHelpEntries, keyNames, type ControlNames, type KeyHelpEntry, type PageAction, type PushAxis, type UiAction } from './bindings';
 export {
-  ALL_AXIS_ACTIONS,
-  ALL_BUTTON_ACTIONS,
-  BINDING_GROUP_ORDER,
   BROWSER_RESERVED_CODES,
-  BROWSER_RESERVED_MODIFIERS,
-  DEFAULT_BINDINGS,
-  DEFERRED_ACTIONS,
-  actionIdOf,
-  chordOf,
-  describeBinding,
-  isServed,
-  keyHelpEntries,
-  keyLabel,
-  validateBindings,
-  type AxisBinding,
-  type Binding,
-  type BindingGroup,
-  type ButtonBinding,
-  type DeferredAction,
-  type KeyHelpEntry,
-  type ModifierKey,
-  type ServedActions,
-  type UiAction,
-} from './bindings';
-export {
   INPUT_CONTEXTS,
   MENU_ACTIONS,
   MENU_BINDINGS,
@@ -41,7 +16,7 @@ export {
   type MenuAction,
   type TransitAction,
 } from './contexts';
-export { createInputCore, type FlightInputFrame, type InputCore, type ModifierState } from './inputCore';
+export { createInputCore, isFlown, LEVER_STEPS, NO_AXES, type FlightInputFrame, type HandSeat, type InputCore } from './inputCore';
 export { createInputSystem, type InputSystem, type InputSystemOptions } from './inputSystem';
-export { createFlightController, isControllerAction, THROTTLE_RATE, type FlightController, type FlightControllerOptions } from './flightController';
+export { createFlightController, type FlightController, type FlightControllerOptions } from './flightController';
 export { installUnloadGuard } from './unloadGuard';

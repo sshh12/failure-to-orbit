@@ -1,6 +1,6 @@
 /**
  * Public API of src/camera: the rigs of flight (cockpit, chase, port, map), of people (walk, follow, station), the view manager with blended
- * switching, LOD observers, the audio listener and the InputFrame -> CameraInput mapper.
+ * switching, LOD observers and the audio listener.
  *  */
 export { followedVessel, lookRotation, smoothBlend, vesselComRoot, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
 export { COCKPIT_REST_PITCH, cockpitDefaultSeatId, cockpitHost, cockpitSeatOrder, createCockpitRig, findCockpitSeat, resolveSeatPose, type CockpitHost, type CockpitRig, type CockpitRigOptions, type CockpitSeat, type SeatPose } from './cockpitRig';
@@ -68,5 +68,4 @@ export { createStationRig, type StationRigOptions } from './stationRig';
 export { createPortRig, portPose, type PortPose } from './portRig';
 export { createViewManager, VIEW_BLEND_SECONDS, type ViewFrame, type ViewManager, type ViewManagerOptions } from './viewManager';
 export { buildAudioListener, buildLodObservers, OBSERVER_CAMERA_RANGE, OBSERVER_FOOTPRINT_MARGIN, OBSERVER_SURFACE_DISTANCE, pressureAtCamera, vesselGroundObserver, type AirOfBody } from './listener';
-export { createCameraInputMapper, type CameraInputContext, type CameraInputMapper, type CameraInputMapperOptions } from './cameraInput';
 export { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, padSunlitEv, rootToFixed, TRANSIT_DARK_PACE, TRANSIT_S, TRANSIT_TURN_IN_S, transitExposure, transitMayWait, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, type ExposureAsk, type EyePose, type MenuExposure, type MenuEyeOptions, type MenuOrbit, type TransitPlan, type TransitSample } from './menuRigs';

@@ -1,27 +1,29 @@
 /**
  * WHERE THE PLAYER IS in the flight and what they do there: the flight's cameras and the hand-over from the menu's, the map
- * that is worked with the pointer, the controls of the ship they have the seat of, and what helps them fly it - the guide
- * and autopilot (assist.ts), the pilots they meet (friends.ts), docking (docking.ts).
+ * that is worked with the pointer, the controls of the place they are at (handPlace.ts: a ship, a wheel, their own feet),
+ * and what helps them fly - the guide and autopilot (assist.ts), the pilots they meet (friends.ts), docking (docking.ts).
  *
  * The HUD draws what these say (hudPart.ts); without this part a flight has no view and nobody at its controls.
  */
-import type { ControlInputs } from '@/core/contracts/controls';
+import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { CameraState } from '@/core/contracts/render';
+import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
-import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
+import { buildAudioListener, buildLodObservers, createChaseRig, createCockpitRig, createFollowRig, createMapRig, createPortRig, createStationRig, createViewManager, createWalkRig, smoothBlend, vesselComRoot, type AirOfBody, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import type { Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { createFlightController, type FlightController } from '@/input';
+import { createFlightController, NO_AXES, type FlightController, type HandSeat, type PushAxis } from '@/input';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage } from '@/shell';
 import { atmosphereAt } from '@/sim/bodies/atmosphere';
-import { axisKeyOf, createFlightAssist, keyOf, type FlightAssist } from './assist';
+import { createFlightAssist, type FlightAssist } from './assist';
 import { runToRest } from './cameraRest';
 import { createDocking, type Docking } from './docking';
 import { createFriends, type Friends } from './friends';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
 import { goalAssist } from './goalDesk';
+import { offerOf, type Seat } from './handPlace';
 import { handOverPresented, type StartView } from './handOverView';
 import { joinLink } from './joinLink';
 import { mixAbout } from './poseMath';
@@ -38,6 +40,10 @@ const CAMERA_REST_STEPS = 4000;
 const CAMERA_REST_STEP = 1 / 60;
 const NEUTRAL_CAMERA_INPUT = { yaw: 0, pitch: 0, zoom: 1 };
 const NO_MAP: MapUpdateResult = { consumed: false };
+/** Presses that put the lever somewhere: one that is held back puts it back where it was. */
+const LEVER_PRESSES: readonly ButtonAction[] = ['throttleFull', 'throttleCut'];
+/** A second press of Use this soon after the place changed was still meant for the first one, ms. */
+const SETTLED = 250;
 
 export interface Embodiment extends GamePart {
   readonly controller: FlightController;
@@ -51,11 +57,17 @@ export interface Embodiment extends GamePart {
   readonly map: ReturnType<typeof createMapRig>;
   /** What the map made of the pointer in this frame. */
   readonly pointed: MapUpdateResult;
+  /** Where the hands are; null before the first frame. */
+  readonly seat: Seat | null;
+  /** A pilot of the page has the ship: the autopilot, a goal's, the test's. */
+  readonly planned: boolean;
+  /** Before the frame's keys are read: the place they are for. */
+  take(now: number): HandSeat;
   /** The first view, before the first frame. */
   look(): ViewFrame;
-  /** The frame's keys: friends take theirs, then the views' and the port's. */
+  /** The frame's keys: friends take theirs, then the views' and Use. */
   input(f: GameFrame): void;
-  /** Before the simulation moves: the map under the pointer, then the ship's controls. */
+  /** Before the simulation moves: the map under the pointer, then what the hands do at their place. */
   steer(f: GameFrame): void;
   /** After it has moved: the flight's camera, unless the menu has the view. */
   view(f: GameFrame): void;
@@ -77,14 +89,14 @@ export interface Embodiment extends GamePart {
 export function createEmbodiment(g: GameScene): Embodiment {
   const { canvas, defs, settings } = g.deps;
   const { input, link, sim, home, terrain } = g;
-  const bindings = g.hud?.bindings ?? input.bindings;
+  const names = g.hud?.names ?? input.names;
   const commands = (): GameScene['sim']['commands'] => sim.commands;
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
 
   const loss = new FlightLossWatch();
   const controller = createFlightController({ notify: (m) => g.notify(m) });
-  const assist = createFlightAssist({ defs, session: sim, bindings, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
+  const assist = createFlightAssist({ defs, session: sim, names, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
   const friends = createFriends({
     defs,
     net: link,
@@ -92,13 +104,13 @@ export function createEmbodiment(g: GameScene): Embodiment {
     shared: () => link !== null && inShared(),
     me: () => link?.identity?.callsign() ?? null,
     commands,
-    bindings,
+    names,
     storage: pageStorage(),
     notify: g.notify,
     inviteLink: (name) => joinLink(location, name),
     copy: (text) => navigator.clipboard.writeText(text),
   });
-  const axisKeys = (...axes: [Parameters<typeof axisKeyOf>[1], 1 | -1][]): string => axes.map(([a, sign]) => axisKeyOf(bindings, a, sign) ?? '').join(' ');
+  const axisKeys = (...axes: [PushAxis, 1 | -1][]): string => axes.map(([a, sign]) => names.axis(a, sign) ?? '').join(' ');
   /** The view the player looked from before the docking port's. */
   let lookedFrom = settings.view;
   const docking = createDocking({
@@ -113,10 +125,10 @@ export function createEmbodiment(g: GameScene): Embodiment {
     // (Asked each time: the words change with what is in the pilot's hands.)
     keys: {
       get dock() {
-        return keyOf(bindings, 'ui:dock');
+        return names.key('ui:use');
       },
       get sas() {
-        return keyOf(bindings, 'toggleSas');
+        return names.key('toggleSas');
       },
       get slide() {
         return axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]);
@@ -135,10 +147,48 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const cockpit = createCockpitRig({ defs });
   const map = createMapRig({ defs });
   const air: AirOfBody = (body, height) => atmosphereAt(body, height).pressure;
-  const views = createViewManager([chase, cockpit, createPortRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
-  const mapper = createCameraInputMapper();
+  const views = createViewManager([chase, cockpit, createPortRig({ defs }), createStationRig({ defs }), createWalkRig({ defs }), createFollowRig({ defs }), map], { defs, terrain, air, initialMode: settings.view });
   /** What the pointer did in the map in this frame. */
   let pointed = NO_MAP;
+  let wasTaken = false;
+
+  let seat: Seat | null = null;
+  /** When the hands came to it, ms. */
+  let seatedAt = -Infinity;
+  /** The place the hands' values are of: behind the menu they stay those of the one it was opened at. */
+  let handsOf = 0;
+  /** The lever as the last frame left it: one that stands elsewhere was moved by somebody else, and the hands go on from there. */
+  let left = NaN;
+  const planned = (): boolean => (assist.autopilot?.on ?? false) || pilotFlies();
+
+  /** Use: what the docking card offers, else what the place offers (sit, get up, open, take), else the next couch of a cabin one looks out of. */
+  const use = (s: SimSnapshot, now: number): void => {
+    if (now - seatedAt < SETTLED) return;
+    const flies = seat?.kind === 'craft';
+    if (flies && docking.card?.action) return docking.press();
+    const offer = offerOf(s);
+    if (offer?.blocked) return g.notify(offer.blocked, 'caution');
+    if (offer) return controller.report(offer.say, sim.act('use', { kind: 'use', key: offer.key, verb: offer.verb, item: offer.item }));
+    if (flies && views.mode === 'cockpit') {
+      const couch = cockpit.cycleSeat();
+      const vessel = s.vessels.find((v) => v.id === s.activeVesselId);
+      if (couch !== null && vessel) g.notify(`Seat: ${seatName(defs, vessel, couch)}`, 'info');
+    } else if (flies) docking.press();
+    else if (seat?.kind !== 'none') g.notify('There is nothing to use here.', 'info');
+  };
+
+  /** What the hands do anywhere but at a ship's controls. */
+  const work = ({ place }: Seat, { hands: h }: GameFrame['input']): void => {
+    const { profile, number } = place;
+    sim.setHands(profile && handsOf === number ? { profile: g.places.numberOf(profile), values: [...h.values] } : null);
+    for (const { action, arg } of h.acts) {
+      if (action === 'use') continue;
+      const name = place.scheme.modes.flatMap((m) => m.acts).find((a) => a.act === action)?.label ?? action;
+      if (arg === null) g.notify(`${name} is not there yet.`, 'info');
+      else controller.report(name, sim.act(action, arg));
+    }
+  };
+
   /** Axes held through the test API; undefined = the keyboard's value. */
   const testAxes: Partial<Pick<ControlInputs, 'pitch' | 'yaw' | 'roll' | 'translate'>> = {};
 
@@ -200,18 +250,44 @@ export function createEmbodiment(g: GameScene): Embodiment {
     get pointed() {
       return pointed;
     },
-    look: () => views.update(g.snapshot(), NEUTRAL_CAMERA_INPUT, 0),
+    get seat() {
+      return seat;
+    },
+    get planned() {
+      return planned();
+    },
+    look() {
+      const s = g.snapshot();
+      controller.setThrottle(s.appliedControls.throttle);
+      return views.update(s, NEUTRAL_CAMERA_INPUT, 0);
+    },
+    take(now) {
+      const s = g.snapshot();
+      const afoot = s.viewer?.person != null && s.viewer.station === null;
+      // (On foot the mouse turns the body: who has the map before them stands still and works that.)
+      const idle = g.paused || (afoot ? g.view?.camera.kind === 'map' : loss.loss !== null);
+      const plan = planned();
+      const next = g.places.at(s, { lever: controller.throttle, planned: plan, idle });
+      if (next.place.number !== seat?.place.number) seatedAt = now;
+      seat = next;
+      if (seat.kind === 'craft' && !plan && controller.throttle !== left) input.hands.set('throttle', controller.throttle);
+      left = controller.throttle;
+      return { place: seat.place, person: seat.person, pointerTaken: pointed.consumed };
+    },
     input(f) {
       const s = g.snapshot();
       if (!f.inMenu) f.input = friends.input(f.input, s, f.now / 1000);
-      const { ui } = f.input;
+      const { ui, hands: h } = f.input;
+      if (h.mode !== '') handsOf = seat?.place.number ?? 0;
+      if (f.inMenu) return;
       if (ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
-      if (ui.has('ui:nextSeat') && views.mode === 'cockpit') {
-        const seat = cockpit.cycleSeat();
-        const vessel = s.vessels.find((v) => v.id === s.activeVesselId);
-        if (seat !== null && vessel) g.notify(`Seat: ${seatName(defs, vessel, seat)}`, 'info');
+      if (ui.has('ui:use')) use(s, f.now);
+      if (seat?.kind === 'station' || seat?.kind === 'body') {
+        if (ui.has('ui:autopilot')) g.notify('There is no autopilot for this yet.', 'info');
+      } else if (h.device !== 'keys' && h.page.includes('mode.next') && h.mode === seat?.place.scheme.modes[0]?.id && !s.readouts.rcsEnabled) {
+        // (Sliding is the thrusters' work.)
+        f.input = { ...f.input, pressed: new Set<ButtonAction>([...f.input.pressed, 'toggleRcs']) };
       }
-      if (ui.has('ui:dock') && !f.inMenu) docking.press();
     },
     steer(f) {
       const s = g.snapshot();
@@ -224,25 +300,44 @@ export function createEmbodiment(g: GameScene): Embodiment {
       pointed = onMap && features ? features.map.update(s, camera, sim.commands, keys.pointer, [canvas.clientWidth, canvas.clientHeight]) : NO_MAP;
       if (onMap && g.frames % OBSTACLE_INTERVAL === 0) features?.map.setObstacles(g.hud?.obstacles() ?? []);
       g.timings.mark('map');
-      // The keyboard (and the test API's held axes) unless the scripted pilot flies; nothing while paused.
+      // The hands (and the test API's held axes) unless the scripted pilot flies; nothing while paused.
       if (camera && !g.paused && !f.held && !pilotFlies() && !f.inMenu) {
-        const ctl = controller.update(assist.input(keys, s), s, sim.commands, f.realDt, { view: camera.kind, pointerCaptured: pointed.consumed });
-        const controls = {
-          ...ctl,
-          pitch: testAxes.pitch ?? ctl.pitch,
-          yaw: testAxes.yaw ?? ctl.yaw,
-          roll: testAxes.roll ?? ctl.roll,
-          translate: testAxes.translate ?? ctl.translate,
-        };
-        if (!assist.takes(controls)) sim.setControls(g.goalDesk?.hands(controls) ?? controls);
+        if (seat && seat.kind !== 'craft') {
+          // (The clock is everybody's.)
+          controller.update({ pressed: keys.pressed, axes: NO_AXES, lever: null }, s, sim.commands);
+          work(seat, keys);
+        } else {
+          const plan = planned();
+          const asked = assist.input(keys, s);
+          const heldBack = LEVER_PRESSES.some((a) => keys.pressed.has(a) && !asked.pressed.has(a));
+          // (A lever that a pilot of the page moves is the hands' only once they have taken it.)
+          const ctl = controller.update(heldBack || (plan && !keys.grabs) ? { ...asked, lever: null } : asked, s, sim.commands);
+          if (heldBack) input.hands.set('throttle', controller.throttle);
+          const controls = {
+            ...ctl,
+            pitch: testAxes.pitch ?? ctl.pitch,
+            yaw: testAxes.yaw ?? ctl.yaw,
+            roll: testAxes.roll ?? ctl.roll,
+            translate: testAxes.translate ?? ctl.translate,
+          };
+          sim.setHands(null);
+          left = controller.throttle;
+          if (!assist.takes(controls)) sim.setControls(g.goalDesk?.hands(controls) ?? controls);
+        }
       }
       for (const a of keys.pressed) if (a.startsWith('mfdCycle:')) features?.cockpitControls.cyclePage(Number(a.slice('mfdCycle:'.length)));
     },
     view(f) {
       if (!f.menuCamera) {
-        g.view = views.update(g.snapshot(), mapper.map(f.input, f.realDt, { pointerConsumed: pointed.consumed, ...(pointed.focus ? { focus: pointed.focus } : {}) }), f.realDt, f.input.pressed);
+        const s = g.snapshot();
+        if (seat && seat.kind !== 'none') views.offer(seat.place.scheme.views.map((v) => v.rig), s);
+        // (The hands hear with the next frame that the map has the pointer: what began on a handle of it turns no view.)
+        const { yaw, pitch, zoom } = pointed.consumed && !wasTaken ? NEUTRAL_CAMERA_INPUT : f.input.hands.look;
+        const { bodyId, vesselId } = pointed.focus ?? {};
+        g.view = views.update(s, { yaw, pitch, zoom, ...(bodyId ? { focusBodyId: bodyId } : {}), ...(vesselId ? { focusVesselId: vesselId } : {}) }, f.realDt, f.input.pressed);
         if (hand) g.view = handedOver(hand, g.view, f.realDt);
       }
+      wasTaken = pointed.consumed;
       atRest = true;
       restSteps = 0;
       if (g.view && frozen()) {
@@ -255,7 +350,8 @@ export function createEmbodiment(g: GameScene): Embodiment {
     },
     frame(f) {
       const s = g.snapshot();
-      assist.update(s, f.realDt, !f.inMenu && !pilotFlies());
+      // (The guide and the autopilot are for ships: there is none for a wheel, or for two feet.)
+      assist.update(s, f.realDt, !f.inMenu && !pilotFlies() && seat?.kind !== 'station' && seat?.kind !== 'body');
       friends.update(s, f.now / 1000, !f.inMenu);
       if (!f.menuCamera) docking.update(s, f.now / 1000);
     },
@@ -263,6 +359,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const s = g.snapshot();
       // Where the view goes is the vessel it follows: the seat's craft from the frame the seat is taken.
       const v = followedVesselOf(s);
+      views.offer(g.places.craft.views.map((x) => x.rig), s);
       // In the cabin when the craft has one (the view manager refuses the switch for a craft without), else from outside.
       if (!(startView === 'cockpit' && views.setMode('cockpit', s))) views.setMode('chase', s);
       chase.resetView();

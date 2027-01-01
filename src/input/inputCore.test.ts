@@ -1,244 +1,140 @@
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_BINDINGS, type Binding } from './bindings';
-import { createInputCore } from './inputCore';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { ControlProfile } from '@/core/contracts/control';
+import type { DefLibrary } from '@/core/contracts/defs';
+import { profileOf } from '@/core/defs/controls';
+import { fsDefSource } from '@/core/defs/fsSource';
+import { loadDefs } from '@/core/defs/loader';
+import type { HandPlace } from './hands';
+import { createInputCore, type FlightInputFrame, type InputCore } from './inputCore';
+import { joinScheme, type Scheme } from './schemes';
 
 const NO_MODS = { shift: false, ctrl: false, alt: false, meta: false };
+const FRAME = 1 / 60;
 
-describe('input core', () => {
-  it('maps held keys to axes and sums opposite keys to zero', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('KeyW', false, NO_MODS);
-    expect(c.sample().axes.pitch).toBe(-1);
-    c.keyDown('KeyS', false, NO_MODS);
-    expect(c.sample().axes.pitch).toBe(0);
-    c.keyUp('KeyW');
-    expect(c.sample().axes.pitch).toBe(1);
-    c.keyUp('KeyS');
-    expect(c.sample().axes.pitch).toBe(0);
+let defs: DefLibrary;
+let schemes: Record<string, Scheme>;
+beforeAll(async () => {
+  defs = await loadDefs(fsDefSource());
+  schemes = Object.fromEntries(Object.entries(defs.schemes!).map(([id, s]) => [id, joinScheme(s, defs.schemes!['common']!)]));
+});
+
+/** Somebody who has been at a place for a while. */
+class AtPage {
+  readonly core: InputCore;
+  private t = 0;
+  private number = 0;
+  private place!: HandPlace;
+
+  constructor(profile: string) {
+    this.core = createInputCore(schemes['rocket']!);
+    this.go(profile);
+    this.wait(1.1);
+  }
+
+  go(id: string): void {
+    const profile: ControlProfile = profileOf(defs, id);
+    const groups = new Set(profile.channels.map((c) => c.group)).size;
+    this.place = { number: ++this.number, profile, scheme: schemes[profile.scheme]!, values: profile.channels.map(() => 0), drivers: new Array<'hand'>(groups).fill('hand'), level: '', atRest: false, has: new Set() };
+  }
+
+  planned(): void {
+    this.place = { ...this.place, drivers: this.place.drivers.map(() => 'plan') };
+  }
+
+  frame(menu = false): FlightInputFrame {
+    return this.core.sample((this.t += FRAME), { place: menu ? null : this.place, person: null });
+  }
+
+  wait(seconds: number): FlightInputFrame {
+    let f = this.frame();
+    for (let t = FRAME; t < seconds; t += FRAME) f = this.frame();
+    return f;
+  }
+
+  down(code: string): boolean {
+    return this.core.keyboard.down(code, false, NO_MODS);
+  }
+
+  up(code: string): boolean {
+    return this.core.keyboard.up(code);
+  }
+}
+
+describe('a ship under the hands', () => {
+  it('is pitched by its keys, and both of an axis together are nothing', () => {
+    const p = new AtPage('rocket');
+    p.down('KeyW');
+    expect(p.wait(0.5).axes.pitch).toBe(-1);
+    p.down('KeyS');
+    expect(p.wait(0.5).axes.pitch).toBe(0);
+    p.up('KeyW');
+    p.up('KeyS');
+    expect(p.wait(0.5).axes.pitch).toBe(0);
   });
 
-  it('keeps a tap that starts and ends between two samples for one frame', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('KeyD', false, NO_MODS);
-    c.keyUp('KeyD');
-    expect(c.sample().axes.yaw).toBe(1);
-    expect(c.sample().axes.yaw).toBe(0);
+  it('opens its throttle for as long as the key is down and keeps it there', () => {
+    const p = new AtPage('rocket');
+    p.down('ShiftLeft');
+    p.wait(0.5);
+    p.up('ShiftLeft');
+    const at = p.frame().lever!;
+    expect(at).toBeGreaterThan(0.1);
+    expect(p.wait(1).lever).toBeCloseTo(at, 2);
   });
 
-  it('fires a button once per press and suppresses auto-repeat and duplicate keydowns', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('Space', false, NO_MODS);
-    c.keyDown('Space', true, NO_MODS);
-    c.keyDown('Space', false, NO_MODS);
-    expect([...c.sample().pressed]).toEqual(['stage']);
-    c.keyDown('Space', true, NO_MODS);
-    expect(c.sample().pressed.size).toBe(0);
-    c.keyUp('Space');
-    c.keyDown('Space', false, NO_MODS);
-    expect([...c.sample().pressed]).toEqual(['stage']);
+  it('fires a press once, whatever the keyboard repeats', () => {
+    const p = new AtPage('rocket');
+    p.down('KeyR');
+    p.core.keyboard.down('KeyR', true, NO_MODS);
+    expect([...p.frame().pressed]).toEqual(['toggleRcs']);
+    expect(p.frame().pressed.size).toBe(0);
   });
 
-  it('modifier-less bindings work with Shift held (throttle up + pitch)', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('ShiftLeft', false, { ...NO_MODS, shift: true });
-    c.keyDown('KeyW', false, { ...NO_MODS, shift: true });
-    c.keyDown('Digit2', false, { ...NO_MODS, shift: true });
-    const f = c.sample();
-    expect(f.axes.throttleRate).toBe(1);
-    expect(f.axes.pitch).toBe(-1);
-    expect([...f.pressed]).toEqual(['sas:prograde']);
-  });
-
-  it('ControlLeft throttles down only while the keyboard is locked', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('ControlLeft', false, { ...NO_MODS, ctrl: true });
-    expect(c.sample().axes.throttleRate).toBe(0);
-    c.setKeyboardLocked(true);
-    expect(c.sample().axes.throttleRate).toBe(-1);
-    expect(c.sample().keyboardLocked).toBe(true);
-    c.setKeyboardLocked(false);
-    expect(c.sample().axes.throttleRate).toBe(0);
-  });
-
-  it('releaseAll clears held keys and ends a primary drag with one released edge', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.keyDown('KeyW', false, NO_MODS);
-    c.pointerButtons(1, 10, 10, false);
-    c.sample();
-    c.releaseAll();
-    const f = c.sample();
-    expect(f.axes.pitch).toBe(0);
-    expect(f.pointer.released).toBe(true);
-    expect(f.pointer.buttons).toBe(0);
-    expect(c.sample().pointer.released).toBe(false);
-  });
-
-  it('reports pointer edges, deltas, wheel and double clicks exactly once', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.pointerMove(5, 6, 3, -2, false);
-    c.pointerMove(7, 8, 2, 1, false);
-    c.pointerButtons(1, 7, 8, false);
-    c.pointerButtons(0, 7, 8, false);
-    c.pointerButtons(1, 7, 8, false);
-    c.pointerButtons(0, 7, 8, false);
-    c.doubleClick();
-    c.wheel(-3);
-    c.wheel(1);
-    c.wheel(5);
-    // A double click inside one frame: each click is reported in its own frame, the double click with the second.
-    let f = c.sample();
-    expect(f.pointer).toMatchObject({ x: 7, y: 8, dx: 5, dy: -1, pressed: true, released: true, doubleClick: false, wheel: 1, buttons: 0 });
-    f = c.sample();
-    expect(f.pointer).toMatchObject({ dx: 0, dy: 0, pressed: true, released: true, doubleClick: true, wheel: 0 });
-    f = c.sample();
-    expect(f.pointer).toMatchObject({ dx: 0, dy: 0, pressed: false, released: false, doubleClick: false, wheel: 0 });
-    // A chorded secondary button does not produce primary edges.
-    c.pointerButtons(2, 7, 8, false);
-    f = c.sample();
-    expect(f.pointer.pressed).toBe(false);
-    expect(f.pointer.buttons).toBe(2);
-  });
-
-  it('routes injected on-screen actions and HUD-only actions separately', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.trigger('sas:retrograde');
-    c.keyDown('Backquote', false, NO_MODS);
-    const f = c.sample();
-    expect([...f.pressed]).toEqual(['sas:retrograde']);
-    expect([...f.ui]).toEqual(['ui:keyHelp']);
-  });
-
-  it('ignores unbound codes', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    expect(c.keyDown('F9', false, NO_MODS)).toBe(false);
-    expect(c.isBound('Tab')).toBe(true);
-    expect(c.sample().pressed.size).toBe(0);
+  it('takes the lever back from a pilot of the page by moving it, and not by cutting it, which may be held back', () => {
+    const p = new AtPage('rocket');
+    p.planned();
+    expect(p.wait(0.5).grabs).toBe(false);
+    p.down('KeyX');
+    const cut = p.frame();
+    expect([cut.grabs, [...cut.pressed]]).toEqual([false, ['throttleCut']]);
+    const q = new AtPage('rocket');
+    q.planned();
+    q.wait(0.5);
+    q.down('ShiftLeft');
+    expect([1, 2, 3, 4].some(() => q.frame().grabs)).toBe(true);
   });
 });
 
-describe('chords of the browser (Control and Meta)', () => {
-  const CTRL = { ...NO_MODS, ctrl: true };
-  const META = { ...NO_MODS, meta: true };
-  const MODIFIER_KEYS = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'];
-  const quiet = (f: ReturnType<ReturnType<typeof createInputCore>['sample']>): boolean => f.pressed.size === 0 && f.ui.size === 0 && Object.values(f.axes).every((x) => x === 0);
-
-  it('every bound key pressed with Control or Meta passes through: not the game\'s on keydown or keyup, no action, no axis, not held', () => {
-    const codes = [...new Set(DEFAULT_BINDINGS.map((b) => b.code))].filter((code) => !MODIFIER_KEYS.includes(code));
-    // The zoom, open, bookmark, redo and send chords that the v2 keys had taken, and the old ones (reload, find, print, tabs).
-    for (const code of ['KeyO', 'KeyB', 'KeyY', 'Enter', 'KeyR', 'KeyF', 'KeyP', 'Tab', 'Digit1', 'Minus', 'Digit0']) expect(codes, code).toContain(code);
-    for (const mods of [CTRL, META, { ...CTRL, shift: true }, { ...CTRL, alt: true }]) {
-      const c = createInputCore(DEFAULT_BINDINGS);
-      for (const code of codes) {
-        expect(c.keyDown(code, false, mods), `${code} down`).toBe(false);
-        expect(c.keyDown(code, true, mods), `${code} repeat`).toBe(false);
-        expect(c.heldCodes(), code).toEqual([]);
-        expect(quiet(c.sample()), code).toBe(true);
-        expect(c.keyUp(code), `${code} up`).toBe(false);
-      }
-      // The modifier state still reaches the pointer (the node editor's coarse drag).
-      c.keyDown('KeyW', false, mods);
-      expect(c.sample().pointer.ctrl).toBe(mods.ctrl);
-    }
-    // Without the modifier the same keys are the game's.
-    const c = createInputCore(DEFAULT_BINDINGS);
-    expect(c.keyDown('Equal', false, NO_MODS)).toBe(true);
-    expect(c.keyDown('KeyR', false, { ...NO_MODS, shift: true, alt: true })).toBe(true);
-    const f = c.sample();
-    expect([[...f.pressed], [...f.ui]]).toEqual([['toggleRcs'], ['ui:dock']]);
-    expect(c.keyUp('Equal')).toBe(true);
+describe('another place under the hands', () => {
+  it('gives the ship\'s controls nothing, and the keys their other names', () => {
+    const p = new AtPage('rocket');
+    expect(p.core.names.key('stage')).toBe('Space');
+    p.go('body');
+    p.wait(1);
+    p.down('KeyW');
+    p.down('Space');
+    const f = p.wait(0.2);
+    expect([f.lever, f.axes.pitch, f.pressed.size]).toEqual([null, 0, 0]);
+    expect(f.hands.values.some((v) => v !== 0)).toBe(true);
+    expect(p.core.names.key('stage')).toBeNull();
+    expect(p.core.names.key('ui:use')).toBe('F');
   });
 
-  it('a press stays what it was until the key is released: the game\'s when Control comes later, the browser\'s when Control goes first', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    // W goes down, then Control: the auto-repeat of W is still the game's and W still pitches.
-    expect(c.keyDown('KeyW', false, NO_MODS)).toBe(true);
-    expect(c.keyDown('ControlLeft', false, CTRL)).toBe(true);
-    expect(c.keyDown('KeyW', true, CTRL)).toBe(true);
-    expect(c.sample().axes.pitch).toBe(-1);
-    expect(c.keyUp('KeyW')).toBe(true);
-    // Control is still down: a new press of W is the browser's (close the tab), and stays so after Control is up.
-    expect(c.keyDown('KeyW', false, CTRL)).toBe(false);
-    expect(c.keyUp('ControlLeft')).toBe(true);
-    expect(c.keyDown('KeyW', true, NO_MODS)).toBe(false);
-    expect(c.sample().axes.pitch).toBe(0);
-    expect(c.keyUp('KeyW')).toBe(false);
-    // Released and pressed again without the modifier: the game's.
-    expect(c.keyDown('KeyW', false, NO_MODS)).toBe(true);
-    expect(c.sample().axes.pitch).toBe(-1);
-    // Leaving the window forgets a chord in flight (its keyup went to another tab).
-    c.keyUp('KeyW');
-    expect(c.keyDown('KeyT', false, CTRL)).toBe(false);
-    c.releaseAll();
-    expect(c.keyDown('KeyT', false, NO_MODS)).toBe(true);
-    expect([...c.sample().pressed]).toEqual(['toggleSas']);
+  it('while the menu is open nothing is flown, and the words stay the place\'s', () => {
+    const p = new AtPage('rocket');
+    p.core.setShut(true);
+    expect(p.down('KeyW')).toBe(false);
+    const f = p.frame(true);
+    expect([f.lever, f.axes.pitch]).toEqual([null, 0]);
+    expect(p.core.names.key('stage')).toBe('Space');
   });
 
-  it('under keyboard lock Control held as the throttle-down key is the game\'s: the keys pressed with it fly the vessel', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    c.setKeyboardLocked(true);
-    expect(c.keyDown('ControlLeft', false, CTRL)).toBe(true);
-    expect(c.keyDown('KeyW', false, CTRL)).toBe(true);
-    expect(c.keyDown('KeyG', false, CTRL)).toBe(true);
-    const f = c.sample();
-    expect(f.axes.throttleRate).toBe(-1);
-    expect(f.axes.pitch).toBe(-1);
-    expect([...f.pressed]).toEqual(['toggleLegs']);
-    // The right Control key is no key of the game: with it alone the chord is the browser's, lock or not.
-    c.releaseAll();
-    expect(c.keyDown('ControlRight', false, CTRL)).toBe(false);
-    expect(c.keyDown('KeyW', false, CTRL)).toBe(false);
-    // And without the lock the left one is not either (its binding is inert).
-    const unlocked = createInputCore(DEFAULT_BINDINGS);
-    unlocked.keyDown('ControlLeft', false, CTRL);
-    expect(unlocked.keyDown('KeyW', false, CTRL)).toBe(false);
-    expect(quiet(unlocked.sample())).toBe(true);
-  });
-
-  it('a binding that names the modifier is the game\'s with it, and the plain binding of the same key without it', () => {
-    const table: Binding[] = [
-      { kind: 'button', code: 'KeyM', action: 'toggleMap' },
-      { kind: 'button', code: 'KeyM', action: 'toggleHud', modifiers: ['Control'] },
-      { kind: 'button', code: 'KeyC', action: 'cycleCamera' },
-    ];
-    const c = createInputCore(table);
-    expect(c.keyDown('KeyM', false, CTRL)).toBe(true);
-    expect([...c.sample().pressed]).toEqual(['toggleHud']);
-    c.keyUp('KeyM');
-    expect(c.keyDown('KeyM', false, NO_MODS)).toBe(true);
-    expect([...c.sample().pressed]).toEqual(['toggleMap']);
-    c.keyUp('KeyM');
-    // Meta is not named by that binding, and C names no modifier at all.
-    expect(c.keyDown('KeyM', false, META)).toBe(false);
-    expect(c.keyDown('KeyC', false, CTRL)).toBe(false);
-    expect(c.sample().pressed.size).toBe(0);
-  });
-});
-
-describe('Esc and the flight menu', () => {
-  it('on a page without a flight menu Esc is not bound (the browser\'s key, as before the action existed) and P is the key of the action', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    expect(c.isBound('Escape')).toBe(false);
-    expect(c.keyDown('Escape', false, NO_MODS)).toBe(false);
-    expect(c.keyUp('Escape')).toBe(false);
-    expect(c.heldCodes()).toEqual([]);
-    expect(c.sample().pressed.size).toBe(0);
-    expect(c.keyDown('KeyP', false, NO_MODS)).toBe(true);
-    expect([...c.sample().pressed]).toEqual(['flightMenu']);
-    // The table still has both keys; the core leaves out the one that waits for the menu.
-    expect(c.bindings.filter((b) => b.action === 'flightMenu').map((b) => b.code)).toEqual(['Escape', 'KeyP']);
-  });
-
-  it('on a page that serves the flight menu Esc opens it', () => {
-    const c = createInputCore(DEFAULT_BINDINGS, { flightMenu: true });
-    expect(c.isBound('Escape')).toBe(true);
-    expect(c.keyDown('Escape', false, NO_MODS)).toBe(true);
-    expect([...c.sample().pressed]).toEqual(['flightMenu']);
-    expect(c.keyUp('Escape')).toBe(true);
-  });
-
-  it('the keys of the deferred actions stay bound whatever the page serves: their actions reach the frame', () => {
-    const c = createInputCore(DEFAULT_BINDINGS);
-    for (const code of ['KeyB', 'KeyO', 'KeyY', 'Enter', 'Semicolon', 'Quote', 'Backslash']) expect(c.keyDown(code, false, NO_MODS), code).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['acceptPrompt', 'cycleTarget', 'openQuickComms', 'sas:antiTarget', 'sas:portAlign', 'sas:target', 'toggleRoster']);
+  it('a button on the page does what it says at the next frame, once', () => {
+    const p = new AtPage('rocket');
+    p.core.trigger('sas:retrograde');
+    p.core.trigger('ui:keyHelp');
+    const f = p.frame();
+    expect([[...f.pressed], [...f.ui]]).toEqual([['sas:retrograde'], ['ui:keyHelp']]);
+    expect(p.frame().pressed.size).toBe(0);
   });
 });

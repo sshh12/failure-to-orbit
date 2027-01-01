@@ -68,7 +68,7 @@ import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
-import { leaveSeat, seatToLeave } from './seatLeaving';
+import { isThere, leaveSeat, seatToLeave } from './seatLeaving';
 import { isMissionScenario } from './settings';
 import type { MenuEntry } from './start/menuEntry';
 
@@ -845,7 +845,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     });
     // The seat is left (U16: what then happens to the craft is what the flight menu stated; seatLeaving.ts, the one
     // rule a transit turned round follows too).
-    if (seatToLeave({ kind: 'leave' }, snap?.activeVesselId ?? null, null) !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
+    if (snap && isThere(snap)) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
   };
   /** A resume: the seat is taken (`asked`: it has been asked for already), then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
   const resume = (vesselId: string, asked: Promise<SeatResult> | null = null): void => {

@@ -5,6 +5,7 @@ import type { DockingOptions } from '@/app/docking';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { numberedProfiles } from '@/core/defs/controls';
 import type { ThumbScreen } from '@/core/defs/controlsSlots';
+import { ACTIONS, HOLDS } from '@/input';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme, type GlassControl } from '@/input/schemes';
 import { phoneBoxes } from '@/ui/hud/layouts/boxes';
@@ -321,17 +322,19 @@ describe('the words for thumbs', () => {
 
   it('have a control on the glass, or a place behind the strip, for every press the texts of a rocket name', () => {
     const p = defs.controls!['rocket']!;
-    const { bindings, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!))('turn');
-    const word = (action: string, way = 0): string | undefined => bindings.find((b) => b.action === action && (b.kind === 'button' || b.value === way))?.code;
-    expect(word('stage')).toBe('Stage');
-    expect(word('toggleSas')).toBe('Steady');
-    expect(word('sas:prograde')).toBe('Hold › Pro');
-    expect(word('toggleRcs')).toBe('More › RCS');
-    expect(word('pitch', 1)).toBe('Turn ↑');
-    expect(word('translateX', -1)).toBe('Slide ←');
+    const { names, placeOf } = thumbWords(p, joinScheme(defs.schemes![p.scheme]!, defs.schemes!['common']!))('turn');
+    expect(names.key('stage')).toBe('Stage');
+    expect(names.key('toggleSas')).toBe('Steady');
+    expect(names.key('sas:prograde')).toBe('Hold › Pro');
+    expect(names.key('toggleRcs')).toBe('More › RCS');
+    expect(names.axis('pitch', 1)).toBe('Turn ↑');
+    expect(names.axis('translateX', -1)).toBe('Slide ←');
     expect(placeOf('More › RCS')).toEqual({ slot: 'strip', act: 'rcs', first: null });
     expect(placeOf('Hold › Pro')).toEqual({ slot: 'a', act: null, first: null });
-    for (const b of bindings) expect(placeOf(b.code), b.code).not.toBeNull();
+    for (const action of [...Object.values(ACTIONS), ...HOLDS.map((h) => `sas:${h}` as const)]) {
+      const said = names.key(action);
+      if (said !== null) expect(placeOf(said), said).not.toBeNull();
+    }
   });
 
   it('of another mode lead to the control that changes the mode', () => {
@@ -341,7 +344,7 @@ describe('the words for thumbs', () => {
     expect(words('slide').placeOf('Stage')).toEqual(change);
     expect(words('slide').placeOf('Steady')).toEqual({ slot: 'steady', act: null, first: null });
     // The legs have a button in one mode and a line of the sheet in the other.
-    expect(words('slide').bindings.find((b) => b.action === 'toggleLegs')?.code).toBe('More › Legs');
+    expect(words('slide').names.key('toggleLegs')).toBe('More › Legs');
     const advice = 'Close in with Push ↑ Push ↓: 0.1 to 0.3 m/s at the touch.';
     expect(words('turn').namedIn(advice)).toEqual(change);
     expect(words('slide').namedIn(advice)).toEqual({ slot: 'lever', act: null, first: null });

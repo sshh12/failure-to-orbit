@@ -6,12 +6,12 @@ import { expect, it } from 'vitest';
 import { createFlightAssist, keysOfAct } from '@/app/assist';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
-import { DEFAULT_BINDINGS } from '@/input';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { LaunchGuide } from '@/pilot/launchGuide';
 import { createSession } from '@/session';
 import { fleetTerrain } from '../fleet/flights';
 import { Novice } from '../pilot/novice';
+import { shipKeys } from './page';
 
 const TICK = 1 / 30;
 
@@ -23,14 +23,14 @@ it('what is left of a ship flies on to orbit by the keys of the card', async () 
   const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
   await session.ready;
   const loss = new FlightLossWatch();
-  const assist = createFlightAssist({ defs, session, bindings: DEFAULT_BINDINGS, storage: null, notify: () => {}, damage: () => loss.damage, setThrottle: () => {}, stores: () => session.stores });
+  const assist = createFlightAssist({ defs, session, names: shipKeys(defs), storage: null, notify: () => {}, damage: () => loss.damage, setThrottle: () => {}, stores: () => session.stores });
   const guide = new LaunchGuide();
   // Upper stage: neither steered nor eased, until the ship breaks. From there the hand has only the keys the card shows.
   const novice = new Novice({
     update(s) {
       const advice = guide.update(s);
       if (!advice?.act) return advice;
-      const heard = loss.damage ? JSON.stringify(assist.card?.key) === JSON.stringify(keysOfAct(DEFAULT_BINDINGS, advice.act)) : s.staging.nextStage < 2 || (advice.step !== 'ease' && advice.act.kind !== 'steer');
+      const heard = loss.damage ? JSON.stringify(assist.card?.key) === JSON.stringify(keysOfAct(shipKeys(defs), advice.act)) : s.staging.nextStage < 2 || (advice.step !== 'ease' && advice.act.kind !== 'steer');
       return heard ? advice : { ...advice, act: null };
     },
   });

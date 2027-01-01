@@ -1,21 +1,19 @@
 /**
- * Input contexts (additions for v2; frontend-ux 3.4): one binding table per context.
+ * Input contexts: whose the keys are.
  *
  *   menu      the DOM menu over the live scene (focus moves, activate, back, tabs, screen actions, turntable)
  *   transit   the camera flight from the menu to the pad or to a ship (skip, and back while a gate holds)
- *   flight    the flight table of bindings.ts (DEFAULT_BINDINGS), the only one that reaches the flight controller
+ *   flight    the scheme of the place the player is at (hands.ts), the only one that reaches a craft or a body
  *
  * Switching the context releases every held key (`InputSystem.setContext`), the same release-all as on blur, so
  * a key held across the switch never reaches the next context as held. No table uses Control, Alt or Meta, as a
- * key or as a modifier; `validateContextTable` and the unit tests over every table hold that, that no chord is
+ * key or as a modifier; `validateContextTable` and the unit tests over every table hold that, that no key is
  * bound to two actions, and that every action of a context has a key.
  *
- * Keys are `KeyboardEvent.code` values, as in the flight table, so the tables work on every layout. The browser's
+ * Keys are `KeyboardEvent.code` values, so the tables work on every layout. The browser's
  * Back and the mouse's back button are menu-back as well (the history trap of src/shell); they are not keys and
  * are not in these tables.
  */
-import { BROWSER_RESERVED_CODES, chordOf, type ModifierKey } from './bindings';
-
 export type InputContextName = 'menu' | 'transit' | 'flight';
 export const INPUT_CONTEXTS: readonly InputContextName[] = ['menu', 'transit', 'flight'];
 
@@ -54,7 +52,6 @@ export type ContextAction = MenuAction | TransitAction;
 export interface ContextBinding<A extends ContextAction = ContextAction> {
   code: string;
   action: A;
-  modifiers?: readonly ModifierKey[];
 }
 
 const key = <A extends ContextAction>(code: string, action: A): ContextBinding<A> => ({ code, action });
@@ -97,34 +94,33 @@ export const TRANSIT_BINDINGS: readonly ContextBinding<TransitAction>[] = Object
   key('F4', 'transit:autopilot'),
 ]);
 
-const RESERVED_MODIFIERS: readonly ModifierKey[] = ['Control', 'Alt', 'Meta'];
+/** Keys whose chords are the browser's: no table of the menu, no scheme may ask for them. */
+export const BROWSER_RESERVED_CODES: readonly string[] = ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'];
 
 /**
- * Problems of a context table: a code that is not a `KeyboardEvent.code`, a browser-reserved key or modifier
- * (Control, Alt, Meta), a chord bound to two actions, and an action of `actions` without a key. Empty when valid.
+ * Problems of a context table: a code that is not a `KeyboardEvent.code`, a browser-reserved key
+ * (Control, Alt, Meta), a key bound to two actions, and an action of `actions` without a key. Empty when valid.
  */
 export function validateContextTable<A extends ContextAction>(table: readonly ContextBinding<A>[], actions: readonly A[]): string[] {
   const problems: string[] = [];
-  const byChord = new Map<string, A>();
+  const byCode = new Map<string, A>();
   for (const b of table) {
     if (!/^[A-Z][A-Za-z0-9]*$/.test(b.code)) problems.push(`"${b.code}" is not a KeyboardEvent.code`);
     if (BROWSER_RESERVED_CODES.includes(b.code)) problems.push(`${b.code} (${b.action}) is a browser-reserved key`);
-    for (const m of b.modifiers ?? []) if (RESERVED_MODIFIERS.includes(m)) problems.push(`${chordOf(b)} (${b.action}) uses the browser-reserved modifier ${m}`);
-    const chord = chordOf(b);
-    const prev = byChord.get(chord);
-    if (prev !== undefined && prev !== b.action) problems.push(`chord ${chord} is bound to both ${prev} and ${b.action}`);
-    byChord.set(chord, b.action);
-    if (!actions.includes(b.action)) problems.push(`${chord} is bound to ${b.action}, which is not an action of this context`);
+    const prev = byCode.get(b.code);
+    if (prev !== undefined && prev !== b.action) problems.push(`${b.code} is bound to both ${prev} and ${b.action}`);
+    byCode.set(b.code, b.action);
+    if (!actions.includes(b.action)) problems.push(`${b.code} is bound to ${b.action}, which is not an action of this context`);
   }
   for (const a of actions) if (!table.some((b) => b.action === a)) problems.push(`${a} has no key`);
   return problems;
 }
 
-/** The action a key press produces in a context table (Shift held or not: no context binding names a modifier), or null. */
+/** The action a key press produces in a context table (with Shift held or not), or null. */
 export function contextActionOf<A extends ContextAction>(table: readonly ContextBinding<A>[], code: string, mods: { ctrl: boolean; alt: boolean; meta: boolean }): A | null {
   // A press with Control, Alt or Meta held is the browser's chord (reload, find, a new tab, its menu): never ours.
   if (mods.ctrl || mods.alt || mods.meta) return null;
-  return table.find((b) => b.code === code && (b.modifiers ?? []).length === 0)?.action ?? null;
+  return table.find((b) => b.code === code)?.action ?? null;
 }
 
 /** Keys of an action in a table, in table order (the prompt bar's key caps). */

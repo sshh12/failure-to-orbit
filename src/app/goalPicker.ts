@@ -12,7 +12,7 @@ import { type Planner, practiceGoals } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
 import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type LegView, type StepAct, type StepView } from '@/ui/goal';
-import { axisKeyOf, keyOf, keysOfAct } from './assist';
+import { keysOfAct } from './assist';
 import type { GameFrame, GameScene } from './gamePart';
 import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
 import { Guide } from './guide';
@@ -70,7 +70,7 @@ function stepOf(km: number): number {
 
 export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | null {
   const { defs, canvas, uiRoot } = g.deps;
-  const bindings = g.hud?.bindings ?? g.input.bindings;
+  const names = g.hud?.names ?? g.input.names;
   let frames = 0;
   let now = 0;
 
@@ -253,13 +253,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
           if (guide === by) take(answer);
         });
       },
-      keyOf: (act) => keysOfAct(bindings, act),
+      keyOf: (act) => keysOfAct(names, act),
       buttonOf: (action) => {
-        const cap = keyOf(bindings, action);
+        const cap = names.key(action);
         return cap === null ? null : { verb: 'Press', caps: [cap] };
       },
       pushOf: (axis, way) => {
-        const cap = axisKeyOf(bindings, axis, way);
+        const cap = names.axis(axis, way);
         return cap === null ? null : { verb: 'Hold', caps: [cap] };
       },
     });

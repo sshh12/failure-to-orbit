@@ -12,8 +12,11 @@ import type { SeatResult, SpawnRequest, UniverseCommands } from '@/core/contract
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { flyableShips } from '@/core/crews';
-import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel } from '@/input/bindings';
+import type { ControlScheme } from '@/core/contracts/control';
+import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
 import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
+import { keyCap } from '@/input/labels';
+import { joinScheme } from '@/input/schemes';
 import { createShell, loadShellFonts, pageStorage, type BootStep, type HeroShown, type ScrimRect, type SettingsHost, type Shell, type ShellDeps, type ShellIntent, type ShellSession } from '@/shell';
 import type { MenuFacts } from '@/shell/facts';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
@@ -26,6 +29,12 @@ import { createSoundSettings, type SoundSettings } from '../sound';
 import type { UniverseLink, UniversePlatform } from '../universeLink';
 import { createWakeLock } from '../wakeLock';
 import { firstRunCard } from './firstRun';
+// (The definitions are still on their way while the menu stands.)
+import common from '../../../data/defs/schemes/common.json';
+import rocket from '../../../data/defs/schemes/rocket.json';
+
+/** What the keys of a flight are, for the texts of the menu. */
+const FLIGHT_KEYS = joinScheme(rocket as unknown as ControlScheme, common as unknown as ControlScheme);
 
 /** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
 const SHIP_SOUGHT_S = 20;
@@ -296,10 +305,10 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     keys: {
       menu: MENU_BINDINGS,
       transit: TRANSIT_BINDINGS,
-      flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
-      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
-      label: keyLabel,
-      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
+      flightMenu: keyCodesOf(FLIGHT_KEYS, 'view.menu'),
+      pilotList: keyCodesOf(FLIGHT_KEYS, 'view.people')[0] ?? null,
+      label: keyCap,
+      flightHelp: keyHelpEntries(FLIGHT_KEYS, { menu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
     lobby,
     practice: seatsOf(practice),

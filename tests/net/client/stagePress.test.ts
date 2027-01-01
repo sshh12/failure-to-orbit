@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { createFlightAssist } from '@/app/assist';
 import type { ButtonAction } from '@/core/contracts/controls';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
-import { createFlightController, DEFAULT_BINDINGS, type FlightInputFrame } from '@/input';
-import { memory, NO_AXES } from '../../unit/app/page';
+import { createFlightController } from '@/input';
+import { handsSay, memory, shipKeys } from '../../unit/app/page';
 import { makeShardRig, type ShardRig } from './harness/shard';
 import { library, profileOf, seeded, World, type Bot, type ProfileName } from './harness/world';
 
@@ -47,7 +47,7 @@ async function onThePad(seed: number): Promise<Pad> {
   const notes: string[] = [];
   const notify = (m: string): void => void notes.push(m);
   const controller = createFlightController({ notify });
-  const assist = createFlightAssist({ defs, session, bindings: DEFAULT_BINDINGS, storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v), stores: () => session.stores });
+  const assist = createFlightAssist({ defs, session, names: shipKeys(defs), storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v), stores: () => session.stores });
   const events: SimEvent[] = [];
   let due: { in: number; key: ButtonAction }[] = [];
   let shown: SimSnapshot | null = null;
@@ -59,10 +59,9 @@ async function onThePad(seed: number): Promise<Pad> {
   session.advance = (...a) => {
     if (shown !== null) {
       assist.update(shown, 1 / 60, true);
-      const pressed = new Set(due.filter((d) => d.in === 0).map((d) => d.key));
+      const pressed = due.filter((d) => d.in === 0).map((d) => d.key);
       due = due.filter((d) => d.in > 0).map((d) => ({ ...d, in: d.in - 1 }));
-      const f = { axes: { ...NO_AXES }, pressed, ui: new Set(), pointer: { x: 0, y: 0, dx: 0, dy: 0, wheel: 0, buttons: 0, overUi: false }, keyboardLocked: false } as unknown as FlightInputFrame;
-      const c = controller.update(assist.input(f, shown), shown, session.commands, 1 / 60, { view: 'external', pointerCaptured: false });
+      const c = controller.update(assist.input(handsSay(pressed, {}, controller.throttle, 1 / 60), shown), shown, session.commands);
       if (!assist.takes(c)) session.setControls(c);
     }
     advance(...a);

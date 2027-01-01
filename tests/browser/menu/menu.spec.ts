@@ -78,7 +78,7 @@ test('the deploy flow by keyboard only, with the focus at every step, to control
   await shot(page, 'flight-menu-1280');
   expect(await clipped(page)).toEqual([]);
   await press(page, 'Escape', 'flight');
-  await press(page, 'KeyP', 'flightMenu', 'fm-resume');
+  await press(page, 'Escape', 'flightMenu', 'fm-resume');
   for (const id of ['fm-settings', 'fm-controls', 'fm-rules', 'fm-leave']) await press(page, 'ArrowDown', undefined, id);
   await press(page, 'Enter', 'leaving');
   await waitState(page, 'hub/play');

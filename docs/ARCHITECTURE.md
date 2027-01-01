@@ -139,8 +139,9 @@ rest where it is, and the log says what it was (`src/universe/host/forcedRest.ts
 ## 7. Hands
 
 One sits down at a **station**, a seat of a part; the station names a **profile**: channels, acts, assists, all data
-(`data/defs/controls`). Keys, pad and thumbs are mapped to it by a **scheme**, data too; the page still maps its keys to the rocket's
-profile in code (W1), and whoever has the numbers of another profile gives them with `SimSession.setHands` and `act`. A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
+(`data/defs/controls`). Keys, pad and thumbs are mapped to it by a **scheme**, data too. Which of them counts the page reads
+out of the snapshot (`src/app/handPlace.ts`): keys, views, instruments and the words of every text are those of where the player is. A
+rocket is flown with the page's commands, everything else with `SimSession.setHands` and `act`. A sample carries the number of the seating it belongs to, so a held key never moves the next vehicle, and what
 names another station than its sender's steers nothing and is answered. A channel is moved by the hand, by an **assist law** (hold a
 heading, or fly by speed: beside a port, or over the ground) or by a plan; what a hand takes, the other gives up, group by group, and a plan gets it back only when asked. The state of the
 controls stands in the vessel, so it is saved, carried and followed like the rest of it. Practice and the shared universe rest levers on

@@ -65,7 +65,7 @@ it('asks a hand at the lever twice where there is no way back, and a key that is
   const flight = await fly(defs, 'qa-powered-descent');
   await tap(AUTO);
   await braking(flight);
-  await page.key('KeyF', 20);
+  await page.key('KeyZ', 20);
   expect(sees('.toasts')).toContain('Press again to take over.');
   await page.frames(10);
   expect(step()).toMatch(/AUTO +Braking to land/);

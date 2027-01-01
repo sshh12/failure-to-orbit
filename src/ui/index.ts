@@ -10,6 +10,7 @@ export { type SheetAct } from './hud/layouts/phone';
 export { INSTRUMENTS, readInstruments, type Instrument, type InstrumentContext, type Reading } from './hud/registry';
 export { createGlass, type Glass, type GlassView, type GripView, type RingView } from './touch/layer';
 export { formOf, placeGlass, type GlassItem, type PlacedItem } from './touch/place';
+export type { LeverView } from './touch/controls';
 export { createHolding, type Holding } from './touch/holding';
 export { createNavballRenderer, markerInstances, NAVBALL_FORMAT, NAVBALL_TEXTURE_SIZE, type MarkerInstance, type NavballRendererImpl, type NavballRendererOptions } from './navball/navballRenderer';
 export {

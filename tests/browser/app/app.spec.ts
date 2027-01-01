@@ -412,8 +412,8 @@ test('keyboard: throttle, SAS, navball mode, displays, views and map, warp, paus
   await openGame(page);
   await waitIdle(page, 4, BOOT_MS);
 
-  // Throttle: Z full, X cut, Shift raises the lever at 0.5 per second.
-  await press(page, 'KeyZ');
+  // Throttle: C full, X cut, Shift raises the lever at 0.5 per second.
+  await press(page, 'KeyC');
   let b = await until(page, 'b.throttle === 1', 5_000);
   await press(page, 'KeyX');
   b = await until(page, 'b.throttle === 0', 5_000);
@@ -436,8 +436,8 @@ test('keyboard: throttle, SAS, navball mode, displays, views and map, warp, paus
   await press(page, 'Digit1');
   b = await until(page, `b.sasEnabled && b.sasMode === 'stability'`, 5_000);
 
-  // In the air the navball stays on the airflow, and Tab says why.
-  await press(page, 'Tab');
+  // In the air the navball stays on the airflow, and [ says why.
+  await press(page, 'BracketLeft');
   await expect(page.getByText(/the navball shows the airflow/).first()).toBeVisible();
   expect((await brief(page)).navballMode).toBe('surface');
   // The cockpit displays (9, 0, -).
@@ -447,13 +447,13 @@ test('keyboard: throttle, SAS, navball mode, displays, views and map, warp, paus
   expect(pages1[0]).not.toBe(pages0[0]);
   expect(pages1.slice(1)).toEqual(pages0.slice(1));
 
-  // Views: C cycles chase -> cockpit -> chase, M toggles the map; every switch blends.
+  // Views: V cycles chase -> cockpit -> chase, M toggles the map; every switch blends.
   expect((await brief(page)).viewMode).toBe('chase');
-  await viewKey(page, 'KeyC', 'interior');
+  await viewKey(page, 'KeyV', 'interior');
   expect((await brief(page)).viewMode).toBe('cockpit');
   await waitIdle(page, 8, BOOT_MS);
   await shoot(page, 'pad-cockpit', { minNonBlack: 0.2 });
-  await viewKey(page, 'KeyC', 'external');
+  await viewKey(page, 'KeyV', 'external');
   await viewKey(page, 'KeyM', 'map');
   await waitIdle(page, 8, BOOT_MS);
   const elements = await page.evaluate(() => window.__test!.map());
@@ -468,14 +468,14 @@ test('keyboard: throttle, SAS, navball mode, displays, views and map, warp, paus
   await press(page, 'Slash');
   b = await until(page, 'b.warpIndex === 0', 10_000);
 
-  // Pause: P freezes simulation time (the picture keeps rendering), P again resumes.
-  await press(page, 'KeyP');
+  // Pause: Esc freezes simulation time (the picture keeps rendering), Esc again resumes.
+  await press(page, 'Escape');
   b = await until(page, 'b.paused', 5_000);
   const frozen = b.ut;
   await page.evaluate(() => window.__test!.waitFrames(30));
   expect((await brief(page)).ut).toBe(frozen);
   await shoot(page, 'pad-paused');
-  await press(page, 'KeyP');
+  await press(page, 'Escape');
   await until(page, `!b.paused && b.ut > ${frozen}`, 5_000);
 
   // F2 hides and shows the HUD.
@@ -498,7 +498,7 @@ test('a short real flight: ignite, lift off and climb a few kilometres, in every
   const pad = await brief(page);
 
   // Full throttle, SAS on as she finds it, Space: the engines light and the clamps let go.
-  await press(page, 'KeyZ');
+  await press(page, 'KeyC');
   await until(page, 'b.throttle === 1 && b.sasEnabled', 5_000);
   // Picture stops (what the browser mission takes its pictures at): the game holds the simulation in the frame
   // a named moment is reached and runs on when told.
@@ -552,10 +552,10 @@ test('a short real flight: ignite, lift off and climb a few kilometres, in every
 
   await until(page, `b.altitudeAsl > ${pad.altitudeAsl + 150}`, 60_000);
   await shoot(page, 'climb-chase-150m');
-  await viewKey(page, 'KeyC', 'interior');
+  await viewKey(page, 'KeyV', 'interior');
   await until(page, `b.altitudeAsl > ${pad.altitudeAsl + 1000}`, 90_000);
   await shoot(page, 'climb-cockpit-1km', { minNonBlack: 0.2 });
-  await viewKey(page, 'KeyC', 'external');
+  await viewKey(page, 'KeyV', 'external');
   await until(page, `b.altitudeAsl > ${pad.altitudeAsl + 2000}`, 90_000);
   await shoot(page, 'climb-chase-2km');
   await viewKey(page, 'KeyM', 'map');
@@ -599,9 +599,9 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   await shoot(page, 'leo-chase', { minNonBlack: 0.2 });
   // The navball key goes round its modes up here.
   const nav = (await brief(page)).navballMode;
-  await press(page, 'Tab');
+  await press(page, 'BracketLeft');
   await until(page, `b.navballMode !== '${nav}'`, 5_000);
-  await press(page, 'Tab');
+  await press(page, 'BracketLeft');
   await until(page, `b.navballMode === '${nav}'`, 5_000);
   // The default chase framing has the Earth in the frame; the player's turn is kept, the reset returns to it.
   const framing = (): Promise<{ auto: boolean; pitch: number; zoom: number; roll: number; distance: number }> => page.evaluate(() => window.__app!.chaseFraming());
@@ -655,7 +655,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   console.log(`low orbit, heads down: roll ${roll0.toFixed(1)} -> ${headsDown.rollDeg.toFixed(1)} deg, pitch ${headsDown.pitchDeg.toFixed(1)} deg, SAS ${headsDown.sasMode}, RCS ${headsDown.rcsEnabled}`);
   expect(Math.abs(headsDown.rollDeg), 'the stack is heads-down').toBeGreaterThan(150);
   await shoot(page, 'leo-chase-heads-down', { minNonBlack: 0.2 });
-  await viewKey(page, 'KeyC', 'interior');
+  await viewKey(page, 'KeyV', 'interior');
   await waitIdle(page, 60, BOOT_MS);
   await page.waitForFunction(
     () => {
@@ -668,13 +668,13 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   const e = await page.evaluate(() => window.__app!.exposure());
   console.log(`leo cockpit: EV100 ${e.ev100.toFixed(2)} (target ${e.targetEv100.toFixed(2)}), sun visibility ${e.sunVisibility.toFixed(2)}, outside ${e.outsideFraction.toFixed(3)}`);
   await shoot(page, 'leo-cockpit', { minNonBlack: 0.03 });
-  // V: the next couch (`ui:nextSeat`). The view starts in the cockpit layout's default seat; the
+  // F: the next couch, where there is nothing else to use. The view starts in the cockpit layout's default seat; the
   // key moves the eye, the HUD names the seat, and as many presses as there are seats bring it back.
   const seat0 = await page.evaluate(() => window.__app!.seat());
   expect(seat0, 'the cockpit view sits in a seat').not.toBeNull();
   const seats = [seat0];
   for (let i = 0; i < 8; i++) {
-    await press(page, 'KeyV');
+    await press(page, 'KeyF');
     await page.evaluate(() => window.__test!.waitFrames(6));
     const now = await page.evaluate(() => window.__app!.seat());
     if (now === seat0) break;
@@ -682,16 +682,16 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
     expect(await page.evaluate(() => window.__app!.notifications()), `the HUD names the seat ${now}`).toEqual(expect.arrayContaining([expect.stringMatching(/^Seat: /)]));
     if (seats.length === 2) await shoot(page, 'leo-cockpit-next-seat', { minNonBlack: 0.03 });
   }
-  console.log(`cockpit seats, in the order of the V key: ${seats.join(' -> ')} -> ${seat0}`);
+  console.log(`cockpit seats, in the order of the F key: ${seats.join(' -> ')} -> ${seat0}`);
   expect(seats.length, 'the cabin has more than one seat to sit in').toBeGreaterThan(1);
   expect(new Set(seats).size).toBe(seats.length);
   expect(await page.evaluate(() => window.__app!.seat()), 'the key wraps round to the first seat').toBe(seat0);
   // In the chase view the key does nothing.
-  await viewKey(page, 'KeyC', 'external');
-  await press(page, 'KeyV');
-  await viewKey(page, 'KeyC', 'interior');
+  await viewKey(page, 'KeyV', 'external');
+  await press(page, 'KeyF');
+  await viewKey(page, 'KeyV', 'interior');
   expect(await page.evaluate(() => window.__app!.seat())).toBe(seat0);
-  await viewKey(page, 'KeyC', 'external');
+  await viewKey(page, 'KeyV', 'external');
   await viewKey(page, 'KeyM', 'map');
   const marker = async (kind: string, id: string): Promise<{ x: number; y: number; visible: boolean }> => {
     const e = (await page.evaluate(() => window.__test!.map())).find((x) => x.kind === kind && x.id === id);
@@ -819,7 +819,7 @@ test('keyboard capture and fullscreen are opt-in: off by default, on and off wit
   await openGame(page);
   await press(page, 'KeyT');
   await page.mouse.click(640, 300);
-  await press(page, 'KeyZ');
+  await press(page, 'KeyC');
   await page.evaluate(() => window.__test!.waitFrames(20));
   expect(await captured()).toEqual({ locked: false, fullscreen: false });
   const b = await brief(page);

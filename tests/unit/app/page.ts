@@ -3,10 +3,11 @@
  * loss and the assist, frame by frame; and a player at it who does what the card says with the keys it shows.
  */
 import { createFlightAssist, type AssistOptions, type FlightAssist } from '@/app/assist';
-import type { AxisAction, ButtonAction } from '@/core/contracts/controls';
+import { createHandPlaces } from '@/app/handPlace';
+import type { ButtonAction } from '@/core/contracts/controls';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
-import { createFlightController, DEFAULT_BINDINGS, keyLabel, type Binding, type FlightInputFrame, type UiAction } from '@/input';
+import { ACTIONS, AXES, createFlightController, HOLDS, keyNames, NO_AXES, type ControlNames, type FlightInputFrame, type PushAxis, type UiAction } from '@/input';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { createSession } from '@/session';
 import type { GuideCardView } from '@/ui';
@@ -15,7 +16,29 @@ import { Fingers, HANDS, type Hand } from '../pilot/novice';
 
 export type Press = ButtonAction | UiAction;
 
-export const NO_AXES: Record<AxisAction, number> = { pitch: 0, yaw: 0, roll: 0, translateX: 0, translateY: 0, translateZ: 0, throttleRate: 0, cameraYaw: 0, cameraPitch: 0, cameraZoom: 0 };
+export type Push = Partial<Record<PushAxis, number>>;
+/** What the lever's keys move it by, 1/s. */
+const LEVER_RATE = 0.5;
+
+/** What the page's hands say in a frame of `dt` s: these presses, these keys held, the lever standing at `stands`. */
+export function handsSay(press: readonly Press[], push: Push, stands: number, dt: number): FlightInputFrame {
+  const { throttle: pull = 0, ...axes } = push;
+  const lever = pull === 0 ? null : Math.max(0, Math.min(1, stands + pull * LEVER_RATE * dt));
+  const ui = press.filter((a): a is UiAction => a.startsWith('ui:'));
+  const pressed = press.filter((a): a is ButtonAction => !a.startsWith('ui:'));
+  return { axes: { ...NO_AXES, ...axes }, lever, grabs: pull !== 0, pressed: new Set(pressed), ui: new Set(ui), pointer: { x: 0, y: 0, dx: 0, dy: 0, wheel: 0, buttons: 0, overUi: false } } as unknown as FlightInputFrame;
+}
+
+/** The keys of a ship, as its scheme has them. */
+export const shipKeys = (defs: DefLibrary): ControlNames => keyNames(createHandPlaces(defs).craft);
+
+/** What the key with this cap does. */
+export function under(names: ControlNames, cap: string): { press: Press } | { axis: PushAxis; value: 1 | -1 } {
+  const press = [...Object.values(ACTIONS), ...HOLDS.map((h): Press => `sas:${h}`)].find((a) => names.key(a) === cap);
+  if (press) return { press };
+  for (const axis of ['throttle', ...AXES.map(([, a]) => a)] as PushAxis[]) for (const value of [1, -1] as const) if (names.axis(axis, value) === cap) return { axis, value };
+  throw new Error(`no key has the cap ${cap}`);
+}
 
 export const memory = (kept: Record<string, string> = {}): Pick<Storage, 'getItem' | 'setItem'> & { kept: Record<string, string> } => ({
   kept,
@@ -25,7 +48,7 @@ export const memory = (kept: Record<string, string> = {}): Pick<Storage, 'getIte
 
 export interface PageOptions {
   storage?: AssistOptions['storage'];
-  bindings?: readonly Binding[];
+  names?: ControlNames;
   /** Seconds of a frame (default 1/60). */
   frame?: number;
 }
@@ -53,7 +76,7 @@ export class Page {
   maxG = 0;
   t = 0;
   private readonly dt: number;
-  readonly bindings: readonly Binding[];
+  readonly names: ControlNames;
 
   private constructor(
     readonly session: ReturnType<typeof createSession>,
@@ -61,8 +84,8 @@ export class Page {
     o: PageOptions,
   ) {
     this.dt = o.frame ?? 1 / 60;
-    this.bindings = o.bindings ?? DEFAULT_BINDINGS;
-    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v), stores: () => session.stores });
+    this.names = o.names ?? shipKeys(defs);
+    this.assist = createFlightAssist({ defs, session, names: this.names, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v), stores: () => session.stores });
     this.snapshot = session.snapshot();
   }
 
@@ -77,12 +100,10 @@ export class Page {
     return this.snapshot.vessels.find((v) => v.id === this.snapshot.activeVesselId);
   }
 
-  frame(press: readonly Press[] = [], axes: Partial<Record<AxisAction, number>> = {}, flying = true): void {
-    const ui = press.filter((a): a is UiAction => a.startsWith('ui:'));
-    const pressed = press.filter((a): a is ButtonAction => !a.startsWith('ui:'));
-    const f = { axes: { ...NO_AXES, ...axes }, pressed: new Set(pressed), ui: new Set(ui), pointer: { x: 0, y: 0, dx: 0, dy: 0, wheel: 0, buttons: 0, overUi: false }, keyboardLocked: false } as unknown as FlightInputFrame;
+  frame(press: readonly Press[] = [], axes: Push = {}, flying = true): void {
+    const f = handsSay(press, axes, this.controller.throttle, this.dt);
     if (flying) {
-      const controls = this.controller.update(this.assist.input(f, this.snapshot), this.snapshot, this.session.commands, this.dt, { view: 'external', pointerCaptured: false });
+      const controls = this.controller.update(this.assist.input(f, this.snapshot), this.snapshot, this.session.commands);
       if (!this.assist.takes(controls)) this.session.setControls(controls);
     }
     this.session.advance(this.dt, this.assist.onControlTick);
@@ -96,7 +117,7 @@ export class Page {
     if (card && this.story.at(-1)?.card.title !== card.title) this.story.push({ t: this.t, card });
   }
 
-  run(seconds: number, axes: Partial<Record<AxisAction, number>> = {}): void {
+  run(seconds: number, axes: Push = {}): void {
     for (let i = 0; i < seconds / this.dt; i++) this.frame([], axes);
   }
 
@@ -123,14 +144,14 @@ export class Page {
     for (const end = this.t + seconds; this.t < end && !o.stop?.(this); ) {
       const key = this.assist.card?.key ?? null;
       const doing = fingers.at(key ? `${this.assist.card!.title.replace(/\d+/g, '')}|${key.verb}|${key.caps.join()}` : '', key, key?.verb !== 'Press', this.t);
-      const axes: Partial<Record<AxisAction, number>> = {};
+      const axes: Push = {};
       for (const cap of doing?.act.caps ?? []) {
-        const b = this.bindings.find((x) => keyLabel(x.code) === cap && !x.requiresKeyboardLock)!;
-        if (b.kind === 'axis') {
-          if (doing!.act.verb === 'Hold' || fingers.tapping(this.t)) axes[b.action] = b.value;
+        const b = under(this.names, cap);
+        if ('axis' in b) {
+          if (doing!.act.verb === 'Hold' || fingers.tapping(this.t)) axes[b.axis] = b.value;
         } else if (doing!.first || this.t - last > TRY_AGAIN) {
           last = this.t;
-          queued.push({ at: this.t, press: b.action }, ...(o.twice ? [{ at: this.t + 0.7, press: b.action }] : []));
+          queued.push({ at: this.t, press: b.press }, ...(o.twice ? [{ at: this.t + 0.7, press: b.press }] : []));
         }
       }
       const due = queued.filter((x) => x.at <= this.t);
@@ -150,7 +171,7 @@ export class Page {
 export interface Seat {
   readonly assist: Pick<FlightAssist, 'card'>;
   readonly snapshot: SimSnapshot;
-  readonly bindings: readonly Binding[];
+  readonly names: ControlNames;
   /** Seconds since the page opened. */
   readonly t: number;
 }
@@ -158,7 +179,7 @@ export interface Seat {
 /** What the player does in a frame. `beside`: presses the button with this word on it, in the list of pilots. */
 export interface Doing {
   press?: readonly Press[];
-  axes?: Partial<Record<AxisAction, number>>;
+  axes?: Push;
   beside?: string;
 }
 
@@ -229,9 +250,9 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
         if (cap === step.keys[0]) done.delete(name(text));
         break;
       }
-      const b = p.bindings.find((x) => keyLabel(x.code) === cap && !x.requiresKeyboardLock)!;
-      if (b.kind === 'button') {
-        yield { press: [b.action] };
+      const b = under(p.names, cap);
+      if ('press' in b) {
+        yield { press: [b.press] };
         const [, button] = /press (\w+) beside the name/.exec(text) ?? [];
         if (button) {
           yield* run(reach);
@@ -241,11 +262,11 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
         }
         if (/once more if you are asked/.test(text)) {
           yield* run(late);
-          if (stands()) yield { press: [b.action] };
+          if (stands()) yield { press: [b.press] };
         }
-        if (/wait until the nose/.test(text) || (b.action.startsWith('sas:') && step.keys.length > 1)) yield* until(() => over() || offHold(p.snapshot) < 0.06, 300);
-      } else if (b.action === 'throttleRate') {
-        yield* run(0.3, { axes: { throttleRate: b.value } });
+        if (/wait until the nose/.test(text) || (b.press.startsWith('sas:') && step.keys.length > 1)) yield* until(() => over() || offHold(p.snapshot) < 0.06, 300);
+      } else if (b.axis === 'throttle') {
+        yield* run(0.3, { axes: { throttle: b.value } });
         if (/at once/.test(text)) {
           yield* run(0.4);
           yield { press: ['throttleCut'] };
@@ -255,7 +276,7 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
         if (!/reads/.test(text)) break;
         ready = late;
       } else {
-        const axes = { [b.action]: b.value };
+        const axes = { [b.axis]: b.value };
         while (!over() && (/reads/.test(text) ? !reading() : stands())) yield { axes };
         yield* run(late, { axes });
       }

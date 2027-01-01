@@ -7,11 +7,12 @@
  * out for thumbs, with the controls of the seat on the glass (thumbs.ts).
  */
 import type { ButtonAction } from '@/core/contracts/controls';
-import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, type Binding, type UiAction } from '@/input';
+import { keyHelpEntries, keyNames, type ControlNames, type UiAction } from '@/input';
+import type { Scheme } from '@/input/schemes';
 import { createDockingCard, createFriendsHud, createGuideCard, createHud, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl } from '@/ui';
-import { keyOf } from './assist';
 import { TIME_RULES } from './friends';
 import type { GameFrame, GamePart, GameScene } from './gamePart';
+import { answers, offerOf } from './handPlace';
 import { createFlightNotice, NO_LINK } from './linkNotice';
 import { createNameplates, type Rect } from './nameplates';
 import { createStatusLine } from './statusLine';
@@ -23,7 +24,7 @@ const OBSTACLE_INTERVAL = 10;
 export interface HudPart extends GamePart {
   readonly hud: HudImpl;
   /** What the player presses for each action, for the texts that name it: keys, or words on the glass. */
-  readonly bindings: readonly Binding[];
+  readonly names: ControlNames;
   /** The boxes of the HUD's panels on the picture, CSS px. */
   obstacles(): Rect[];
   /** A card of another part: over the guide's, or on a phone where its news stands. */
@@ -41,12 +42,13 @@ export interface HudPart extends GamePart {
 export function createHudPart(g: GameScene): HudPart {
   const { canvas, uiRoot, defs, settings, menu: onMenuPath } = g.deps;
   const { input, link, sim, home } = g;
-  const keyFor = (action: ButtonAction | UiAction): string | null => keyOf(DEFAULT_BINDINGS, action);
+  const craftKeys = keyNames(g.places.craft);
+  const keyFor = (action: ButtonAction | UiAction): string | null => craftKeys.key(action);
   const inShared = (): boolean => sim.active !== home;
 
   const thumbs = createThumbs(g, !onMenuPath);
   const friendsHud = createFriendsHud({
-    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt') },
+    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt'), address: keyFor('toggleNavballMode') },
     timeRules: TIME_RULES,
     onList: (open) => g.embodiment?.friends.openList(open),
     onTarget: (id) => g.embodiment?.friends.aimAt(id),
@@ -73,7 +75,7 @@ export function createHudPart(g: GameScene): HudPart {
     requestKeyboardCapture: () => void input.requestKeyboardCapture(),
     releaseKeyboardCapture: () => input.releaseKeyboardCapture(),
     showCaptureControl: settings.capturePill,
-    keyHelp: keyHelpEntries(input.bindings, { actions: DEFERRED_ACTIONS, ...(onMenuPath ? { flightMenu: true } : {}) }),
+    keyHelp: keyHelpEntries(g.places.craft, { menu: onMenuPath !== undefined }),
     keyFor,
     commands: () => sim.commands,
     // A lost ship. Direct path: the scenario from its beginning. Menu path: the same launch again, or the menu, which
@@ -96,7 +98,7 @@ export function createHudPart(g: GameScene): HudPart {
   const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => g.embodiment?.assist.toggleGuide(false), onAutopilot: () => g.embodiment?.assist.toggleAutopilot(), ...(onMenuPath ? { onFlyAgain: () => g.menu?.flyAgain() } : {}) });
   hud.phone.card(guideCard.root);
   const nameplates = createNameplates({ defs });
-  const dockingCard = createDockingCard({ key: keyFor('ui:dock'), onAction: () => g.embodiment?.docking.press() });
+  const dockingCard = createDockingCard({ key: keyFor('ui:use'), onAction: () => g.embodiment?.docking.press() });
   guideCard.root.prepend(dockingCard.root);
   hud.root.append(dockingCard.sight);
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
@@ -107,6 +109,27 @@ export function createHudPart(g: GameScene): HudPart {
   /** Whether the HUD was shown when the flight menu opened over the flight (it comes back as it was); null while none is open. */
   let underMenu: boolean | null = null;
   let platesClearOf: Rect[] = [];
+  /** The place whose keys are on the help card. */
+  let helped: Scheme = g.places.craft;
+
+  /** The instruments, the line of Use and the help card are those of where the player is. */
+  const showPlace = (): void => {
+    const s = g.snapshot();
+    const seat = g.embodiment?.seat ?? null;
+    // (With nobody at any controls - the ship is lost, the flight stands still - what was read last stays.)
+    if (seat === null || seat.place.profile === null) return;
+    const { scheme } = seat.place;
+    const offer = offerOf(s);
+    hud.setPlace({
+      craft: seat.kind === 'craft',
+      strip: scheme.strip,
+      // (The docking card says itself what the same key does.)
+      use: offer === null || (seat.kind === 'craft' && g.embodiment?.docking.card?.action) ? null : { key: thumbs.names.key('ui:use'), text: `${offer.say} ${offer.label}`.trim(), blocked: offer.blocked, hold: offer.hold > 0 },
+    });
+    if (scheme === helped) return;
+    helped = scheme;
+    hud.setKeyHelp(keyHelpEntries(scheme, { menu: onMenuPath !== undefined, does: (act) => answers(seat, act) }));
+  };
 
   const obstacles = (): Rect[] => {
     const out: Rect[] = [];
@@ -121,7 +144,7 @@ export function createHudPart(g: GameScene): HudPart {
 
   return {
     hud,
-    bindings: thumbs.bindings,
+    names: thumbs.names,
     obstacles,
     card: (root) => void cards.push(root),
     input(frame) {
@@ -158,6 +181,7 @@ export function createHudPart(g: GameScene): HudPart {
       thumbs.frame();
       const over = hud.phone.news ?? guideCard.root;
       for (const card of cards) if (card.parentElement !== over) over.prepend(card);
+      showPlace();
       hud.update(s, camera, f.realDt);
       const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt) : flightNotice(sim, NO_LINK, null, f.realDt);
       const pilot = g.goalDesk?.pilot;

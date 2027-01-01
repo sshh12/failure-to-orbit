@@ -1,21 +1,20 @@
 /**
- * THE FLIGHT IN THE HANDS: on a screen that fingers work, the controls of the seat's scheme stand on the glass, and what the
- * thumbs do goes the way of the keys: axes and the lever into the frame's input, presses as the page's own actions. The words
- * of every text are then those of the glass (thumbWords.ts).
+ * THE PLACE IN THE HANDS: on a screen that fingers work, the controls of the scheme of the player's place stand on the glass,
+ * where the page's hands feel for them (inputCore.ts). Here is what is the glass's own: what stands on it now, what a thumb in
+ * a hurry did not mean, and the words of every text, which are then those of the glass (thumbWords.ts).
  */
-import type { AxisAction } from '@/core/contracts/controls';
-import type { Driver } from '@/core/contracts/control';
-import { profileOf, schemeOf, sheetActs } from '@/core/defs/controls';
-import type { Binding } from '@/input';
-import { createTouch, listenTouch, type TouchControl } from '@/input/devices/touch';
-import { CONDITIONS, createHands, type Condition, type HandPlace, type HandsFrame } from '@/input/hands';
-import { glassOf, joinScheme, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type PlacedItem, type SheetAct } from '@/ui';
+import type { ButtonAction } from '@/core/contracts/controls';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import { schemeOf, sheetActs } from '@/core/defs/controls';
+import { ACTIONS, HOLDS, type ControlNames, type UiAction } from '@/input';
+import { listenTouch, type TouchControl } from '@/input/devices/touch';
+import { CONDITIONS, type HandsFrame } from '@/input/hands';
+import { glassOf, type GlassControl, type Scheme } from '@/input/schemes';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, type PlacedItem, type SheetAct } from '@/ui';
 import type { GameFrame, GameScene } from './gamePart';
-import { ACTIONS, AXES, calledIn, cardForThumbs, dockingForThumbs, forThumbs, HOLDS, thumbWords, type ThumbPlace } from './thumbWords';
+import { answers, offerOf } from './handPlace';
+import { calledIn, cardForThumbs, dockingForThumbs, forThumbs, thumbWords, type Called, type ThumbPlace, type ThumbWords } from './thumbWords';
 
-/** What a seat of a craft is worked by, while a craft does not say it itself. */
-const SEAT_PROFILE = 'rocket';
 /** What stays on the glass over the map, whose own things take the free finger. */
 const OVER_MAP: ReadonlySet<string> = new Set(['lever', 'main', 'menu', 'map', 'strip', 'steady', 'auto']);
 /**
@@ -29,17 +28,14 @@ const SHARED = 8;
 const HURRIED = 0.6;
 /** What a hold that cannot be had now waits for. */
 const HOLD_NEEDS: Partial<Record<(typeof HOLDS)[number], string>> = { target: 'a ship as its target', antiTarget: 'a ship as its target', portAlign: 'a docking port as its target', maneuver: 'a planned burn' };
-/** A push of the lever's keys that moves nothing: the word for "I fly now". */
-const NUDGE = 1e-6;
-const FULL = { lever: 65535, stick: 127 };
 const FULL_SCREEN = 'page.full';
 const BALL = 'view.navball';
 
 export interface Thumbs {
   /** The page is held in the hands. */
   readonly held: boolean;
-  /** The keys' table, or the words of the glass in its place; the same list for good. */
-  readonly bindings: readonly Binding[];
+  /** What the keys are called, or the controls on the glass in their place; the same object for good. */
+  readonly names: ControlNames;
   attach(hud: HudImpl): void;
   /** The flight has the page, or it is left. */
   flight(on: boolean): void;
@@ -57,22 +53,21 @@ export interface Thumbs {
 export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const { defs, uiRoot } = g.deps;
   const { input } = g;
-  const profile = profileOf(defs, SEAT_PROFILE);
-  const common = defs.schemes!['common']!;
-  const seatDef = schemeOf(defs, profile.scheme);
-  const seatScheme = joinScheme(defs.schemes![profile.scheme]!, common);
-  /** Nobody's seat: the map, the menu and the views. */
-  const noSeat: Scheme = joinScheme({ ...common, bind: [], acts: [], surfaces: [] }, common);
-  const wordsIn = thumbWords(profile, seatScheme);
-  const called = calledIn(seatScheme);
-  let thumb = wordsIn('');
-  const lever = profile.channels.findIndex((c) => c.id === 'throttle');
-  const axes = AXES.map(([channel, axis]) => ({ axis, index: profile.channels.findIndex((c) => c.id === channel) }));
-  const groups = new Set(profile.channels.map((c) => c.group)).size;
+  const { touch, hands } = input;
+  const scheme = (): Scheme => g.embodiment?.seat?.place.scheme ?? g.places.craft;
+  const flies = (): boolean => g.embodiment?.seat?.kind === 'craft';
+
+  /** What everything is called at a place, by its scheme. */
+  const known = new Map<Scheme, { in: (mode: string) => ThumbWords; called: Called }>();
+  const wordsAt = (at: Scheme): { in: (mode: string) => ThumbWords; called: Called } => {
+    let words = known.get(at);
+    if (!words) known.set(at, (words = { in: thumbWords(Object.values(defs.controls ?? {}).find((p) => p.scheme === at.id) ?? null, at), called: calledIn(at) }));
+    return words;
+  };
+  let thumb = wordsAt(scheme()).in('');
+  let called = wordsAt(scheme()).called;
 
   const holding = createHolding(uiRoot);
-  const touch = createTouch();
-  const hands = createHands({ touch }, 'touch');
   const glass = createGlass();
   uiRoot.prepend(glass.root);
   const unlisten = listenTouch(touch, glass.root);
@@ -83,17 +78,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (full && on && on.width > on.height) void orientation?.lock?.('landscape').catch(() => undefined);
   });
 
-  const bindings: Binding[] = [];
   /** Whether the words are the glass's. */
   let byHand: boolean | null = null;
   let hud: HudImpl | null = null;
   let flying = inFlight;
-  let seat: string | null = null;
-  let number = 0;
-  /** The throttle as the hands left it. */
-  let left = 0;
-  /** The lever was taken from the autopilot, which puts it where it had it as it lets go: the thumb's word counts. */
-  let tookIt = false;
   let now: HandsFrame | null = null;
   let laid: readonly PlacedItem[] | null = null;
   let showsBall = true;
@@ -116,19 +104,15 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const look = (): void => {
     const changed = holding.look();
     const held = holding.now;
-    if (byHand !== (held !== null)) {
-      byHand = held !== null;
-      bindings.splice(0, bindings.length, ...(byHand ? thumb.bindings : input.bindings));
-    }
+    byHand = held !== null;
     if (changed) hud?.arrange(held?.screen ?? null, held?.text);
   };
   look();
   /** The same thumb does something else now, and is called by it. */
   const say = (mode: string): void => {
-    const words = wordsIn(mode);
-    if (words === thumb) return;
-    thumb = words;
-    if (byHand) bindings.splice(0, bindings.length, ...thumb.bindings);
+    const words = wordsAt(scheme());
+    thumb = words.in(mode);
+    called = words.called;
   };
   /** The way to a control that a card names: one that the map, the view or a switch has taken off the glass is brought back by another. */
   const reach = (p: ThumbPlace | null): ThumbPlace | null => {
@@ -147,59 +131,28 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     return cap ? reach(thumb.placeOf(cap)) : null;
   };
 
-  const planned = (): boolean => (g.embodiment?.assist.autopilot?.on ?? false) || (g.goalDesk?.pilot.engaged ?? false);
+  /** Auto was pressed, and meant: it is in the next frame that is heard. */
+  let asksAuto = false;
+  const planned = (): boolean => g.embodiment?.planned ?? false;
 
-  const placeNow = (): HandPlace => {
-    const s = g.snapshot();
-    const sits = g.embodiment?.loss.loss ? null : s.activeVesselId;
-    if (sits !== seat || number === 0) {
-      seat = sits;
-      number++;
-    }
-    if (sits === null) return { number, profile: null, scheme: noSeat, values: [], drivers: [], level: '', atRest: true, has: new Set() };
-    const has = new Set<Condition>();
-    if (s.readouts.legsDeployed !== null) has.add('gear');
-    if (s.staging.nextStage < s.staging.stages.length) has.add('stages').add('abortable');
-    const asked = planned() ? s.appliedControls.throttle : (g.embodiment?.controller.throttle ?? 0);
-    const driver: Driver = planned() ? 'plan' : 'hand';
-    return {
-      number,
-      profile,
-      scheme: seatScheme,
-      values: profile.channels.map((_, i) => (i === lever ? Math.round(asked * FULL.lever) : 0)),
-      drivers: new Array<Driver>(groups).fill(driver),
-      level: s.readouts.sasEnabled ? (profile.assist?.default ?? '') : (profile.assist?.levels[0] ?? ''),
-      atRest: true,
-      has,
-    };
-  };
-
-  const act = (name: string, value?: number): void => {
-    if (name === 'holdMode') {
-      const mode = value === undefined ? undefined : HOLDS[value];
-      const needs = mode && !g.snapshot().readouts.sasModesAvailable.includes(mode) ? HOLD_NEEDS[mode] : undefined;
-      const ring = needs === undefined ? undefined : glass.placed.find((p) => p.act === 'ring:holdMode');
-      if (ring) g.notify(`${ring.label} › ${ring.sectors[value!]} needs ${needs}.`, 'caution');
-      else if (mode) input.trigger(`sas:${mode}`);
-    } else if (name === 'view.sheet') sheet();
-    else if (name === 'mode.next') {
-      // (It changes with the next frame. Sliding is the thrusters' work.)
-      if (now?.mode === seatScheme.modes[0]!.id && !g.snapshot().readouts.rcsEnabled) input.trigger('toggleRcs');
-    } else if (name === BALL) {
+  /** An act that is the page's own on a screen in the hands; false: it goes the way of every other. */
+  const onPage = (name: string): boolean => {
+    if (name === 'view.sheet') sheet();
+    else if (name === BALL) {
       showsBall = !showsBall;
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
-    else if (name === 'auto') {
-      if ((again = frames - pressed.in < 2)) return;
+    else if (name === 'auto' && flies()) {
+      if ((again = frames - pressed.in < 2)) return true;
       const plan = planned();
       // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
-      if (clock - Math.max(turnedAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return;
+      if (clock - Math.max(turnedAt, aloneSince) < HURRIED || (clock - pressed.at < HURRIED && !(pressed.plan && plan))) return true;
       pressed = { in: frames, at: clock, plan };
       // (It may ask where to, over what lies there.)
       if (hud) hud.phone.open = false;
-      input.trigger(ACTIONS['auto']!);
-    }
-    else if (ACTIONS[name]) input.trigger(ACTIONS[name]);
+      asksAuto = true;
+    } else return false;
+    return true;
   };
 
   /** The strip was pressed: it opens and shuts what lies under it, whichever that is. */
@@ -216,6 +169,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
 
   /** Asked in every frame: the controls are back with the first one in which Auto has let go, however it came to that. */
   const autoHasAll = (): boolean => {
+    if (!flies()) return false;
     const { width, height } = holding.now!.screen;
     const { autopilot, card } = g.embodiment?.assist ?? {};
     const shares = (g.goalDesk?.goals?.button?.on ? handsAt !== -Infinity : clock - handsAt <= SHARED) || clock - askedAt <= SHARED;
@@ -232,11 +186,12 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (mapped() && !OVER_MAP.has(c.slot)) return false;
     if (c.kind === 'dial') return showsBall && g.view?.camera.kind !== 'interior';
     if (c.act === null) return true;
-    if (c.act === 'use') return g.embodiment?.docking.card?.action != null;
-    if (c.act === 'auto') return g.embodiment?.assist.autopilot != null;
+    if (c.act === 'use') return offerOf(g.snapshot()) !== null || (flies() && g.embodiment?.docking.card?.action != null);
+    if (c.act === 'auto') return flies() && g.embodiment?.assist.autopilot != null;
     // (`still` only lets go of the controls, and a ship drifts on after that: no button says that it stops.)
-    return c.act in ACTIONS || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';
+    return does(c.act) || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';
   };
+  const does = (act: string): boolean => act !== 'ring:holdMode' && answers(g.embodiment?.seat ?? null, act);
 
   const sheetOf = (mode: string): { act: string; label: string; icon: string }[] => {
     const { friends } = g.embodiment ?? {};
@@ -251,18 +206,24 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       'view.screen2': kind === 'interior',
       'view.screen3': kind === 'interior',
       [BALL]: kind !== 'interior',
-      gear: g.snapshot().readouts.legsDeployed !== null,
+      ...(flies() ? { gear: g.snapshot().readouts.legsDeployed !== null } : {}),
     };
-    // (Without a seat only what every scheme has; 'all' is the common scheme's one mode.)
-    const acts = seat === null ? common.acts.filter((a) => a.touch === 'sheet') : sheetActs(seatDef, 'touch', mode);
-    const list = acts.filter((a) => (a.act in ACTIONS || a.act === BALL) && (can[a.act] ?? true)).map(({ act: id, label, icon }) => ({ act: id, label, icon }));
+    const acts = sheetActs(schemeOf(defs, scheme().id), 'touch', mode);
+    const list = acts.filter((a) => (does(a.act) || (a.act === BALL && flies())) && (can[a.act] ?? (!a.show || hands.now.has(a.show)))).map(({ act: id, label, icon }) => ({ act: id, label, icon }));
     if (document.fullscreenEnabled) list.push({ act: FULL_SCREEN, label: input.fullscreen ? 'Window' : 'Full', icon: 'expand' });
     return list;
   };
 
   /** What is on, by the act that turns it. */
   const isOn = (name: string | null): boolean => {
-    const r = g.snapshot().readouts;
+    const s = g.snapshot();
+    const r = s.readouts;
+    if (name !== null && !flies() && !name.startsWith('view.')) {
+      const { station, person } = s.viewer ?? {};
+      if (name === 'lamp' || name === 'helmet' || name === 'boots') return person?.body[name] ?? false;
+      const at = g.embodiment?.seat?.place.profile?.channels.findIndex((c) => c.id === name) ?? -1;
+      return name === 'assist' ? station != null && station.level !== g.embodiment?.seat?.place.profile?.assist?.levels[0] : at >= 0 && (station?.controls.values[at] ?? 0) !== 0;
+    }
     switch (name) {
       case 'assist':
         return r.sasEnabled;
@@ -277,7 +238,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       case 'lights':
         return r.lightsOn;
       case 'mode.next':
-        return now?.mode === seatScheme.modes[1]?.id;
+        return now?.mode === scheme().modes[1]?.id;
       case 'view.map':
         return mapped();
       case 'view.guide':
@@ -289,6 +250,22 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       default:
         return false;
     }
+  };
+
+  /** Where the levers stand that are no throttle: one that springs back where the thumb has it, another where the hands left it. */
+  const leversOf = (s: SimSnapshot): Record<string, LeverView> => {
+    const out: Record<string, LeverView> = {};
+    const { profile, drivers } = g.embodiment?.seat?.place ?? { profile: null, drivers: [] };
+    const groups = [...new Set(profile?.channels.map((c) => c.group))];
+    for (const p of glass.placed) {
+      if (p.kind !== 'lever' && p.kind !== 'springLever' && p.kind !== 'bells' && p.kind !== 'slider') continue;
+      const bind = hands.now.mode?.binds.find((b) => b.touch.some((t) => t.slot === p.slot && t.part === null));
+      const at = profile?.channels.findIndex((c) => c.id === bind?.channel) ?? -1;
+      const c = profile?.channels[at];
+      if (!c || c.rest === 'spring') out[p.slot] = { asked: touch.pull(p.slot) ?? 0, applied: null, other: false };
+      else out[p.slot] = { asked: (now?.values[at] ?? 0) / 127, applied: (s.viewer?.station?.applied[at] ?? 0) / 127, other: (drivers[groups.indexOf(c.group)] ?? 'hand') !== 'hand' };
+    }
+    return out;
   };
 
   /** Lays the controls out for what is so now; their places go to the hands with them. */
@@ -313,7 +290,10 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     get held() {
       return byHand === true;
     },
-    bindings,
+    names: {
+      key: (action) => (byHand ? thumb.names : input.names).key(action),
+      axis: (axis, sign) => (byHand ? thumb.names : input.names).axis(axis, sign),
+    },
     attach(made) {
       hud = made;
       made.arrange(holding.now?.screen ?? null, holding.now?.text);
@@ -335,7 +315,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     },
     docking: (v) => (byHand && v ? dockingForThumbs(v, called, reach(thumb.namedIn(v.text))?.first ?? null) : v),
     press(name) {
-      act(name);
+      if (!onPage(name)) hands.press(name);
       // (What opens in its place or changes the view is looked at next; switches are pressed one after the other.)
       if (/^view\.(people|talk|centre|next|screen\d|guide|hud)$/.test(name) && hud) hud.phone.open = false;
     },
@@ -345,41 +325,25 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const usable = active && !f.held;
       glass.setVisible(usable);
       if (!usable) {
-        if (now) hands.update(f.now / 1000, null, null);
-        now = null;
-        again = false;
+        // (Nothing of the glass is under a finger then that turns what the menu shows.)
+        if (laid) touch.layout(1, 1, []);
+        laid = now = null;
+        again = asksAuto = false;
         return;
       }
       const wasAway = now === null;
       const plan = planned();
-      const controller = g.embodiment?.controller;
-      const place = placeNow();
-      if (!plan && !tookIt && controller && controller.throttle !== left) hands.set('throttle', controller.throttle);
-      const h = (now = hands.update(f.now / 1000, place, null, false));
+      const h = (now = f.input.hands);
       say(h.mode);
       clock = f.now / 1000;
       if (flew !== plan && !wasAway) turnedAt = clock;
       flew = plan;
       if (!plan) handsAt = askedAt = -Infinity;
-      else if (h.takes.length > 0 || h.values.some((v, i) => i !== lever && v !== 0) || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
+      else if (h.takes.length > 0 || Object.values(f.input.axes).some((x) => x !== 0)) handsAt = clock;
       const had = alone;
       alone = autoHasAll();
       if (alone && !had && !wasAway) aloneSince = clock;
       layOut();
-      if (place.profile) {
-        const moved: Record<AxisAction, number> = { ...f.input.axes };
-        // (The device that pushes has the axis: a thumb and a key are never added.)
-        for (const { axis, index } of axes) if (h.values[index]) moved[axis] = h.values[index]! / FULL.stick;
-        const takes = plan && h.takes.includes(profile.channels[lever]!.group);
-        if (takes) moved.throttleRate ||= (h.values[lever] ?? 0) / FULL.lever < (controller?.throttle ?? 0) ? -NUDGE : NUDGE;
-        if (controller && !plan) {
-          const asked = (h.values[lever] ?? 0) / FULL.lever;
-          if (tookIt || Math.abs(asked - controller.throttle) > 0.75 / FULL.lever) controller.setThrottle(asked);
-        }
-        tookIt = takes;
-        if (controller) left = controller.throttle;
-        f.input = { ...f.input, axes: moved };
-      }
       const { pointer } = h;
       const pointing = pointer.buttons !== 0 || pointer.pressed || pointer.released || pointer.doubleClick || pointer.wheel !== 0;
       f.input = { ...f.input, pointer: pointing ? pointer : { ...pointer, x: -1, y: -1, overUi: true } };
@@ -388,10 +352,23 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       frames++;
       if (again) {
         again = false;
-        act('auto');
+        onPage('auto');
       }
-      for (const a of h.acts) act(a.action, a.arg?.kind === 'number' ? a.arg.value : undefined);
-      for (const word of h.page) act(word);
+      const presses = new Set<ButtonAction>(f.input.pressed);
+      const ui = new Set<UiAction>(f.input.ui);
+      for (const { action, arg } of h.acts) {
+        const mode = flies() && action === 'holdMode' && arg?.kind === 'number' ? HOLDS[arg.value] : undefined;
+        const needs = mode && !g.snapshot().readouts.sasModesAvailable.includes(mode) ? HOLD_NEEDS[mode] : undefined;
+        const ring = needs === undefined ? undefined : glass.placed.find((p) => p.act === 'ring:holdMode');
+        if (!ring || arg?.kind !== 'number') continue;
+        presses.delete(`sas:${mode!}`);
+        g.notify(`${ring.label} › ${ring.sectors[arg.value]} needs ${needs}.`, 'caution');
+      }
+      if (h.page.includes('auto') && flies()) ui.delete('ui:autopilot');
+      for (const word of h.page) onPage(word);
+      if (asksAuto) ui.add('ui:autopilot');
+      asksAuto = false;
+      f.input = { ...f.input, pressed: presses, ui };
       // (Whoever only taps what has to be held is told what it waits for.)
       const holds = h.holding?.act ?? null;
       const tapped = heldAct !== null && holds === null && !h.acts.some((a) => a.action === heldAct) ? glass.placed.find((p) => p.act === heldAct) : undefined;
@@ -414,12 +391,12 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       const { ring } = touch;
       const holds = now.holding;
       const held = holds && glass.placed.find((p) => p.act === holds.act);
-      const slides = now.mode !== '' && now.mode === seatScheme.modes[1]?.id;
+      const slides = now.mode !== '' && now.mode === scheme().modes[1]?.id;
       glass.setBare(!hud.visible);
       glass.draw({
         grips: touch.grips,
         pushes,
-        levers: { lever: slides ? { asked: touch.pull('lever') ?? 0, applied: null, other: false } : { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } },
+        levers: flies() && !slides ? { lever: { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } } : leversOf(s),
         on,
         lead: lead?.slot ?? null,
         holding: holds && held ? { slot: held.slot, share: holds.share } : null,
@@ -428,12 +405,13 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
           x: ring.x,
           y: ring.y,
           at: ring.at,
-          now: s.readouts.sasEnabled ? HOLDS.indexOf(s.readouts.sasMode) : null,
+          now: flies() && s.readouts.sasEnabled ? HOLDS.indexOf(s.readouts.sasMode) : null,
           can: HOLDS.map((m) => s.readouts.sasModesAvailable.includes(m)),
         },
       });
       const acts = sheetOf(now.mode).map((a): SheetAct => ({ ...a, on: isOn(a.act), lead: lead?.act === a.act }));
-      hud.phone.offer(hands.now.scheme?.strip.length ? hands.now.scheme.strip : seatScheme.strip, acts, lead?.slot === 'strip');
+      const { strip } = scheme();
+      hud.phone.offer(strip.length > 0 ? strip : g.places.craft.strip, acts, lead?.slot === 'strip');
     },
     stop() {
       unwatch();
