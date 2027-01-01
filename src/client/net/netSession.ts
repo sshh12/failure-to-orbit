@@ -1788,7 +1788,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.live();
     this.syncRoster();
     const s = this.seen(this.view.snapshot(this.lag));
-    this.offsets.draw(s.vessels, this.scheduler.now());
+    const { bearers } = this.replica;
+    this.offsets.draw(s.vessels, this.scheduler.now(), (id) => (bearers.get(id)?.borne === true ? bearers.get(id)!.frame : null));
     // (On the ships as they are drawn.)
     this.withPeople(s, this.lag, (own) => this.people.snapshot(s, own));
     return this.lockedWhileOnItsWay(this.follow(s));

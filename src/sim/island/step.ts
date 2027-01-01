@@ -148,10 +148,7 @@ export function step(island: IslandImpl): AdvanceReport {
   // Docking, on the states of the new tick: the items' timers, the hard dock, the strength of docked links (./docking.ts).
   if (island.captures.length > 0) dockingTail(island, (a, b) => island.hook === island.pass && island.pass.softClamped(a, b));
   for (const rec of island.active.slice()) if (!rec.removed && rec.vessel.links.length > 0) strainOf(island, rec);
-  if (island.tick % CONTROL_TICKS === 0) {
-    upkeep(island);
-    keepForRewind(island);
-  }
+  if (island.tick % CONTROL_TICKS === 0) upkeep(island);
   ridersRest(island, island.tick % CONTROL_TICKS === 0);
   wakeUnsupported(island);
   // The twins take the step's operations as a replica takes them at this tick: after its own step, in the report's order.
@@ -204,6 +201,7 @@ export function step(island: IslandImpl): AdvanceReport {
       if (rec.thresholdWatch && rec.mode === 'integrated' && rec.vessel.hold === null && !island.shadows.has(rec) && !island.outcomes.has(rec)) shadowFrom(island, rec, encodeMember(island, rec));
     }
   }
+  keepForRewind(island);
   countWork(island);
   return end(island);
 }
@@ -285,7 +283,7 @@ export function withChannels(island: IslandImpl, rec: Rec, extra?: Partial<StepO
 }
 
 /** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
-function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
+export function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   if (leftBehind(island, rec)) wakeNow(island, rec);
   const pre = preStep(island, rec, ut0);
   // (What is held meets nothing.)

@@ -166,6 +166,7 @@ export function hostedDoc(host: HostImpl, h: HostedIsland): HostedDoc {
 /** A checkpoint of an island as it stands (its pending steps journaled first): the store drops its journal before it. */
 export function writeCheckpoint(host: HostImpl, h: HostedIsland, bytes: Uint8Array = h.island.encode()): void {
   flushRun(host, h);
+  h.island.letPastGo();
   host.u.write({ kind: 'checkpoint', checkpoint: { islandId: h.id, epoch: epochOf(host, h.id), tick: h.island.tick, journalSeq: h.seq, bytes, host: null } });
   h.checkpointTick = h.island.tick;
   h.journalBytes = 0;

@@ -23,6 +23,8 @@ export type InputFate =
   | 'queued'
   /** The island stood at the stamp or past it: applied within the call, at the island's tick, and no step is made for it. */
   | 'atOnce'
+  /** The island stood past the stamp, and the craft went back and took its steps again: applied AT the stamp all the same. */
+  | 'atStamp'
   /** The island did not take it (a vessel it does not hold, a pilot who is not at its helm): it is never applied. */
   | 'refused'
   /** It was 'queued', and its vessel left the island, or the island was closed, before the island applied it: it is never applied. The tick told with it is the tick the vessel left at. */
@@ -66,7 +68,7 @@ export interface HostListener {
   islandOpened?(islandId: string, clockId: string, reason: string): void;
   islandClosed?(islandId: string): void;
   /**
-   * WHAT BECAME OF A PILOT'S INPUT, AND AT WHICH TICK: told once when the input is given (`fate` 'queued', 'atOnce' or 'refused',
+   * WHAT BECAME OF A PILOT'S INPUT, AND AT WHICH TICK: told once when the input is given (`fate` 'queued', 'atOnce', 'atStamp' or 'refused',
    * `appliedTick` the tick it is or will be applied at), and ONCE MORE, with `fate` 'dropped' and the tick its vessel left the
    * island at, for an input that was told 'queued' and is never applied.
    */

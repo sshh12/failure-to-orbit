@@ -26,7 +26,6 @@ export { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '..
 export { needsHelm } from '../control/machine';
 export { NOT_YET } from '../control/actions';
 export type { Seat } from './seats';
-export { underThresholdWatch } from './watch';
 export { bears } from './supports';
 export { frameIn, lastStep, standPerson, walkPerson } from './walks';
 
