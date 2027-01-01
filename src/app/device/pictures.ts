@@ -3,7 +3,8 @@
  *
  *   lite to full   behind the running game, on the same graphics device: the full renderer is made on a canvas under the one on
  *                  the screen, its features start one between two frames, and it draws unseen, few pixels and one frame in five,
- *                  until nothing in it is still arriving. Then both draw for two frames and the upper canvas fades.
+ *                  until nothing in it is still arriving. It stands back while the menu holds its picture for a place the player has
+ *                  chosen: that one is on the screen first. Then both draw for two frames and the upper canvas fades.
  *   full to lite   the same way back: the player's choice, or the full renderer asks too much of the card.
  *   card lost      another device, the lite renderer on it, and the game that went on meanwhile is seen again.
  *
@@ -56,8 +57,12 @@ const HIDDEN_EVERY = 5;
 /** The same when the player asked for the change and looks on: what arrives a little with every frame is there sooner. */
 const HIDDEN_EVERY_ASKED = 2;
 const HIDDEN_SHARE = 0.5;
+/** Nothing is begun or drawn unseen for so long while the menu waits for what it is to show, s. */
+const STANDS_BACK_S = 5;
 /** What is still arriving is waited for so long at each of the two sizes, s. */
 const ARRIVING_WAIT_S = 60;
+/** And what the player may look at next so long, s. */
+const PLACE_WAIT_S = 10;
 /** The player who asked sees it after so long whatever is still missing, s. */
 const ASKED_WAIT_S = 10;
 /** A picture that changes in the wrong moment waits for a better one, s at most. */
@@ -120,6 +125,11 @@ export function createPictures(o: PicturesOptions): Pictures {
   let fade: Animation | null = null;
   let easing: { ev: number; left: number } | null = null;
   let unseenFor = 0;
+  /** So long the menu has held its picture, s. */
+  let waitedFor = 0;
+  /** The renderer to come has not drawn since it stood back: what it says of itself is of another view. */
+  let missed = false;
+  let stoodBack = false;
 
   let blind = false;
   let lostAt: number | null = null;
@@ -134,9 +144,14 @@ export function createPictures(o: PicturesOptions): Pictures {
   let waiters: { ready: () => boolean; until: number; resolve: () => void }[] = [];
   /** Resolves in the first frame `ready` holds in, or after `most` seconds. */
   const when = (ready: () => boolean, most = Infinity): Promise<void> => new Promise((resolve) => waiters.push({ ready, until: performance.now() + most * 1000, resolve }));
+  const standsBack = (): boolean => !hurried && waitedFor > 0 && waitedFor < STANDS_BACK_S;
   const nextFrame = (): Promise<void> => {
     const at = g.frames;
     return when(() => g.frames > at);
+  };
+  const nextTurn = (): Promise<void> => {
+    const at = g.frames;
+    return when(() => g.frames > at && !standsBack());
   };
 
   /** The canvases with a renderer on them, one of a change that was broken off among them: it takes its canvas along when it goes. */
@@ -190,7 +205,7 @@ export function createPictures(o: PicturesOptions): Pictures {
 
   const calm = (): boolean => {
     const { menu, view } = g;
-    if (menu?.owns) return !menu.inTransit;
+    if (menu?.owns) return !menu.inTransit && !standsBack();
     if (!view || view.camera.kind === 'map') return false;
     const s = scene!.snapshot();
     const r = s.readouts;
@@ -242,7 +257,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       stage.furnish(scene!);
       for (const f of stage.features.list) {
         await still(stage.add(f));
-        await still(nextFrame());
+        await still(nextTurn());
       }
       step('its features started');
       await still(stage.startProfile(scene!));
@@ -250,16 +265,23 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(renderer.warm());
       step('its profile and its pipelines');
       other = { stage, part: 'hidden' };
-      const there = (): boolean => renderer.isIdle() || (hurried && performance.now() - asked > ASKED_WAIT_S * 1000);
+      const there = (): boolean => (!missed && renderer.isIdle()) || (hurried && performance.now() - asked > ASKED_WAIT_S * 1000);
       if (to === 'full') {
         stage.share(HIDDEN_SHARE);
         await still(when(there, ARRIVING_WAIT_S));
         stage.share(1);
         step('unseen, with few pixels');
       }
-      const drawn = g.frames + 2 * HIDDEN_EVERY;
-      await still(when(() => g.frames >= drawn && there(), ARRIVING_WAIT_S));
-      step('unseen, whole');
+      do {
+        stoodBack = false;
+        const drawn = g.frames + 2 * HIDDEN_EVERY;
+        await still(when(() => g.frames >= drawn && there(), ARRIVING_WAIT_S));
+        step('unseen, whole');
+        // (Last, and only until it can be seen: its full maps may come long after.)
+        deps.arrivals.nextPicture(stage.features);
+        await still(when(() => hurried || deps.arrivals.nextPictureReady(), PLACE_WAIT_S));
+        step('the place the player is at');
+      } while (stoodBack);
       await still(when(() => hurried || calm(), CALM_WAIT_S));
       step('waited for a calm moment');
       carry(from, stage);
@@ -267,6 +289,7 @@ export function createPictures(o: PicturesOptions): Pictures {
       await still(nextFrame());
       await still(nextFrame());
       now = stage;
+      deps.arrivals.nextPicture(stage.features, true);
       other = { stage: from, part: 'goes' };
       easing = { ev: from.picture.renderer.exposureInfo().ev100, left: EXPOSURE_S };
       floorFor = 0;
@@ -277,6 +300,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     } catch (e) {
       if (stage && stage !== now) {
         if (other?.stage === stage) other = null;
+        deps.arrivals.nextPicture(null);
         dropQuietly(stage);
       }
       if (!(e instanceof Overtaken)) throw e;
@@ -380,6 +404,7 @@ export function createPictures(o: PicturesOptions): Pictures {
     console.warn(`[app] ${words}`);
     blind = true;
     other = null;
+    deps.arrivals.nextPicture(null);
     overtake();
     fade?.cancel();
     giveUpFull('The browser lost the graphics card on this visit. Lite graphics are used until the page is loaded again.');
@@ -502,11 +527,14 @@ export function createPictures(o: PicturesOptions): Pictures {
       }
       renderer.render(f.shown, camera, observers, f.realDt);
       unseenFor += f.realDt;
-      if (other && (other.part !== 'hidden' || g.frames % (hurried ? HIDDEN_EVERY_ASKED : HIDDEN_EVERY) === 0)) {
+      waitedFor = g.menu?.stageHeld() ? waitedFor + f.realDt : 0;
+      if (standsBack()) missed = stoodBack = true;
+      if (other && (other.part !== 'hidden' || (!standsBack() && g.frames % (hurried ? HIDDEN_EVERY_ASKED : HIDDEN_EVERY) === 0))) {
         const beside = other.stage.picture.renderer;
         try {
           beside.setExposureOverride(renderer.exposureInfo().ev100);
           beside.render(f.shown, camera, observers, unseenFor);
+          missed = false;
         } catch (e) {
           // (The one on the screen draws on. The one that is on its way out is only not seen fading.)
           const comes = other.part !== 'goes';

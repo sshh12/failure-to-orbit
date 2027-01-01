@@ -439,6 +439,8 @@ describe('goals that build a station', () => {
     ann.says({ type: 'act', cmdId: 901, tick: (await ann.rig.liveTick()) + 12, station: seat.station, action, arg: { kind: 'partNumber', key: { craft: filled()['one']!, part: 'b' }, value: 1 } });
     await ann.rig.run(1);
     expect(ann.answer(901)).toMatchObject({ ok: true });
+    // (The pad is under the orbit still, so soon after the first launch: 40 minutes later it is not.)
+    await ann.rig.run(2400);
     brings('lc-1', 'two');
     await ann.closes();
     await ann.plays(5, () => ann.kept[1]?.dueUpMs != null);

@@ -97,7 +97,7 @@ export interface PictureFeatures {
   /** In registration order. */
   list: RenderFeature[];
   terrain: PictureTerrain;
-  vessels: RenderFeature & { readonly stats: { waiting: number; building: number }; askTextures(vehicleId?: string): Promise<void> };
+  vessels: RenderFeature & { readonly stats: { waiting: number; building: number }; askTextures(vehicleId?: string, behind?: boolean): Promise<void> };
   site: RenderFeature & { readonly stats: { building: number }; askTextures(siteId?: string, padId?: string): Promise<void> };
   ocean: RenderFeature & { beginNearSea(): void };
   sky: RenderFeature & {
