@@ -418,7 +418,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   readonly oneself: Oneself;
   private readonly homes: PageHomes;
   /** They are on their feet, as the island was seen last. */
-  private onFoot = false;
+  onFoot = false;
   /** The link the session flies on, and its session layer. */
   readonly link: ClientLink;
   readonly client: ClientSession;
