@@ -82,6 +82,8 @@ export const PHONE_CSS = /* css */ `
 .hud[data-form]:has(~ .goal .goal-panel:not([hidden])) .guide { display: none; }
 /* (Nor while a burn is planned on the map: its panel stands where the card is, and only a strip of the card would look out.) */
 :has(> .fto-map-panel:not([hidden])) > .hud[data-form] .guide { display: none; }
+/* (And that panel makes way where the goals have the same place: two of them on one another can neither be read nor pressed.) */
+:has(> .goal:not([data-form="desk"]) > .goal-panel:not([hidden])) > .fto-map-panel { display: none; }
 /* (Without the room for it all: what to do, the dot, and the numbers one line has. Use on the glass is the button, and stands here only while there is no dot.) */
 .hud[data-tight] .gcard.dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(8 * var(--pt)); align-content: start; align-items: start; }
 .hud[data-tight] .gcard.dock .gtitle { grid-area: 1 / 1; }

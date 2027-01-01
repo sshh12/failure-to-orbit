@@ -78,7 +78,8 @@ const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))'
 
 /**
  * For a finger: every part 44 px or more, the panel at the left edge under the hold and the autopilot, which stay in reach over the map,
- * and only what a finger can use: five rows and a line of text, as many as a phone on its side has room for (it scrolls where there is less).
+ * and only what a finger can use: five rows and two lines of text, as many as a phone on its side has room for (it scrolls where there is less).
+ * With a third line, which says which burn of several it is, the rows stand closer.
  * The name of each field stands in the field. Another burn is chosen on the map, or by the one button for it that is there when there are several.
  */
 const STYLE_FINGER = `
@@ -91,6 +92,7 @@ const STYLE_FINGER = `
 .fto-map-panel.finger button, .fto-map-panel.finger .row button { width: 100%; height: 44px; font-size: 12px; border-radius: 6px; }
 .fto-map-panel.finger .hdr .cap { grid-area: 1 / 1 / 2 / 4; text-align: center; font-size: 12px; }
 .fto-map-panel.finger:not(.many, .astray) .hdr .cap { display: none; }
+.fto-map-panel.finger:is(.many, .astray) { row-gap: 2px; padding-block: 4px; }
 .fto-map-panel.finger .told { grid-area: 2 / 1 / 3 / 4; margin: 0; }
 .fto-map-panel.finger [data-action="previous"], .fto-map-panel.finger:not(.many) [data-action="next"] { display: none; }
 .fto-map-panel.finger [data-action="next"] { grid-column: 1; grid-row: 7; font-size: 22px; }

@@ -89,5 +89,18 @@ test('on a phone every part of the panel has room for a finger, none lies over a
   await page.keyboard.type('-12.5');
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => window.__test!.state()!.nodes.some((n) => n.dv.prograde === -12.5))).toBe(true);
+
+  // Where the goals are asked for they have that place, and the panel is back after them.
+  const press = async (selector: string): Promise<void> => {
+    const at = (await page.locator(selector).first().boundingBox())!;
+    await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+  };
+  const goals = page.locator('.goal-panel');
+  await press('[data-slot="auto"]');
+  await expect(goals).toBeVisible();
+  await expect(panel).toBeHidden();
+  await press('[data-focus="goal-close"]');
+  await expect(goals).toBeHidden();
+  await expect(panel).toBeVisible();
   await context.close();
 });
