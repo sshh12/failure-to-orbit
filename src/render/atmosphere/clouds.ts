@@ -305,9 +305,10 @@ export class CloudSystem {
   /** The march of the clouds near by, for the fine levels of quality and for the coarse ones, and the clouds so far away that they are sheets. */
   private readonly marchPipelines: Record<'fine' | 'coarse', Tracked<GPURenderPipeline>>;
   private readonly sheetPipeline: Tracked<GPURenderPipeline>;
-  /** Those of the coarse levels, created when such a level is first chosen: the fine ones draw until they are there. */
-  private readonly coarsePipes: PipelineSet;
-  private marchLevel: 'fine' | 'coarse' = 'fine';
+  /** The march of the level the page starts with is made with everything else; the other one when such a level is first chosen: the first draws until it is there. */
+  private readonly firstMarch: 'fine' | 'coarse';
+  private readonly otherMarch: PipelineSet;
+  private marchLevel: 'fine' | 'coarse';
   /** ... which is so now. */
   private settling = false;
   private readonly marchFinePipeline: Tracked<GPURenderPipeline>;
@@ -429,16 +430,17 @@ export class CloudSystem {
     const pipes = (this.pipes = options.pipes);
     this.field = new CloudField(ctx, this.core, id, pipes);
     const fullscreenPipeline = (desc: FullscreenPipelineDesc): Tracked<GPURenderPipeline> => addFullscreenPipeline(pipes.add, ctx, desc);
-    this.coarsePipes = new PipelineSet(this.core.shaders, `${id}, the clouds of a coarse level`, this.core.reportError);
-    const march = (set: PipelineSet, coarse: boolean): Tracked<GPURenderPipeline> =>
-      addFullscreenPipeline(set.add, ctx, {
-        label: `${id}.cloudMarch${coarse ? '.coarse' : ''}`,
-        fragment: cloudMarchFsWgsl('bodies', coarse),
+    this.otherMarch = new PipelineSet(this.core.shaders, `${id}, the clouds of another level`, this.core.reportError);
+    this.firstMarch = this.marchLevel = this.marchWanted();
+    const march = (level: 'fine' | 'coarse'): Tracked<GPURenderPipeline> =>
+      addFullscreenPipeline((level === this.firstMarch ? pipes : this.otherMarch).add, ctx, {
+        label: `${id}.cloudMarch${level === 'coarse' ? '.coarse' : ''}`,
+        fragment: cloudMarchFsWgsl('bodies', level === 'coarse'),
         layouts: [this.marchLayout],
         // (Over the sheets: what they send comes through as far as the cloud in front lets it. The distances are those of the cloud in front.)
         targets: [{ format: 'rgba16float', blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'src-alpha' } } }, { format: 'rgba32float' }],
       });
-    this.marchPipelines = { fine: march(pipes, false), coarse: march(this.coarsePipes, true) };
+    this.marchPipelines = { fine: march('fine'), coarse: march('coarse') };
     this.sheetPipeline = fullscreenPipeline({ label: `${id}.cloudSheets`, fragment: cloudMarchFsWgsl('sheets'), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
     this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl('far'), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
     this.shadowPlaceLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowPlace`, entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float')] });
@@ -875,7 +877,7 @@ export class CloudSystem {
 
   /** Nothing is being built or is on its way: a layer that draws from a reduced cover is NOT idle (its full map is coming). */
   isIdle(): boolean {
-    if ((!this.noiseReady && !this.noiseFailed) || (this.settling && !this.coarsePipes.settled())) return false;
+    if ((!this.noiseReady && !this.noiseFailed) || (this.settling && !this.otherMarch.settled())) return false;
     for (const e of this.coverage.values()) if (e.state === 'loading' || e.refining) return false;
     return true;
   }
@@ -907,6 +909,10 @@ export class CloudSystem {
   stepBudget(frame: FrameContext): number {
     return Math.max(12, Math.round(this.level('steps')[0]! * frame.qualityScale));
   }
+  private marchWanted(): 'fine' | 'coarse' {
+    return this.level('stride')[0]! > 1.5 ? 'coarse' : 'fine';
+  }
+
   /** Values of the quality setting 'clouds'. */
   private level(...names: string[]): number[] {
     const params = coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY);
@@ -1078,9 +1084,9 @@ export class CloudSystem {
     // (Of a body beside the picture nothing is drawn that its near shadow could fall on; the far law stays, for the light probe asks it.)
     this.beside = body.bounds === null;
     this.overRoof = eye > params.topAltitude;
-    const coarse = this.level('stride')[0]! > 1.5;
-    this.marchLevel = coarse && this.coarsePipes.ready() ? 'coarse' : 'fine';
-    this.settling = coarse && this.marchLevel === 'fine';
+    const march = this.marchWanted();
+    this.marchLevel = march === this.firstMarch || this.otherMarch.ready() ? march : this.firstMarch;
+    this.settling = this.marchLevel !== march;
     if (this.beside) this.dropShadow(u);
     this.placement = this.beside ? null : this.placeShadow(frame, pose, def, params, body.bodyIndex, u);
     this.shadowOn = this.placement !== null;

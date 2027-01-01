@@ -40,6 +40,8 @@ export interface FakePicture extends PictureModule {
   readonly last: Drawn | null;
   /** The features that were started, in order. */
   readonly started: string[];
+  /** How many of them when the full renderer's levels for this card came into force; null: they have not. */
+  readonly startedBeforeLevels: number | null;
   /** What was asked of the renderer beside its frames, in order. */
   readonly asked: string[];
   /** The renderer of a kind: the lite one is what the page begins with. */
@@ -64,6 +66,7 @@ export interface FakePicture extends PictureModule {
 export function fakePicture(): FakePicture {
   const drawn: Drawn[] = [];
   const started: string[] = [];
+  let startedBeforeLevels: number | null = null;
   const asked: string[] = [];
   let lose!: () => void;
   const outOfMemory: (() => void)[] = [];
@@ -163,6 +166,10 @@ export function fakePicture(): FakePicture {
     const host = liteSettings(on, 1, () => null);
     const full = {
       prepareGraphics: () => ({ from: 0, settledAt: null }),
+      foreseeGraphics: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        startedBeforeLevels = started.length;
+      },
       startGraphics: async () => ({ host: { ...host, view: () => ({ ...host.view(), preset: 'high' }), presets: ['low', 'high'] }, calibration: { runner: { scene: () => null, end() {} }, running: () => false }, frame() {}, dispose() {} }),
     } as unknown as FullPicture;
     return {
@@ -187,6 +194,9 @@ export function fakePicture(): FakePicture {
     of,
     drawn,
     started,
+    get startedBeforeLevels() {
+      return startedBeforeLevels;
+    },
     asked,
     gpu,
     gives: true,

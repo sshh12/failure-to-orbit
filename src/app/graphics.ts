@@ -99,6 +99,39 @@ export function prepareAppGraphics(canvas: HTMLCanvasElement): PreparedGraphics 
   return prepared;
 }
 
+/** What there is to know of this adapter and its player, as the profile is solved from it. */
+function bootInput(gpu: GpuHandle, renderer: CoreRenderer, table: QualityTable, storage: KeyValueStore | null, displayPx: [number, number]): GraphicsBootInput {
+  const settings = coreOf(renderer.context).quality.settings();
+  // What the gate found (the adapter's key, its traits, its class, the browser and the display, `?safe=1`). A page
+  // that was loaded without the gate's script states the same from the device it has.
+  const gate = window.__ftoGate;
+  const { vendor, architecture, description } = gpu.report;
+  return {
+    table,
+    adapterKey: gate?.report.fingerprint ?? adapterKeyOf({ vendor, architecture, description }),
+    adapterTraits: gate && gate.traits !== '' ? gate.traits : null,
+    adapterClass: gate?.report.adapterClass ?? gpu.adapterClass,
+    context: gate?.context ?? contextOf({ browser: /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent)?.[0]?.toLowerCase().replace('/', ' ') ?? 'unknown', displayPx: [window.screen.width * window.devicePixelRatio, window.screen.height * window.devicePixelRatio], dpr: window.devicePixelRatio }),
+    safe: gate?.safe ?? false,
+    storage,
+    settingIds: settings.map((s) => s.setting.id),
+    presetOf: (profile) => presetOf({ table, settings, displayPx }, profile),
+    canvas: { settings, displayPx },
+  };
+}
+
+/**
+ * The levels this adapter will have, in force before the first feature starts, so that none builds what only another
+ * level draws with. The canvas may still change its size: `startAppGraphics` solves the profile for the settled one,
+ * and only that is stored.
+ */
+export async function foreseeAppGraphics({ gpu, canvas, renderer, prepared }: Pick<AppGraphicsDeps, 'gpu' | 'canvas' | 'renderer' | 'prepared'>): Promise<void> {
+  const kept = pageStorage();
+  const readOnly = kept && { getItem: (k: string) => kept.getItem(k), setItem: () => undefined };
+  const { profile } = startGraphics(bootInput(gpu, renderer, await prepared.table, readOnly, [canvas.width, canvas.height]));
+  await renderer.setQuality?.(profile);
+}
+
 export interface AppGraphicsDeps {
   gpu: GpuHandle;
   canvas: HTMLCanvasElement;
@@ -187,27 +220,8 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
   // The final canvas size first (asked for ahead: `prepareAppGraphics`).
   const clock = settleClock;
   let displayPx = await deps.prepared.displayPx;
-
-  // What the gate found (the adapter's key, its traits, its class, the browser and the display, `?safe=1`). A page
-  // that was loaded without the gate's script states the same from the device it has.
-  const gate = window.__ftoGate;
-  const report = deps.gpu.report;
-  const adapterKey = gate?.report.fingerprint ?? adapterKeyOf({ vendor: report.vendor, architecture: report.architecture, description: report.description });
-  const context = gate?.context ?? contextOf({ browser: /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent)?.[0]?.toLowerCase().replace('/', ' ') ?? 'unknown', displayPx: [window.screen.width * window.devicePixelRatio, window.screen.height * window.devicePixelRatio], dpr: window.devicePixelRatio });
-  const traits = gate && gate.traits !== '' ? gate.traits : null;
   const storage = pageStorage();
-  const input = (): GraphicsBootInput => ({
-    table,
-    adapterKey,
-    adapterTraits: traits,
-    adapterClass: gate?.report.adapterClass ?? deps.gpu.adapterClass,
-    context,
-    safe: gate?.safe ?? false,
-    storage,
-    settingIds: settings().map((s) => s.setting.id),
-    presetOf: (profile) => presetOf({ table, settings: settings(), displayPx }, profile),
-    canvas: { settings: settings(), displayPx },
-  });
+  const input = (): GraphicsBootInput => bootInput(deps.gpu, renderer, table, storage, displayPx);
 
   const boot = startGraphics(input());
   let record: StoredGraphics | null = boot.stored;
@@ -343,7 +357,8 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
   // copy held since the start is refused when a newer measurement was stored meanwhile).
   const meter = new FloorMeter();
   const onHide = (): void => {
-    const now = readGraphics(storage, adapterKey, traits);
+    const { adapterKey, adapterTraits } = input();
+    const now = readGraphics(storage, adapterKey, adapterTraits ?? null);
     if (now) writeGraphics(storage, withFloorShare(now, meter.share()), { table });
   };
   window.addEventListener('pagehide', onHide);
@@ -363,9 +378,12 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
       gs = make(record ? record.base.profile : presetProfile(table, seed, settings().map((s) => s.setting.id)));
       await storeAndApply();
     },
-    adapter: adapterWords(report),
+    adapter: adapterWords(deps.gpu.report),
     origin: () => record?.origin ?? 'seed',
-    stale: () => (record ? staleNow(record, table.benchVersion, context, traits) : ['notCalibrated']),
+    stale: () => {
+      const { context, adapterTraits } = input();
+      return record ? staleNow(record, table.benchVersion, context, adapterTraits) : ['notCalibrated'];
+    },
     overrides: () => (record ? [...Object.keys(record.overrides.levels), ...(record.overrides.pixelCap !== undefined ? ['pixelCap'] : [])] : []),
     calibration: {
       shots: table.shots.map((s) => s.label),
@@ -387,7 +405,7 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
       progress: () => [...progress],
     },
     applied: () => quality.profile(),
-    state: () => ({ preset: gs.model().preset, origin: host.origin(), stale: host.stale(), overrides: host.overrides(), calibrationDue: boot.calibrationDue, adapterKey }),
+    state: () => ({ preset: gs.model().preset, origin: host.origin(), stale: host.stale(), overrides: host.overrides(), calibrationDue: boot.calibrationDue, adapterKey: input().adapterKey }),
     frame(realDt) {
       // (A calibration's frames are not the session's: its shots pin the governor.)
       if (!running) meter.sample(realDt, renderer.governorState().atFloor);
