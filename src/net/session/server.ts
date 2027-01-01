@@ -81,6 +81,9 @@ const RANK_UNKNOWN_DISTANCE = 1e12;
 
 type LimitedKind = RateLimitedMessage['what'] | 'away' | 'ping' | 'timeSync';
 
+/** A page that was hidden for so long is sent its island beside its budget, as one that comes in is, ms. */
+const AWAY_FREE_MS = 10_000;
+
 /** The least a device may ask for, bytes a second: what its own craft needs at the floor rate. */
 const LEAST_BUDGET = 4000;
 
@@ -258,8 +261,12 @@ export class ServerSession {
   subscriptions: Subscriptions = {};
   /** What the device asked for, held to what the rules allow; null before its `auth`. */
   rates: SessionRates | null = null;
-  /** The page is hidden. */
+  /** The page is hidden, as the universe was told. */
   away = false;
+  /** What the page said last of it, which a full window holds back and never loses. */
+  private awayAsked = false;
+  /** When the page was hidden last. */
+  private awayFrom = -Infinity;
   /** Refusals this side made, newest last. */
   readonly refusals: ServerRefusalRecord[] = [];
   /** Requests handled, by id (bounded: the last `requestMemory`), with their answer once known. */
@@ -292,6 +299,8 @@ export class ServerSession {
     if (this.budget.waitingCount > 0) d.push(this.now + ACK_MAX_DELAY_MS);
     if (this.phase === 'online' && this.inputs.hasAck(this.now)) d.push(Math.max(this.now, this.lastAckAt + ACK_MAX_DELAY_MS));
     for (const v of this.drops.values()) d.push(v.until);
+    const away = this.phase === 'online' ? this.awayDue() : null;
+    if (away !== null) d.push(away);
     return Math.min(...d);
   }
 
@@ -313,6 +322,7 @@ export class ServerSession {
     // Acknowledgements ride with the next key or delta; with none within a control tick they go alone.
     if (this.phase === 'online' && this.inputs.hasAck(nowMs) && nowMs >= this.lastAckAt + ACK_MAX_DELAY_MS) this.queueAck();
     this.reportDrops(false);
+    if (this.phase === 'online') this.turnAway();
     this.inputs.prune(nowMs);
     this.flush();
   }
@@ -709,13 +719,8 @@ export class ServerSession {
       case 'away':
         // (Nobody looks, so nothing is sent: the page connects again when it is shown.)
         if (this.rates!.kind === 'watch') return m.on ? this.close(CLOSE.normal, 'nobody is looking') : undefined;
-        if (m.on === this.away) return;
-        if (!this.account.windows.away.admit(this.now)) {
-          this.dropped.away++;
-          return;
-        }
-        this.away = m.on;
-        this.out({ kind: 'forward', message: m });
+        this.awayAsked = m.on;
+        this.turnAway();
         return;
       case 'subscribe':
         if (!this.account.windows.subscribe.admit(this.now)) return this.noteDrop('subscribe', 1, []);
@@ -736,6 +741,22 @@ export class ServerSession {
       default:
         return;
     }
+  }
+
+  /** When the page's last word on whether anybody looks may be passed on; null: it was. (Who comes back is sent the island whole, which a slowed account waits for.) */
+  private awayDue(): number | null {
+    if (this.awayAsked === this.away) return null;
+    return Math.max(this.account.windows.away.nextFreeAt(this.now), this.awayAsked ? 0 : this.now + this.budget.enterWaitMs(this.now));
+  }
+
+  private turnAway(): void {
+    const due = this.awayDue();
+    if (due === null || due > this.now || !this.account.windows.away.admit(this.now)) return;
+    this.away = this.awayAsked;
+    if (this.away) this.awayFrom = this.now;
+    // (A page that is hidden and shown in turn is sent no island beside its budget.)
+    else if (this.now - this.awayFrom < AWAY_FREE_MS && this.keyView !== null) this.resyncAnswerDue = true;
+    this.out({ kind: 'forward', message: { type: 'away', on: this.away } });
   }
 
   /** Whether a request may go on that is answered with an island sent whole: within the seat window, and by a slowed account once it has paid for the last one. */

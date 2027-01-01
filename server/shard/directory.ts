@@ -147,6 +147,8 @@ export interface InputRow {
  */
 export interface IslandPart {
   stream: StreamTake;
+  /** The session's page is hidden: it is told what happens, and not what there is to see. */
+  away: boolean;
   /** Vessels of an outcome in the take that are debris or wrecks by their rows and were not said so yet. */
   debris: string[] | null;
   /** The outcomes that ended a following since the last pass (./closing.ts): said to the session before its frame, each a record. */
@@ -790,7 +792,7 @@ export class DirectoryCore implements DirectoryDoor {
       this.say({ t: 'keyMembers', session, ids: part.members.ids });
     }
     out.push(...part.messages);
-    for (const o of [this.documentsOut, this.peopleOut, this.crewsOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
+    if (!part.away) for (const o of [this.documentsOut, this.peopleOut, this.crewsOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
     if (part.lines) {
       const feed = this.docs!.feedOf(part.lines);
       if (feed) out.push(feed);
