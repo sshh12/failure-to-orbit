@@ -539,6 +539,9 @@ const TOLERANCES: readonly Row[] = [
   { at: ['scenario.stagesAlreadyFired'], scenes: ['ascent'], check: within(0, 1), why: 'the session fired its first stage in flight (its scenario starts on the pad with none fired); the fake starts with it fired' },
   { at: ['scenario.startKind'], check: { is: 'among', values: ['pad', 'orbit', 'landed', 'state'] }, why: "every scene of the fake is published as a 'state' start: it has no scenario files" },
 
+  // ---- what stands in the world
+  { at: ['standing'], scenes: ['pad', 'ascent'], check: apart('named in the row'), why: 'ships and vehicles of the world near the launch site: a session has the world of its library, the fake has none' },
+
   // ---- warp
   { at: ['warp.maxIndex'], check: within(0, WARP_LEVELS.length - 1), why: 'the fake limits warp for one reason, integration; a session also by altitude and by an event ahead' },
   { at: ['time.maxRate'], check: { is: 'among', values: WARP_LEVELS }, why: 'the rate of that index' },

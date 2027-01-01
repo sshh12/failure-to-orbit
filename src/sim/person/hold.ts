@@ -5,7 +5,7 @@
  * the station's in `then`, on the way in and, read backwards, on the way out. At a ladder both name the ladder, and `then.number` is the
  * end: 0 its foot, 1 its head. Without an item it is somebody getting up where they are, or going straight into a station.
  */
-import type { FormDef, LadderDef, StationDef } from '@/core/contracts/form';
+import type { FormDef, LadderDef, RailDef, StationDef } from '@/core/contracts/form';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { Person, PersonHold, PersonRules } from '@/core/contracts/person';
@@ -32,6 +32,22 @@ export function placeOn(l: LadderDef, s: number, rules: PersonRules): Vec3 {
   const from = point(l.from);
   const up = v3.normalize(v3.sub(point(l.to), from));
   return v3.addScaled(v3.addScaled(from, up, s), point(l.out), rules.size.r + CLEAR);
+}
+
+/** The place of a rail nearest to one in its axes, and how far along it that is. */
+export function nearestOn(rail: RailDef, p: Vec3): { at: Vec3; s: number } {
+  const points = rail.points.map(point);
+  let best = { at: points[0]!, s: 0 };
+  let s = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    const l = v3.dist(a, b);
+    const k = l === 0 ? 0 : Math.min(1, Math.max(0, v3.dot(v3.sub(p, a), v3.sub(b, a)) / (l * l)));
+    const at = v3.lerp(a, b, k);
+    if (v3.dist(at, p) < v3.dist(best.at, p)) best = { at, s: s + k * l };
+    s += l;
+  }
+  return best;
 }
 
 /** The points of a station's path, from outside to the seat. */
