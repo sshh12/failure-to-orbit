@@ -58,7 +58,7 @@ export interface UseNow {
   hold: number;
   /** Something here is waiting for it. */
   wanted: boolean;
-  /** What a card calls it, for the button on the glass; null: it is there to use something. */
+  /** What the button on the glass is called by, where no line says it; null: it is there to use something. */
   says: string | null;
   press(): void;
 }
@@ -204,7 +204,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
     const offer = s.viewer?.offers[0];
     if (offer) {
       const { say, label, blocked, hold, key, verb, item } = offer;
-      return { line: { text: `${say} ${label}`.trim(), blocked }, hold, wanted: true, says: null, press: () => (blocked ? g.notify(blocked, 'caution') : controller.report(say, sim.act('use', { kind: 'use', key, verb, item }))) };
+      return { line: { text: `${say} ${label}`.trim(), blocked }, hold, wanted: true, says: verb === 'work' ? label : say, press: () => (blocked ? g.notify(blocked, 'caution') : controller.report(say, sim.act('use', { kind: 'use', key, verb, item }))) };
     }
     if (flies && views.mode === 'cockpit')
       return silent(() => {
