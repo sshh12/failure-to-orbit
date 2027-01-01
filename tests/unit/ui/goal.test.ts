@@ -9,10 +9,12 @@ import type { Plan } from '@/core/contracts/plan';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { plan } from '@/plan/plan';
+import type { Planner } from '@/session/practiceGoal';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
-import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, type Flight } from './goalPage';
+import { KEYS, type Thumbs } from '../../support/headlessThumbs';
+import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, tapsAgain, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
 const hill = vi.hoisted((): { is: null | ((body: string, dir: Vec3) => number) } => ({ is: null }));
@@ -48,6 +50,20 @@ const waysEverywhere = (p: number): Plan => (state, caps, world, goal, now) => {
   if (!answer.ok) return answer;
   return { ok: true, plan: { ...answer.plan, goal, odds: { p, flown: 0, succeeded: 0, weakest: null } } };
 };
+
+/** Works the way out in its own time: with `answer`, and not before. */
+function slowPlanner(): { planner: Planner; asked(): number; answer(): Promise<void> } {
+  let asked = 0;
+  let open: (() => void)[] = [];
+  return {
+    planner: (...ask) => (asked++, new Promise((done) => open.push(() => done(plan(...ask))))),
+    asked: () => asked,
+    async answer() {
+      for (const f of open.splice(0)) f();
+      await page.frames(5);
+    },
+  };
+}
 
 describe('where to', () => {
   it('is three taps from a flight to Auto that lands there', async () => {
@@ -409,10 +425,138 @@ describe('Guide me', () => {
   });
 });
 
-describe('on a phone', () => {
-  /** Said of keys only. */
-  const KEYS = /\bkeys?\b|\bShift\b|\bF4\b/;
+describe('while the way is being worked out', () => {
+  /** Auto was pressed for a landing, and has not yet found the way. */
+  async function pressed(): Promise<ReturnType<typeof slowPlanner> & { flight: Flight }> {
+    const slow = slowPlanner();
+    const flight = await fly(defs, LANDER, { planner: slow.planner });
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await slow.answer();
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    await tap(on('auto'));
+    return { ...slow, flight };
+  }
 
+  it('says so, and another press of Auto neither begins again nor shuts it', async () => {
+    const { asked, answer, flight } = await pressed();
+    expect(panel()).toContain('Working out the way');
+    const before = asked();
+    find(on('auto'))!.click();
+    find(AUTO)!.click();
+    await page.frames(5);
+    expect(asked()).toBe(before);
+    expect(panel()).toContain('Working out the way');
+    expect(step()).toBe('');
+    await answer();
+    expect(panel()).toBe('');
+    expect(step()).toMatch(/AUTO Coasting/);
+    // Taken and given back, it is the same.
+    await tap(AUTO);
+    await tap(AUTO);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    find(AUTO)!.click();
+    await page.frames(5);
+    expect(asked()).toBe(before + 1);
+    await answer();
+    expect(step()).toMatch(/AUTO Coasting/);
+    flight.game.stop();
+  });
+
+  it('takes a second tap in a hurry for the first one, whatever has come under the finger', async () => {
+    const { asked, answer, flight } = await pressed();
+    await answer();
+    await tap('[data-focus="goal-step-takeOver"]');
+    const before = asked();
+    // Auto, and "Never mind" where it was.
+    await tapsAgain(find('[data-focus="goal-step-auto"]')!, 60);
+    await tapsAgain(find('[data-focus="goal-step-never"]')!);
+    await page.frames(5);
+    expect(asked()).toBe(before + 1);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    expect(sees(AUTO)).toContain('Working out the way');
+    // Beside it, or a moment later, it is meant.
+    await tapsAgain(find('[data-focus="goal-step-never"]')!, 60);
+    await tapsAgain(find('[data-focus="goal-step-other"]')!);
+    await page.frames(5);
+    expect(step()).toContain('You have the ship.');
+    expect(panel()).toBe('');
+    await tapsAgain(find('[data-focus="goal-step-other"]')!, 1, 90);
+    await page.frames(5);
+    expect(panel()).toContain('Where to?');
+    // A thing on the list, and Auto of the plan that comes up for it.
+    await tapsAgain(find(row('below reach'))!, 60);
+    await page.frames(5);
+    await answer();
+    await tapsAgain(find(on('auto'))!);
+    await page.frames(5);
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    flight.game.stop();
+  });
+
+  it('takes the ship back for a press right after one that missed the button, and once for two on the round one', async () => {
+    const { answer, flight } = await pressed();
+    await answer();
+    const card = find('.gstep-acts')!;
+    await tapsAgain(card, 60);
+    await tapsAgain(find('[data-focus="goal-step-takeOver"]')!, 10, 0, card);
+    await page.frames(5);
+    expect(step()).toContain('You have the ship.');
+    await tap(AUTO);
+    await answer();
+    expect(step()).toMatch(/^AUTO/);
+    await tap(AUTO);
+    find(AUTO)!.click();
+    await page.frames(5);
+    await answer();
+    expect(step()).toContain('You have the ship.');
+    flight.game.stop();
+  });
+
+  it('looks once for a way on from where a goal has stopped, however often it is asked to', async () => {
+    const slow = slowPlanner();
+    let short = false;
+    const planner: Planner = (...ask) => (short ? { ok: false, reason: 'It is 90 m/s short.', missing: [], instead: null } : slow.planner(...ask));
+    const { game } = await fly(defs, LANDER, { planner });
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await slow.answer();
+    await tap(on('auto'));
+    await slow.answer();
+    short = true;
+    expect(await page.until(() => step().startsWith('STOPPED'), 9000)).toBe(true);
+    short = false;
+    const before = slow.asked();
+    for (let i = 0; i < 4; i++) await tap('[data-focus="goal-step-auto"]');
+    expect(panel()).toContain('Working out the way');
+    await slow.answer();
+    expect(panel()).toMatch(/About \d+ in \d+/);
+    expect(slow.asked()).toBe(before + 1);
+    game.stop();
+  });
+
+  it('leaves the ship to whoever shut the plan or changed their mind before it was found', async () => {
+    const { answer, flight } = await pressed();
+    await tap(on('close'));
+    await answer();
+    expect(step()).toBe('');
+    // On the way to one place, with another one asked for: the ship is theirs, and stays so.
+    await tap(AUTO);
+    await tap(row('below reach'));
+    await answer();
+    await tap(on('auto'));
+    await answer();
+    expect(step()).toMatch(/AUTO Coasting/);
+    await tap('[data-focus="goal-step-takeOver"]');
+    await tap('[data-focus="goal-step-auto"]');
+    await tap('[data-focus="goal-step-never"]');
+    await answer();
+    expect(step()).toContain('You have the ship.');
+    flight.game.stop();
+  });
+});
+
+describe('on a phone', () => {
   it('is three taps to Auto as well, one line while it flies, and the ship is back with one tap', async () => {
     const { t, errors } = await flyInHands(defs, LANDER, PHONE);
     await t.tap('auto');
@@ -428,6 +572,117 @@ describe('on a phone', () => {
     expect(step()).toContain('You have the ship.');
     expect(t.has('auto', 'on')).toBe(false);
     expect(errors).toEqual([]);
+    t.game.stop();
+  });
+
+  it.each([PHONE, { width: 852, height: 393 }])('leaves the controls to the thumbs while Auto still works out the way, and takes no tap for another one ($width x $height)', async (size) => {
+    const slow = slowPlanner();
+    const { t } = await flyInHands(defs, LANDER, size, true, slow.planner);
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await slow.answer();
+    await tap(on('auto'));
+    await slow.answer();
+    await page.frames(60);
+    await t.tap('auto');
+    await page.frames(60);
+    const before = slow.asked();
+    for (let i = 0; i < 4; i++) {
+      await t.tap('auto');
+      await page.frames(60);
+    }
+    expect(slow.asked()).toBe(before + 1);
+    expect(step()).toMatch(/^YOU +Working out the way/);
+    expect(t.glass.querySelector('[data-slot="auto"]')!.written()).toBe('Wait');
+    expect(t.control('stick')).not.toBeNull();
+    await slow.answer();
+    expect(step()).toMatch(/^AUTO/);
+    // (An impatient tap beside its answer asked for Auto, too.)
+    await t.tap('auto');
+    await page.frames(30);
+    expect(step()).toMatch(/^AUTO/);
+    t.game.stop();
+  });
+
+  /** "Guide me" tapped where the button for the next stage lies under it. */
+  async function guided(): Promise<{ t: Thumbs; at: { x: number; y: number } }> {
+    const { t } = await flyInHands(defs, PAD, PHONE);
+    await page.frames(60);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    const at = t.control('main')!;
+    const guide = find(on('guide'))!;
+    page.send(guide, 'pointerdown', { clientX: at.x, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    page.send(guide, 'click', { clientX: at.x, clientY: at.y, pointerId: 5, detail: 1 });
+    await page.frames(6);
+    return { t, at };
+  }
+
+  it('fires nothing that lies under a sheet which the first of two taps has shut', async () => {
+    const { t, at } = await guided();
+    // (Whatever the other thumb does meanwhile.)
+    t.down(1, t.control('stick')!);
+    await t.tap(at);
+    t.up(1);
+    await page.frames(40);
+    expect(panel()).toBe('');
+    expect(t.game.snapshot().staging.nextStage).toBe(0);
+    // What is tapped there now is meant.
+    await t.tap(at);
+    expect(t.game.snapshot().staging.nextStage).toBe(1);
+    t.game.stop();
+  });
+
+  it('hears whoever goes on tapping', async () => {
+    const { t, at } = await guided();
+    for (let i = 0; i < 5; i++) {
+      await t.tap(at);
+      await page.frames(18);
+    }
+    expect(t.game.snapshot().staging.nextStage).toBeGreaterThan(0);
+    t.game.stop();
+  });
+
+  it('opens a choice in orbit, and leaves it open, for two taps at once', async () => {
+    const { t } = await flyInHands(defs, 'qa-leo', PHONE);
+    await page.frames(60);
+    const choice = find('.ggoal')!;
+    await tapsAgain(choice);
+    await page.frames(5);
+    const open = find('.ggoal[aria-expanded="true"]')!;
+    expect(open).not.toBeNull();
+    await tapsAgain(open, 5);
+    await page.frames(5);
+    expect(find('.ggoal[aria-expanded="true"]')).not.toBeNull();
+    t.game.stop();
+  });
+
+  it('moves the lever for a thumb that goes to it straight from the sheet', async () => {
+    const { t } = await flyInHands(defs, PAD, PHONE);
+    await t.tap('auto');
+    await tap(orbit('earth'));
+    const at = { x: t.control('lever')!.x, y: t.control('lever')!.y + 60 };
+    page.send(find(on('guide'))!, 'pointerdown', { clientX: at.x - 10, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    find(on('guide'))!.click();
+    await page.frames(10);
+    t.down(1, at);
+    for (let i = 0; i < 12; i++) {
+      t.by(1, 0, -14);
+      await page.frames(1);
+    }
+    t.up(1);
+    await page.frames(3);
+    expect(t.game.snapshot().appliedControls.throttle).toBeGreaterThan(0.4);
+    t.game.stop();
+  });
+
+  it('asks for a second tap, not for a press, where it will hardly go well', async () => {
+    const { t } = await flyInHands(defs, LANDER, PHONE, true, waysEverywhere(0.02));
+    await t.tap('auto');
+    await tap(row('below reach'));
+    await tap(on('auto'));
+    expect(panel()).toContain('Tap again if you mean it');
+    expect(panel()).not.toMatch(KEYS);
     t.game.stop();
   });
 
@@ -462,7 +717,7 @@ describe('on a phone', () => {
     const mark = (): Box => t.glass.querySelector('[data-testid="glass-want"]')!;
     expect(mark().hidden).toBe(false);
     expect(mark().style['transform']).toBe('translateY(0.0%)');
-    for (const words of [step(), sees(GUIDE)]) expect(words).not.toMatch(KEYS);
+    for (const part of ['.gtitle', '.gtext', '.gkeys']) expect(`${step()} ${sees(`${GUIDE} ${part}`)}`).not.toMatch(KEYS);
     await tap(`${GUIDE} .gclose`);
     expect(mark().hidden).toBe(true);
     t.game.stop();

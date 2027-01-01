@@ -43,5 +43,5 @@ export {
 } from './contexts';
 export { createInputCore, type FlightInputFrame, type InputCore, type ModifierState } from './inputCore';
 export { createInputSystem, type InputSystem, type InputSystemOptions } from './inputSystem';
-export { createFlightController, isControllerAction, THROTTLE_RATE, type FlightController, type FlightControllerOptions } from './flightController';
+export { createFlightController, isControllerAction, THROTTLE_RATE, whyNoHold, type FlightController, type FlightControllerOptions } from './flightController';
 export { installUnloadGuard } from './unloadGuard';

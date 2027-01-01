@@ -710,6 +710,22 @@ describe('acts', () => {
     expect(p.fired()).toEqual(['abort']);
   });
 
+  it('a short press of what must be held is told as the first of two, however short it was', () => {
+    const p = new Player('touch').go('rocket', { has: new Set(['abortable']) }).wait(1.1);
+    p.finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual(['abort', []]);
+    p.wait(1 / 60);
+    expect(p.frame.armed).toBeNull();
+    p.finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, ['abort']]);
+    // Both between two frames: it is done, and there is nothing to tell.
+    p.wait(5).finger(1, 'd').lift(1).finger(1, 'd').lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, ['abort']]);
+    // Slid off, the press is taken back.
+    p.wait(5).finger(1, 'd').wait(0.1).drag(1, 0, 90).lift(1).wait(1 / 60);
+    expect([p.frame.armed, p.fired()]).toEqual([null, []]);
+  });
+
   it('B on the pad cuts the engine; held it aborts, and cutting twice does not', () => {
     const p = new Player('pad').go('rocket', { has: new Set(['abortable']), values: [65535, 0, 0, 0, 0, 0, 0, 0] }).wait(1.1);
     p.hold([], 1).wait(0.1).hold([]).wait(0.2).hold([], 1).wait(0.1).hold([]).wait(0.2);

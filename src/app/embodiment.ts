@@ -82,7 +82,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const inShared = (): boolean => sim.active !== home;
   const pilotFlies = (): boolean => g.goalDesk?.pilot.engaged ?? false;
 
-  const loss = new FlightLossWatch();
+  const loss = new FlightLossWatch(defs.bodies);
   const controller = createFlightController({ notify: (m) => g.notify(m) });
   const assist = createFlightAssist({ defs, session: sim, bindings, storage: pageStorage(), notify: g.notify, damage: () => loss.damage, setThrottle: (v) => controller.setThrottle(v), stores: () => sim.active.stores, goals: goalAssist(g) });
   const friends = createFriends({

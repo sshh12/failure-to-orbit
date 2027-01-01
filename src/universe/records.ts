@@ -172,7 +172,10 @@ export class VesselRec {
   toldUpMs = 0;
 
   private _expiryBaseWallMs = 0;
-  /** Wall time it was left: when it came out of its last island, or when its owner gave it up. A wreck, debris and what is nobody's are kept from then on (./keep.ts). */
+  /**
+   * Wall time it was left: when its last pilot left the seat; of what nobody owns, of the world's own and of what cannot be flown, when it came
+   * out of its last island; or when its owner gave it up. A wreck, debris and what is nobody's are kept from then on (./keep.ts).
+   */
   get expiryBaseWallMs(): number {
     return this._expiryBaseWallMs;
   }

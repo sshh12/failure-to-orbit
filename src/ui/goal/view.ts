@@ -46,11 +46,13 @@ export interface PlanView {
   instead: string | null;
   /** Auto was pressed for something that will hardly succeed, and waits for a second press. */
   sure: boolean;
+  /** Auto is to fly it, and works out the way from where the ship is by now: there is nothing more to press. */
+  asked: boolean;
 }
 
 export type AskView = SheetView | PlanView;
 
-export type StepAct = 'takeOver' | 'auto' | 'skip' | 'alone' | 'other' | 'drop';
+export type StepAct = 'takeOver' | 'auto' | 'skip' | 'alone' | 'other' | 'drop' | 'never';
 
 export interface StepView {
   tone: 'flies' | 'led' | 'yours' | 'done' | 'failed';

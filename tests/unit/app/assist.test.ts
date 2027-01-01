@@ -10,11 +10,14 @@ import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { calledIn, cardForThumbs } from '@/app/thumbWords';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type Binding } from '@/input';
+import { joinScheme } from '@/input/schemes';
 import { planeOver } from '@/pilot/launchPlane';
+import { KEYS } from '../../support/headlessThumbs';
 import { memory, Page } from './page';
 
 let defs: DefLibrary;
@@ -288,6 +291,20 @@ describe('in orbit', () => {
     page.frame(['toggleRcs']);
     page.run(0.5);
     expect(home().includes('R')).toBe(rcsEnabled);
+  });
+
+  it('a phone is told all of it without a key or a click', async () => {
+    const called = calledIn(joinScheme(defs.schemes!['rocket']!, defs.schemes!['common']!));
+    let told = 0;
+    for (const scenario of Object.keys(defs.scenarios)) {
+      const page = await Page.open(defs, scenario);
+      page.run(1);
+      const goals = nextGoals(defs, page.snapshot, () => null);
+      told += goals.length;
+      const card = cardForThumbs({ tone: 'done', heading: '', stages: [], stage: 0, title: '', text: '', key: null, progress: null, goals }, called);
+      for (const g of card.goals) for (const said of [g.title, ...g.steps.map((x) => x.text)]) expect(said, `${scenario}, ${g.id}`).not.toMatch(KEYS);
+    }
+    expect(told).toBeGreaterThan(50);
   });
 
   it('a probe is told which ship comes home and docks', async () => {

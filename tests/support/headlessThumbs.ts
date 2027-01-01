@@ -1,9 +1,12 @@
 /** The whole game on a page without a browser (headlessGame.ts), held in the hands: fingers that come down on what is drawn on the glass. */
 import { vi } from 'vitest';
-import { createGame, type Game } from '@/app/game';
+import { createGame, SLOTS, type Game } from '@/app/game';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { gameDeps, type HeadlessGame } from './headlessGame';
 import { openPage, type Box as Element, type HeadlessPage } from './headlessPage';
+
+/** Said of keys and a mouse, which a phone has not. */
+export const KEYS = /\b(?:keys?|keyboard|click\w*|press(?:es|ed)?|mouse|wheel|Shift|Ctrl|Esc|Space|F\d{1,2})\b/i;
 
 /** Two hands on the glass. */
 export class Thumbs {
@@ -72,14 +75,14 @@ export class Thumbs {
 }
 
 /** The game at `query` on a screen that fingers work, played until its picture stands. The test mocks the ground. */
-export async function openInHands(defs: DefLibrary, query: string, size = { width: 852, height: 393 }, fingers = true): Promise<{ page: HeadlessPage; h: HeadlessGame; t: Thumbs }> {
+export async function openInHands(defs: DefLibrary, query: string, size = { width: 852, height: 393 }, fingers = true, slots = SLOTS): Promise<{ page: HeadlessPage; h: HeadlessGame; t: Thumbs }> {
   const page = openPage(query, size);
   const media = (q: string): unknown => ({ matches: fingers && q.includes('coarse'), addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('matchMedia', media);
   Object.assign(window, { matchMedia: media });
   const h = await gameDeps(page, defs, query);
   let game: Game | null = null;
-  void createGame(h.deps).then((made) => (game = made));
+  void createGame(h.deps, slots).then((made) => (game = made));
   await page.until(() => game !== null, 100);
   await page.until(() => !game!.loading, 600);
   await page.frames(5);
