@@ -5,7 +5,7 @@
 import { AttrSlot, el, hudButton, INTERACTIVE_ATTR, ownsWheel, TextSlot } from '../hud/dom';
 import { goalForm } from './screen';
 import { GOAL_CSS, GOAL_STYLE_ID } from './style';
-import type { AskView, GroupView, LegView, PlanView, RowView } from './view';
+import type { AskView, GoalView, GroupView, LegView, PlanView, RowView } from './view';
 
 export interface GoalPanelOptions {
   /** A thing was chosen. */
@@ -15,6 +15,8 @@ export interface GoalPanelOptions {
   onAuto(): void;
   onGuide(): void;
   onInstead(): void;
+  /** The button of a goal in the list. */
+  onGoal(id: string): void;
   /** Back from the plan to the things. */
   onBack(): void;
   onClose(): void;
@@ -114,6 +116,18 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
     details.set(g.id, detail);
     return el('div', 'goal-group', [el('div', 'goal-name', [el('b', '', [g.title]), el('span', '', [detail.node])]), ...g.rows.map(rowOf)]);
   };
+  const ACT: Readonly<Record<GoalView['act'], readonly [label: string, title: string]>> = {
+    callOff: ['Call off', 'It is not flown any more'],
+    sure: ['Sure?', 'Press again to call it off'],
+    clear: ['Clear', 'Take it off the list'],
+  };
+  const goalOf = ({ id, title, detail, act }: GoalView): HTMLElement => {
+    const says = new TextSlot(detail);
+    details.set(`goal ${id}`, says);
+    const [label, hint] = ACT[act];
+    return el('div', 'goal-row goal-given', [el('div', 'goal-says', [el('b', '', [title]), el('span', '', [says.node])]), name('', `${title}: ${hint}`, label, `goal-given ${id}`, () => o.onGoal(id))], { 'data-row': id });
+  };
+  const listOf = (goals: readonly GoalView[]): HTMLElement[] => (goals.length === 0 ? [] : [el('div', 'goal-group', [el('div', 'goal-name', [el('b', '', ['Your goals'])]), ...goals.map(goalOf)], { 'data-testid': 'goal-list' })]);
   const planOf = (v: PlanView): (Node | string)[] => [
     el('p', 'goal-lead', [v.lead], { role: 'status' }),
     ...(v.legs.length > 0 ? [legList(v.legs)] : []),
@@ -121,10 +135,10 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   ];
   const planFoot = (v: PlanView): HTMLElement[] => {
     if (v.state === 'ready') {
-      const both = [name('main', 'Auto flies it', v.sure ? 'Auto, all the same' : 'Auto', 'goal-auto', () => o.onAuto()), name('', 'You fly it, and are shown how', 'Guide me', 'goal-guide', () => o.onGuide())];
+      const auto = name('main', 'Auto flies it', v.sure ? 'Auto, all the same' : 'Auto', 'goal-auto', () => o.onAuto());
       // (To be shown the way instead is still to be had.)
-      if (v.asked) both[0]!.setAttribute('aria-disabled', 'true');
-      return both;
+      if (v.asked) auto.setAttribute('aria-disabled', 'true');
+      return v.guide ? [auto, name('', 'You fly it, and are shown how', 'Guide me', 'goal-guide', () => o.onGuide())] : [auto];
     }
     return v.instead === null ? [] : [name('main', 'See the plan for that', v.instead, 'goal-instead', () => o.onInstead())];
   };
@@ -195,14 +209,14 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
       state.set(v.kind === 'plan' ? v.state : '');
       heading.set(v.kind === 'sheet' ? 'Where to?' : v.title);
       back.hidden = v.kind === 'sheet';
-      const key = v.kind === 'plan' ? JSON.stringify(v) : JSON.stringify([v.hint, v.groups.map((g) => [g.id, g.title, g.rows.map((r) => [r.id, r.label, r.blocked, r.heights.length])])]);
+      const key = v.kind === 'plan' ? JSON.stringify(v) : JSON.stringify([v.hint, v.goals.map((g) => [g.id, g.title, g.act]), v.groups.map((g) => [g.id, g.title, g.rows.map((r) => [r.id, r.label, r.blocked, r.heights.length])])]);
       if (key !== built) {
         const kept = v.kind === 'sheet' && built !== '' ? body.scrollTop : 0;
         built = key;
         details = new Map();
         heights = new Map();
         const footer = v.kind === 'plan' ? planFoot(v) : [];
-        body.replaceChildren(...(v.kind === 'plan' ? planOf(v) : [...v.groups.map(groupOf), ...(v.hint === null ? [] : [el('p', 'goal-hint', [v.hint])])]));
+        body.replaceChildren(...(v.kind === 'plan' ? planOf(v) : [...v.groups.map(groupOf), ...(v.hint === null ? [] : [el('p', 'goal-hint', [v.hint])]), ...listOf(v.goals)]));
         foot.replaceChildren(...footer);
         foot.hidden = footer.length === 0;
         body.scrollTop = kept;
@@ -210,6 +224,7 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
         if (has !== null && !(has instanceof HTMLInputElement) && (has === panel || has.hidden || !has.isConnected)) land(has.getAttribute('data-focus'));
       }
       if (v.kind === 'plan') return;
+      for (const g of v.goals) details.get(`goal ${g.id}`)?.set(g.detail);
       for (const g of v.groups) {
         details.get(g.id)?.set(g.detail);
         for (const r of g.rows)

@@ -50,8 +50,8 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
   let missed = 0;
   let wait = 0;
   let stopped = false;
-  // (Only the page's own universe flies goals: on a server they are the server's to fly.)
-  const here = (): boolean => g.sim.active === g.home;
+  // (The page's own universe flies goals, and the server does.)
+  const here = (): boolean => g.sim.active === g.home || g.link != null;
   const load = (): void => {
     asked = true;
     import('./goalPicker')
@@ -83,7 +83,7 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
     frame(f) {
       wait -= f.realDt;
       if (!asked && wait <= 0 && here() && !f.menuCamera && g.snapshot().activeVesselId !== null) load();
-      made?.frame(f, here());
+      made?.frame(f);
       if (!pilot.afterFrame().finished) return;
       // Back to the keyboard: the lever starts where the pilot left the throttle.
       g.embodiment?.controller.setThrottle(g.snapshot().appliedControls.throttle);

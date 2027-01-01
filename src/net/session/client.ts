@@ -82,6 +82,9 @@ interface PendingRequest {
   message: ClientMessage;
   /** Sent on a session (false: made before the first welcome, sent after it). */
   sent: boolean;
+  /** The answers it still waits for: its own, and the way it asks the server to find. */
+  own: boolean;
+  way: boolean;
 }
 
 /**
@@ -271,8 +274,9 @@ export class ClientSession {
     return this.request((cmdId) => ({ type: 'manage', cmdId, ask }));
   }
 
-  goal(ask: GoalMessage['ask']): number {
-    return this.request((cmdId) => ({ type: 'goal', cmdId, ask }));
+  /** `way`: whoever asks waits for the way too, which comes with the goals: until then a server that has lost it is asked again. */
+  goal(ask: GoalMessage['ask'], way = false): number {
+    return this.request((cmdId) => ({ type: 'goal', cmdId, ask }), way);
   }
 
   /** What to look at, as often as it changes: the newest is what the server is told. Kept, and said again after every welcome. */
@@ -607,7 +611,11 @@ export class ClientSession {
         }
         break;
       case 'commandResult':
-        this.pending.delete(m.cmdId);
+        if (m.ok) this.answered(m.cmdId, 'own');
+        else this.pending.delete(m.cmdId);
+        break;
+      case 'goals':
+        if (m.plan !== null && m.plan.cmdId !== null) this.answered(m.plan.cmdId, 'way');
         break;
       case 'inputAck':
         this.onAck(m);
@@ -646,6 +654,13 @@ export class ClientSession {
         break;
     }
     this.out({ kind: 'deliver', message: m });
+  }
+
+  private answered(id: number, what: 'own' | 'way'): void {
+    const p = this.pending.get(id);
+    if (p === undefined) return;
+    p[what] = false;
+    if (!p.own && !p.way) this.pending.delete(id);
   }
 
   private onClock(id: string): void {
@@ -745,7 +760,7 @@ export class ClientSession {
     this.status();
   }
 
-  private request(build: (id: number) => ClientMessage): number {
+  private request(build: (id: number) => ClientMessage, way = false): number {
     const id = this.nextId++;
     const message = build(id);
     const online = this.phase === 'online';
@@ -755,19 +770,19 @@ export class ClientSession {
     try {
       encodeMessage(message);
     } catch (e) {
-      this.deliverRefusal({ id, message, sent: false }, `The request is invalid: ${(e as Error).message}`);
+      this.deliverRefusal({ id, message }, `The request is invalid: ${(e as Error).message}`);
       return id;
     }
     if (this.asked.kind === 'watch') {
-      this.deliverRefusal({ id, message, sent: false }, 'You are only watching.');
+      this.deliverRefusal({ id, message }, 'You are only watching.');
       return id;
     }
     const admitted = message.type === 'time' ? this.pace.time.admit(message.request, this.now) : this.pace[message.type === 'act' || message.type === 'manage' || message.type === 'goal' ? message.type : 'enter'].admit(this.now);
     if (!admitted) {
-      this.deliverRefusal({ id, message, sent: false }, 'Too many requests: wait a moment.');
+      this.deliverRefusal({ id, message }, 'Too many requests: wait a moment.');
       return id;
     }
-    this.pending.set(id, { id, message, sent: online });
+    this.pending.set(id, { id, message, sent: online, own: true, way });
     if (online) this.send(message);
     // A session that cannot go on answers at once (taken over, left, refused for good).
     else if (this.phase === 'takenOver' || this.phase === 'closed' || this.phase === 'refused') this.failPending(this.finalReason());
@@ -799,7 +814,7 @@ export class ClientSession {
     return { request: p.message.request, padClass: q.padClass, position: q.position, etaSeconds: q.etaSeconds, reason: q.reason, reqId: q.reqId, serverMs: q.serverMs };
   }
 
-  private deliverRefusal(p: PendingRequest, reason: string): void {
+  private deliverRefusal(p: Pick<PendingRequest, 'id' | 'message'>, reason: string): void {
     const m = p.message;
     if (m.type === 'enter') this.out({ kind: 'deliver', message: { type: 'entered', reqId: p.id, result: { ok: false, reason, instead: null } } });
     else this.out({ kind: 'deliver', message: { type: 'commandResult', cmdId: p.id, ok: false, appliedTick: null, reason, alternative: null } });
