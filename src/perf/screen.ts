@@ -138,7 +138,8 @@ export function createPerfScreen(behind: () => HTMLElement | null): PerfScreen {
       }
       for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, keys, { capture: true });
     }
-    buttons[0]?.focus();
+    // (What was found is read first: the button may stand below it, out of sight.)
+    buttons[0]?.focus({ preventScroll: true });
   };
   return {
     show,

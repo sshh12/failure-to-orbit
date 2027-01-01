@@ -37,7 +37,7 @@ export async function finish(o: Ending): Promise<void> {
     screen.show({
       title: 'Performance test',
       words: [...(said ? [said] : []), ...words],
-      quiet: ['The report below is exactly what is sent: this device, this browser and how the scenes ran. No name, no account, no address and no place in the world is in it. Nothing is sent before you press the button.'],
+      quiet: ['The report below is exactly what is sent: this device, this browser and how the scenes ran. No name, no account, no address and no place in the world is in it.', o.unasked ? 'The link of this page sends it by itself.' : 'Nothing is sent before you press the button.'],
       text,
       buttons: [...(send ? [send] : []), copy, ...(o.close ? [o.close] : [])],
       ...(o.close ? { leave: o.close.press } : {}),

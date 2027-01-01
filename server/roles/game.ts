@@ -890,9 +890,11 @@ const gameRole = {
         if (r) return plain(res, r);
       }
       if (p.startsWith('/api/') || p === '/packs.json') {
+        // (Read first: a body that is too long takes the connection's address along.)
+        const address = addressOf(req);
         let body: unknown;
         if (req.method === 'POST') body = await readJson(req, mostBytes(p)).catch(() => undefined);
-        const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address: addressOf(req), acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
+        const r = await api.handle({ method: req.method ?? 'GET', path: p, body, authorization: req.headers.authorization ?? null, address, acceptsGzip: /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) });
         if (r) return plain(res, r);
       }
       if (p === '/metrics' || p === '/ops' || p === '/ops.json' || p.startsWith('/ops/')) return ops.handle(req, res, p);

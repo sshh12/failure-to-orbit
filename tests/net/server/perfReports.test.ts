@@ -3,7 +3,7 @@
  * run's key allows, what the operator's command reads back, and how many stay.
  */
 import { execFile } from 'node:child_process';
-import path from 'node:path';
+import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { PerfReports } from '../../../server/pub/perfReports';
@@ -17,7 +17,7 @@ const mine = (k: number, more: Parameters<typeof perfReport>[1] = {}) => perfRep
 const post = async (body: string, url = '/api/perf', headers: Record<string, string> = {}): Promise<number> => (await fetch(`${api()}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })).status;
 /** The operator's command as the operator starts it. */
 const command = async (...args: string[]): Promise<string> =>
-  (await promisify(execFile)(process.execPath, [path.join(repoRoot, 'node_modules/tsx/dist/cli.mjs'), 'tools/dev/perf-reports.ts', api(), ...args], { cwd: repoRoot, env: { ...process.env, OPS_TOKEN: stackState().control!.token } })).stdout;
+  (await promisify(execFile)(process.execPath, [createRequire(import.meta.url).resolve('tsx/cli'), 'tools/dev/perf-reports.ts', api(), ...args], { cwd: repoRoot, env: { ...process.env, OPS_TOKEN: stackState().control!.token } })).stdout;
 
 describe('the door of the performance test', () => {
   it('takes the reports of a run with its key, as many as it was made for; the command reads them back in groups', async () => {
@@ -42,7 +42,7 @@ describe('the door of the performance test', () => {
     expect(await post('{"v":1')).toBe(400);
     expect(await post(JSON.stringify({ ...mine(5), callsign: 'x' }))).toBe(400);
     expect(await post(JSON.stringify(mine(6, { said: ["'); drop table perf_report; --\u0000"] })))).toBe(400);
-    expect(await post(JSON.stringify(mine(7)).padEnd(70_000, ' ')).catch(() => 413), 'longer than 64 kB').toBe(413);
+    expect(await post(JSON.stringify(mine(7)).padEnd(70_000, ' ')), 'longer than 64 kB').toBe(400);
     const ops = await fetch(`${api()}/ops/perf`);
     expect(ops.status).toBeGreaterThanOrEqual(400);
     expect(await post(JSON.stringify({ batch: 'x', reports: 1, hours: 1 }), '/ops/perf')).toBeGreaterThanOrEqual(400);

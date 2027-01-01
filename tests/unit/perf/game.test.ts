@@ -193,6 +193,7 @@ describe('a link that tests by itself', () => {
     expect(marked().state).toBe('running');
     expect(await page.until(() => marked().state === 'sent', 12_000)).toBe(true);
     const sent = posted.find((p) => p.path === '/api/perf')!;
+    expect(words()).not.toContain('Nothing is sent before');
     expect(JSON.parse(sent.body)).toMatchObject({ batch: 'phones-1', run: KEY, ended: 'whole', id: marked().id });
     expect(localStorage.getItem(KEPT)).toBeNull();
     h.game.stop();
@@ -204,6 +205,7 @@ describe('a link that tests by itself', () => {
     await page.frames(60);
     expect(marked().state).toBe('finished');
     expect(posted.filter((p) => p.path === '/api/perf')).toEqual([]);
+    expect(words()).toContain('Nothing is sent before you press the button');
     h.game.stop();
   }, 60_000);
 

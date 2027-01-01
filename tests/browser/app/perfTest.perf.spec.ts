@@ -20,6 +20,9 @@ async function report(page: Page): Promise<PerfReport> {
 }
 const told = (r: PerfReport): string => JSON.stringify(r.rounds.map((x) => [x.renderer, x.setting, x.scenes.map((s) => [s.id, s.cut, s.loaded, ...s.frame, s.gpu.by, s.gpu.all, s.draws, s.pipelines])]));
 
+/** What went wrong on the page, but for models that this machine has no packs of: `data/` is not in git. */
+const errors = async (page: Page): Promise<string[]> => (await page.evaluate(() => window.__test!.errors)).filter((e) => !/answered (404|503) for \/pack\//.test(e));
+
 /** The key of a round on the stack this runs inside; null: there is none. */
 async function roundKey(batch: string): Promise<string | null> {
   const { STACK_STATE, STACK_ENDPOINTS } = process.env;
@@ -49,7 +52,7 @@ test('a link tests a slow phone by itself and ends with a mark and the report\'s
   expect(r.rounds[0]!.scenes.filter((s) => s.frames > 0).length).toBeGreaterThan(2);
   expect(await page.evaluate(() => document.documentElement.dataset['perfId'])).toBe(r.id);
   expect(await state(page)).toBe(key ? 'sent' : 'finished');
-  expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+  expect(await errors(page)).toEqual([]);
   await context.close();
 });
 
@@ -65,7 +68,9 @@ test('the full renderer plays every scene; a test that is left in the middle lea
     await page.getByRole('button', { name: 'Run performance test' }).click();
   };
   await page.locator('[data-focus="tab-settings"]').click();
-  const kept = (): Promise<string> => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k !== 'fto.perf').sort()));
+  // (The page begins with lite graphics and goes on to full ones by itself.)
+  await page.waitForFunction(() => document.documentElement.dataset['graphics'] === 'full', undefined, { timeout: 150_000 });
+  const kept = (): Promise<string> => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !['fto.perf', 'fto-alive'].includes(k)).sort()));
   const before = { kept: await kept(), state: (await hooks(page)).state, graphics: await page.evaluate(() => document.documentElement.dataset['graphics']) };
 
   await open();
@@ -85,11 +90,11 @@ test('the full renderer plays every scene; a test that is left in the middle lea
   await info.attach('report', { body: JSON.stringify(r), contentType: 'application/json' });
   console.log(`full: ${r.took} s, ${told(r)}, said ${JSON.stringify(r.said)}`);
   await saveScreenshot(page, 'perf-test', 'full-report');
-  expect(r.rounds[0]).toMatchObject({ renderer: before.graphics, own: true });
+  expect(r.rounds[0]).toMatchObject({ renderer: 'full', own: true });
   expect(r.rounds[0]!.scenes.every((s) => s.cut === null || s.cut === 'loading')).toBe(true);
   if (process.env.STACK_ENDPOINTS) {
     await page.getByRole('button', { name: 'Send report' }).click();
     await page.waitForFunction(() => document.documentElement.dataset['perf'] === 'sent', undefined, { timeout: 30_000 });
   }
-  expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+  expect(await errors(page)).toEqual([]);
 });
