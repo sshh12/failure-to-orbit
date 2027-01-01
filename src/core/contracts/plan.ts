@@ -300,6 +300,16 @@ export interface SeenCraft {
   ports: SeenPort[];
 }
 
+/** What a craft that is flown by a goal is doing at another one, by the leg it flies. */
+export interface Errand {
+  /** That other craft. Null: nobody can say, for its plan is still being made. */
+  to: CraftId | null;
+  /** It goes onto a port of that; else beside it, or away. */
+  docks: boolean;
+  /** Tick since which it has been at that, whatever its legs. */
+  since: number;
+}
+
 /** The world as an argument. No session, no clock, no request inside. */
 export interface PlanWorld {
   liveTick: number;
@@ -315,6 +325,8 @@ export interface PlanWorld {
    * `apart` alone, all of them); but one it is to have let go of by then, though they are joined now.
    */
   near(s: PlanState): CraftId | null;
+  /** One craft of each other vessel whose middle is within `reach`, m, of that of this one. errand: null where no goal flies it, or to no craft. */
+  around(craft: CraftId, tick: number, reach: number): { craft: CraftId; errand: Errand | null }[];
   craft(id: CraftId, tick: number): SeenCraft | null;
   /** Whether nothing stands, lies or is remembered within `distance`, m, of a place on the ground: no town, no craft, no footprints. */
   empty(body: BodyId, lat: number, lon: number, distance: number): boolean;

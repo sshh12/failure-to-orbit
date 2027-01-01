@@ -8,7 +8,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { AccountId, CraftId, GoalId } from '@/core/contracts/ids';
-import type { CraftRef, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
+import type { CraftRef, Errand, Goal, GoalRecord, PlanAnswer, Task, TimeWish } from '@/core/contracts/plan';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking, EnterRequest } from '@/core/contracts/things';
 import type { DocumentFormat } from '@/core/contracts/versions';
@@ -304,7 +304,7 @@ export class AgentHost implements Out {
     const bookings = deps.bookings ?? NO_BOOKINGS;
     const { system } = u;
     const world: Omit<WorldDeps, 'craftAt' | 'free'> = {
-      defs, terrain, system, liveTick: () => u.liveTick(), about: (...at) => this.about(...at), town: (id) => towns.now(id)?.doc ?? null, towns: () => towns.documents(),
+      defs, terrain, system, liveTick: () => u.liveTick(), about: (...at) => this.about(...at), errand: (id) => this.errand(id), town: (id) => towns.now(id)?.doc ?? null, towns: () => towns.documents(),
       upMs: () => u.up, roster: u.roster, empty: (...at) => this.empty(...at),
     };
     this.pilot = {
@@ -754,6 +754,13 @@ export class AgentHost implements Out {
       const id = helm(vesselId);
       if (id !== undefined) yield id;
     }
+  }
+
+  /** What the goal does that flies a craft, or one joined to it. */
+  private errand(id: CraftId): Errand | null {
+    const rec = findCraft(this.deps.u, id)?.rec;
+    for (const { flight, record } of this.going) if (flight !== null && rec?.crafts.some((c) => c.craftId === record.craft)) return flight.errand;
+    return null;
   }
 
   /** Everybody books a place in up-time, whatever clock they are on; a pad has its timetable in the ticks that all clocks share. */

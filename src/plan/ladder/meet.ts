@@ -8,7 +8,7 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, PlanState, PlanWorld, SeenCraft, SeenPort } from '@/core/contracts/plan';
 import { facesFit } from '@/core/defs/sockets';
 import { quat } from '@/core/math/quat';
-import { DEG } from '@/core/math/scalar';
+import { clamp, DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo } from '@/sim/bodies';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -16,7 +16,7 @@ import { apsidesOf, bodyOf, floorOf, inOrbit, lowOf } from '../body';
 import { before, berthOf, type Berth, gateOf, halfWidth, keepOut, keepsUp, kgToDock, outside, type Pair, thrustersOf, wayRound, weakest } from '../laws/approach';
 import { inTime } from '../laws/burn';
 import { apsesOf, toShip, trailing } from '../laws/meet';
-import { alongWith, beginsTurn, goesNow, isUnderWay, nextTurn, othersAt, PLACE, placeByName, placeOf, QUEUE, type Station } from '../laws/queue';
+import { alongWith, beginsTurn, goesNow, hasSetOut, isUnderWay, nextTurn, othersAt, PLACE, placeByName, placeOf, QUEUE, roomAt, type Station } from '../laws/queue';
 import type { Beside } from '../legs/close-in';
 import { toBurn } from '../legs/burn';
 import { craftOf } from '../requirements';
@@ -44,7 +44,7 @@ const ROOM = 2;
 const STRAIGHT = 5 * DEG;
 /** What waits for a piece of which nothing is to be seen looks again after this long, s, and rests until then. */
 export const SELDOM = 900;
-/** It waits no longer once its thrusters have only this many times what docking takes: that can still be done then, or something else. */
+/** It waits for nobody any more once its thrusters have only this many times what docking takes: that can still be done then, or something else. */
 const KEEPS = 1.4;
 /** It has come to rest beside the other, m/s; m the way there ends beside its point. */
 const RESTS = 0.2;
@@ -53,9 +53,10 @@ const BESIDE = 10;
 const ALIKE = 0.02;
 const SLIPS = 2500;
 const STEPS = 100;
-/** Whoever waits may drift this far from its place, m, before it goes back there: with others beside it and alone. The next place is four times as far as the first, and the station itself further than the second. */
+/** Whoever waits may drift this far from its place, m, before it goes back there, and with others about only this share of the way to the nearest: the next place is four times as far as the first of these, and the station itself further than the second. */
 const DRIFTS = 50;
 const DRIFTS_ALONE = 400;
+const DRIFTS_SHARE = 0.25;
 /** The line before a port may be begun this far beside it as long as that is outside the sphere, m. */
 const WIDE = 15;
 /** One second apart are two clocks. */
@@ -311,7 +312,7 @@ function toQueue(scene: Scene, nth: number, began: number): LegDraft | null {
   if (v3.dist(s.r, target.r) < keepOut(target, caps.size)) return out(scene);
   const station = stationOf(scene);
   const distance = placeOf(station, nth);
-  const isThere = waits(scene, distance) || (s.tick === began && waits(scene, distance, RESTS, othersAt(station).length > 0 ? DRIFTS : DRIFTS_ALONE));
+  const isThere = waits(scene, distance) || (s.tick === began && waits(scene, distance, RESTS, clamp(DRIFTS_SHARE * roomAt(station), DRIFTS, DRIFTS_ALONE)));
   return isThere ? null : closing(scene, { kind: 'behind', distance });
 }
 
@@ -395,12 +396,11 @@ export function meet(nth: Nth, ...[state, caps, w, goal, began]: Parameters<Rung
     const isTaken = !isFree(s.tick);
     const mine = nth ?? placeByName(s.craft);
     // (Two pieces that come from afar see nothing of each other: both stop first where they do. What has set out from there goes on.)
-    const comes = nth !== null && away > QUEUE - PLACE / 2;
+    const comes = nth !== null && away > QUEUE - PLACE / 2 && !hasSetOut(stationOf(scene), nth);
     const back = isTaken || comes ? toQueue(scene, mine, began) : null;
     if (back !== null) return back;
-    // (Of the others it is known where they are now, and no more. With little left it does not wait for them.)
-    const station = stationOf(scene);
-    const isTurn = !comes || lasts(scene) < 1 || (s.tick === began ? goesNow(station, nth, othersAt(station)) : beginsTurn(s.tick, nth));
+    // (Of the others it is known where they are now, and no more.)
+    const isTurn = !comes || (s.tick === began ? goesNow(stationOf(scene), nth, lasts(scene) < KEEPS) : beginsTurn(s.tick, nth));
     // (Another may be through sooner than it said: a wait that has begun is a short one.)
     let until = nextTurn(s.tick, mine);
     while (s.tick !== began && until < most && !isFree(until)) until = nextTurn(until, mine);

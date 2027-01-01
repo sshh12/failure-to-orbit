@@ -7,7 +7,7 @@ import type { BodyDef, DefLibrary, LaunchSiteDef, PartDef } from '@/core/contrac
 import type { FrameRef, Motion, Pose } from '@/core/contracts/frames';
 import type { CraftId, PartKey, SettlementId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { PlaceRef, PlanWorld, Resolved, SeenCraft, Strip } from '@/core/contracts/plan';
+import type { Errand, PlaceRef, PlanWorld, Resolved, SeenCraft, Strip } from '@/core/contracts/plan';
 import type { SettlementDoc, SettlementModule } from '@/core/contracts/settlement';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Booking } from '@/core/contracts/things';
@@ -68,6 +68,8 @@ export interface WorldDeps {
   craftAt(id: CraftId, tick: number): CraftAt | null;
   /** One craft of each vessel that may be within `reach` metres of a point about a body at a tick, but of the one `but` is part of. */
   about(body: string, r: Vec3, tick: number, reach: number, but: CraftId): Iterable<CraftId>;
+  /** What the goal that flies a craft, or one joined to it, does at another. Without it no goal flies anything here but the one that asks. */
+  errand?(id: CraftId): Errand | null;
   /** The town or station of that name as it stands now. */
   town(id: SettlementId): SettlementDoc | null;
   /** All towns and stations. */
@@ -428,6 +430,15 @@ export function worldOf(deps: WorldDeps): PlanWorld {
       if (left !== undefined) look(left);
       for (const other of about(s.body, s.r, s.tick, NEAR, s.craft)) look(other);
       return id;
+    },
+    around: (id, tick, reach) => {
+      const middle = craftAt(id, tick);
+      if (middle === null) return [];
+      const from = middleOf(middle);
+      return [...about(middle.body, from, tick, reach, id)].flatMap((other) => {
+        const there = craftAt(other, tick);
+        return there?.body === middle.body && v3.dist(middleOf(there), from) < reach ? [{ craft: other, errand: deps.errand?.(other) ?? null }] : [];
+      });
     },
     craft: (id, tick) => {
       const at = craftAt(id, tick);

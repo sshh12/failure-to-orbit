@@ -8,7 +8,7 @@
 import type { ActionArg, ActionDef, SetPoint, StationState } from '@/core/contracts/control';
 import type { CraftId, PartKey } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Envelope, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, TimeWish } from '@/core/contracts/plan';
+import type { Capabilities, Envelope, Errand, FlightPlan, Goal, GoalRecord, Guard, Leg, LegModel, LegOutput, PlanAnswer, PlanState, PlanView, SeenCraft, TimeWish } from '@/core/contracts/plan';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { stepsOf } from '@/core/controls/bind';
 import { v3 } from '@/core/math/vec3';
@@ -134,6 +134,7 @@ export class Flyer {
   private readonly lost = new Set<string>();
   /** Set once it has given up: why. From then on it only flies to where the craft can be left. */
   private giving: string | null = null;
+  private at: Errand | null = { to: null, docks: false, since: 0 };
   private end: End | null = null;
   private over = false;
 
@@ -180,6 +181,11 @@ export class Flyer {
   /** Why it has given up, while it still brings the craft to where it can be left. */
   get stopping(): string | null {
     return this.giving;
+  }
+
+  /** What it does at another craft, for others that come there as well. Between two legs it is what the last one was for. */
+  get errand(): Errand | null {
+    return this.at;
   }
 
   /** Where the craft is to be turned to, by the last look; null: it may point where it does. */
@@ -302,6 +308,7 @@ export class Flyer {
     if (model === undefined) throw new Error(`no leg "${leg.kind}"`);
     this.flight = { leg, law: model.fly(leg), from: tick, past: new Map() };
     this.last = { kind: leg.kind, from: tick };
+    this.at = errandOf(leg, tick, this.at);
     this.shared = this.deadline = this.rests = null;
     this.reaches = true;
     this.busy = true;
@@ -492,6 +499,12 @@ export class Flyer {
 const takenByThrust = (leg: Leg): boolean => leg.primitive === 'powered' && !NO_RETURN.has(leg.kind);
 
 const nothing = (): LegOutput => ({ channels: {}, setPoints: [], acts: [], time: null });
+
+/** (Begun again and again at the same craft, it is at that since the first time.) */
+function errandOf({ at }: Leg, tick: number, was: Errand | null): Errand | null {
+  const to = at?.kind === 'port' ? at.key.craft : at?.kind === 'craft' ? at.craft : null;
+  return typeof to === 'string' ? { to, docks: at!.kind === 'port', since: was?.to === to ? was.since : tick } : null;
+}
 
 type Line = NonNullable<GoalRecord['leg']>;
 /** The same line is the same object: whoever sends records looks no further. */
