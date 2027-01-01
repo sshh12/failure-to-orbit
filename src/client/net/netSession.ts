@@ -709,7 +709,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
     this.near = new NearSet({ towns: this.towns, frames: this.frames, policy: this.policy, defs: opts.defs, census: this.census, now: () => this.scheduler.now(), limits: this.rules.limits, clock: () => ({ serverTick: this.serverTick(), rate: this.clockNow()?.rate ?? 1 }), table: opts.link.frames, documents: this.documents, own: (ref) => this.partPlace(ref) });
     this.far = this.near;
     this.people = new PeopleSeen({
-      accountId: this.accountId, table: opts.link.frames, places: this.near.places, form: (id) => opts.defs.parts[id]?.form ?? null,
+      accountId: this.accountId, table: opts.link.frames, places: this.near.places, form: (id) => opts.defs.parts[id]?.form ?? null, rules: () => this.rules.person,
       clock: () => this.clockNow(), upNow: () => this.upNow(), now: () => this.scheduler.now(), gravity: (id, r) => this.frames.info(id).mu / (r * r),
       stands: (ref, s) => this.oneself.stands(ref, s),
     });
