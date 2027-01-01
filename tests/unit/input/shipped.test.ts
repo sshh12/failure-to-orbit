@@ -7,6 +7,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { CONDITIONS } from '@/input/hands';
 import { glassOf, joinScheme, padParts, type BoundAct, type Scheme, type SchemeMode } from '@/input/schemes';
+import { hasControlIcon } from '@/ui/touch/icons';
 import { GLASS, Player } from './player';
 
 const BUTTONS = ['south', 'east', 'west', 'north', 'leftBumper', 'rightBumper', 'leftTrigger', 'rightTrigger', 'select', 'start', 'leftStickClick', 'rightStickClick', 'dpadUp', 'dpadDown', 'dpadLeft', 'dpadRight'];
@@ -121,5 +122,10 @@ describe('every seat of the game', () => {
     }
     expect(still).toEqual([]);
     expect(pushed).toBeGreaterThan(20);
+  });
+
+  it('shows a picture of its own on every button that names one', () => {
+    const plain = places().flatMap(({ scheme, mode }) => mode.acts.filter((a) => a.icon && !hasControlIcon(a.icon)).map((a) => `${scheme.id}: ${a.icon}`));
+    expect([...new Set(plain)]).toEqual([]);
   });
 });

@@ -54,7 +54,7 @@ export function assistForces(hull: Hull, at: HullMotion, now: readonly number[],
  * The fastest rate at which something `left` away is still brought to rest by a steady `slowing`, when the tugs take their lag to
  * lay hold: the root of v^2 = 2 slowing (left - v lag).
  */
-function stoppable(left: number, slowing: number, lag: number): number {
+export function stoppable(left: number, slowing: number, lag: number): number {
   const lost = slowing * lag;
   return Math.sqrt(lost * lost + 2 * slowing * Math.max(0, left)) - lost;
 }

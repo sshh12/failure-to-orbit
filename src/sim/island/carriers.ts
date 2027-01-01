@@ -30,7 +30,9 @@ import { CONTACT_SUBSTEPS, Track } from '../frames/track';
 import { channelsOf } from '../modules';
 import { frameOf } from '../settlement/fixture';
 import { makersFor } from '../settlement/makers';
-import { type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt } from '../support/hold';
+import { placeDevices } from '../support/devices';
+import { atRest, type Burden, fallAsleep, holdOn, type Laid, landed, ride, standsAt, stock } from '../support/hold';
+import { moored } from '../support/moored';
 import { placeSet, type Stand, StepSupport } from '../support/world';
 import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../vessel';
 import { partDryMass } from '../vessel/massProps';
@@ -167,10 +169,10 @@ export function tiedTo(island: IslandImpl, v: Vessel, carrier: Rec): boolean {
  */
 const carries = (v: Vessel): boolean => !(v.crafts.length === 1 && v.crafts[0]!.parent !== null && isDebris(v));
 
-/** It is held on the body, and no blow wakes it. (What sleeps wakes, and is felt with the craft that woke it.) */
+/** It is held on the body, and no blow wakes it. (What sleeps or lies moored wakes, and is felt with the craft that woke it.) */
 export function firm(v: Vessel): boolean {
   const at = standsAt(v);
-  return at !== null && at.kind !== 'asleep';
+  return at !== null && !atRest(at);
 }
 
 const outweighs = (island: IslandImpl, under: Vessel, rider: Vessel): boolean => nominalMass(rider) * island.deps.rules.support.heavyRatio < nominalMass(under);
@@ -260,7 +262,7 @@ export function layTracks(island: IslandImpl): void {
 
 /** A member that goes its own way in the tick under way is followed through it. */
 export function beginTrack(island: IslandImpl, rec: Rec): void {
-  if (rec.vessel.hold === null && island.carrying.now.tick === island.tick) (rec.track ??= new Track()).begin(island.tick, rec.vessel);
+  if ((rec.vessel.hold === null || moored(rec.vessel)) && island.carrying.now.tick === island.tick) (rec.track ??= new Track()).begin(island.tick, rec.vessel);
 }
 
 /** What a rider is on in the end, through all that it is held on; null: something that was built, or nothing any more. */
@@ -377,7 +379,8 @@ function standOf(island: IslandImpl, rec: Rec): Stand {
       return (sub) => frames.at(ref, sub);
     });
   });
-  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, nominalMass: nominalMass(rec.vessel) };
+  const devices = parts.flatMap((p) => placeDevices(p.def, crafts[p.craft]!.craftId, p.instanceId, p.pos, p.rot));
+  const stand: Stand = { carrier: rec.slot, at: (sub) => frames.of(rec, sub), placed, devices, nominalMass: nominalMass(rec.vessel) };
   stands.set(rec, { st, stand });
   return stand;
 }
@@ -477,7 +480,7 @@ export function goesWith(island: IslandImpl, rec: Rec): Rec | null {
   const next = (r: Rec): Rec | null => (r.vessel.hold !== null ? carrierOf(island, r.vessel) : r.on);
   let on = next(rec);
   for (let k = 0; on !== null && k < DEEPEST; k++) {
-    if (on.removed || landed(on.vessel)) return null;
+    if (on.removed || stock(on.vessel)) return null;
     const under = next(on);
     if (under === null) return on;
     on = under;
@@ -679,7 +682,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
   const known: (Floor | null | undefined)[] = group.map(() => undefined);
   let loads: { from: number; to: number; load: number }[] | null = null;
   const floor = (rec: Rec, frame: Floor['frame']): Floor | null => {
-    const state = landed(rec.vessel) ? null : frames.at(frame, END);
+    const state = stock(rec.vessel) ? null : frames.at(frame, END);
     return state === null ? null : { frame, rec, state };
   };
   /** Undefined: it touches neither the ground, nor what was built, nor a deck. */
@@ -713,7 +716,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     return mover === undefined ? null : floor(mover, under.frame);
   };
   /** Itself at rest on something, so that what lies on it rests on that, however light it is. */
-  const atRest = (k: number): boolean => group[k]!.vessel.hold !== null || rested[k]! > 0;
+  const resting = (k: number): boolean => group[k]!.vessel.hold !== null || rested[k]! > 0;
   const of = (k: number, way: readonly number[]): Floor | null => {
     const had = known[k];
     if (had !== undefined) return had;
@@ -725,7 +728,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     let best = -1;
     let most = 0;
     for (const { from, to, load } of loads) {
-      if (to !== k || !(load > most) || way.includes(from) || !(atRest(from) || nominalMass(group[from]!.vessel) >= LEAST_CARRIER * nominalMass(v))) continue;
+      if (to !== k || !(load > most) || way.includes(from) || !(resting(from) || nominalMass(group[from]!.vessel) >= LEAST_CARRIER * nominalMass(v))) continue;
       best = from;
       most = load;
     }
@@ -733,7 +736,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const p = group[best]!;
     const under = of(best, [...way, k]);
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = atRest(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
+    const mine = resting(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };
@@ -887,7 +890,7 @@ export function rideOn(island: IslandImpl, rec: Rec, look: boolean): Hold | 'loo
   const mover = frames.moverOf(hold.frame)?.mover;
   if (mover === undefined) return frames.at(hold.frame, END) === null ? 'loose' : null;
   const under = mover.vessel.hold === null ? null : landed(mover.vessel) ? mover : bottomOf(island, mover.vessel);
-  const still = under === null ? null : standsAt(under.vessel);
+  const still = under === null || !stock(under.vessel) ? null : standsAt(under.vessel);
   if (still !== null) {
     const at = placeOn(island, v, under!);
     if (at === null) return null;

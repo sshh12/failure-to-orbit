@@ -17,6 +17,7 @@ import { issue, originOf } from './divisions';
 import { afterUndocked, undockPort } from './docking';
 import type { IslandImpl } from './island';
 import { adopt, afterStructureChange, type Rec } from './members';
+import { builtPart } from './fixtures';
 import { around } from './persons';
 import { envAt, environmentOf } from './reference';
 import { profilesOf, reseat, type Seat, seatFor } from './seats';
@@ -81,7 +82,7 @@ export function press(island: IslandImpl, rec: Rec, seat: Seat, action: number, 
         const i = findPart(r.vessel, key);
         if (i >= 0) return r.vessel.parts[i]!;
       }
-      return null;
+      return builtPart(island, key);
     },
     stage: () => fire(island, rec, craft, false),
     abort: () => fire(island, rec, craft, true),

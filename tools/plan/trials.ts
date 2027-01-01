@@ -17,6 +17,7 @@ import { flatTerrain } from '../../tests/unit/session/fixtures';
 import { airTrials } from './airTrials';
 import { Flight } from './flying';
 import { groundRig, standsAt } from './ground';
+import { seaTrials } from './sailing';
 
 const VEHICLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'defs', 'vehicles');
 
@@ -160,6 +161,7 @@ const WORDS: Record<Domain, string> = { air: 'fly', ground: 'drive', sea: 'sail'
 const RIGS: Partial<Record<Domain, (defs: DefLibrary, vehicle: string) => Handling>> = {
   air: flownBy,
   ground: (defs, vehicle) => groundTrials(groundRig(defs, vehicle)),
+  sea: seaTrials,
 };
 
 function flownBy(defs: DefLibrary, vehicle: string): Handling {

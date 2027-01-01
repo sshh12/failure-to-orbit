@@ -1,5 +1,6 @@
 import type { FrameRef } from './frames';
 import type { PartKey } from './ids';
+import type { ModuleDefBase } from './modules';
 import type { Quat } from '../math/quat';
 import type { Vec3 } from '../math/vec3';
 
@@ -45,6 +46,8 @@ export interface DeviceHit {
   carrier: number;
   key: PartKey;
   module: number;
+  /** What its file says of it. */
+  def: ModuleDefBase;
   /** The device's line in island axes, and the surface's velocity at its middle. */
   a: Vec3;
   b: Vec3;

@@ -7,6 +7,7 @@
  * step, a rails landing and a presentation time. Nothing remembers how a clock came to a tick.
  */
 import type { TerrainProvider } from '@/core/contracts/terrain';
+import { calmsOf } from '@/core/geo/oceanSwell';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '../bodies/bodySystem';
@@ -57,7 +58,7 @@ export class BodyFrames {
     for (const id of system.ids) {
       const info = system.body(id);
       const home = sites.length === 0 || (info.systemId !== null && homeSystems.has(info.systemId));
-      const base = bodyEnvBase(info, { home, aboveStable: null });
+      const base = bodyEnvBase(info, { home, aboveStable: null }, calmsOf(sites.filter((s) => s.bodyId === id)));
       if (base.hasTerrain) {
         // The bound of a body is the authority's (or the host's): BY PLACE where a direction is given (the trigger of the
         // regime under a member's own sub-point, the hand-over of a query, the ground ahead of a conic), the body's own

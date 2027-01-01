@@ -6,8 +6,10 @@
  * made of the clock's schedule alone, so nobody has to be told where it stands. It goes on over a change of rate to within a step or two.
  */
 import type { ClockState } from '@/core/contracts/net';
-import type { PersonBody } from '@/core/contracts/person';
+import type { Person, PersonBody, PersonMode } from '@/core/contracts/person';
+import type { Quat } from '@/core/math/quat';
 import { cutStride } from '../island/schedule';
+import { bodyOf } from './afloat';
 
 /** Steps of people in a second of real time. */
 export const STEPS_PER_SECOND = 30;
@@ -27,6 +29,12 @@ const LAMP = 2;
 /** The other bits say how badly they are hurt, in so many steps. */
 const HURT = 4;
 const HURTS = 15;
+
+/** In these somebody keeps the up they came with, whatever weighs and however the room lies. */
+const HELD: ReadonlySet<PersonMode> = new Set<PersonMode>(['float', 'ladder', 'path']);
+
+/** The axes of their body (x right, y ahead, z up), in a mode where nobody else could say which way is up for them; null: they are upright there. */
+export const attitudeOf = (p: Person): Quat | null => (HELD.has(p.mode) ? bodyOf(p) : null);
 
 /** What of somebody is seen from outside beside how they move. */
 export type Seen = Pick<PersonBody, 'helmet' | 'lamp' | 'hurt'>;

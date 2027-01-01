@@ -34,6 +34,7 @@ import type { ModuleStep } from '../modules/kind';
 import { dampRate, moveWithWater, reaction } from '../modules/reaction';
 import { CONTACT_SUBSTEPS, type Track } from '../frames/track';
 import { type Burden, fallAsleep, holdHere, laden, type Laid, landed, letGo, placeHold, rideBody } from '../support/hold';
+import { castOff, makeFast } from '../support/moored';
 import type { SupportWorld } from '../support/types';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
@@ -663,7 +664,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
 
   if (landed(vessel)) rideBody(vessel, env, dt);
   vessel.gLoad += (bearWeight(vessel, env) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
-  vessel.surface = vessel.hold!.kind === 'clamps' ? 'prelaunch' : 'landed';
+  vessel.surface = vessel.hold!.kind === 'clamps' ? 'prelaunch' : vessel.hold!.kind === 'moored' ? 'splashed' : 'landed';
   ctx.path = 'held';
 }
 
@@ -707,6 +708,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
   if (vessel.hold?.kind === 'asleep' && leversWake(vessel, st, controls)) letGo(vessel);
+  if (vessel.hold?.kind === 'moored' && castOff(vessel)) letGo(vessel);
   const channels = opts?.channel ?? null;
   if (vessel.hold !== null) {
     stepHeld(vessel, st, env, controls, lever, dt, ctx, predict, channels);
@@ -810,7 +812,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   let btx = eng.tx + act.tx;
   let bty = eng.ty + act.ty;
   let btz = eng.tz + act.tz;
-  const single = pushRuns(vessel, st, env, step, channels);
+  const single = pushRuns(vessel, st, env, step, channels, opts?.support ?? null);
   let dx = 0;
   let dy = 0;
   let dz = 0;
@@ -920,8 +922,13 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   // What is solved for with the step (../modules/reaction.ts) is known when everything else is, and is held over it like the rest.
   const { added } = st.runs;
   if (added !== null) {
-    const k = -gLocal / rLen;
-    const g = { x: k * (m[0]! * arx + m[3]! * ary + m[6]! * arz), y: k * (m[1]! * arx + m[4]! * ary + m[7]! * arz), z: k * (m[2]! * arx + m[5]! * ary + m[8]! * arz) };
+    const k = -gLocal / rLen + sp.x * sp.x + sp.y * sp.y + sp.z * sp.z;
+    const along = sp.x * arx + sp.y * ary + sp.z * arz;
+    const gx = k * arx - along * sp.x;
+    const gy = k * ary - along * sp.y;
+    const gz = k * arz - along * sp.z;
+    // (Felt on the turning body: that is the pull the water itself is at rest under.)
+    const g = { x: m[0]! * gx + m[3]! * gy + m[6]! * gz, y: m[1]! * gx + m[4]! * gy + m[7]! * gz, z: m[2]! * gx + m[5]! * gy + m[8]! * gz };
     moveWithWater(mp.mass, mp.i, added, g, { x: vax, y: vay, z: vaz }, w, { x: bfx + afx, y: bfy + afy, z: bfz + afz }, { x: btx + atx, y: bty + aty, z: btz + atz }, { x: dx, y: dy, z: dz }, dt);
     bfx += reaction.fx;
     bfy += reaction.fy;
@@ -1026,7 +1033,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     mNew = mat3.fromQuat(qNew) as number[];
     contact.anyContact = false;
     contact.maxForce = 0;
-    contact.waterSubmersion = 0;
+    contact.waterSubmersion = st.runs.afloat;
     hangRuns(vessel, st, env, step, channels);
   } else {
     // -------------------------------------------------------------- contact / buoyancy sub-steps
@@ -1117,7 +1124,7 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
     ngz = run.sumz / CONTACT_SUBSTEPS;
     contact.anyContact = run.any;
     contact.maxForce = run.maxForce;
-    contact.waterSubmersion = st.buoyVolume > 0 ? run.submerged / st.buoyVolume : 0;
+    contact.waterSubmersion = st.buoyVolume > 0 ? run.submerged / st.buoyVolume : st.runs.afloat;
   }
 
   // ------------------------------------------------------------------ write back (origin from the CoM)
@@ -1247,5 +1254,6 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   } else {
     vessel.restTimer = 0;
   }
+  if (!predict && st.runs.afloat > 0 && !(opts !== undefined && opts.groupRest === true)) makeFast(vessel, env, dt, bare?.mp ?? mp);
   return ctx;
 }
