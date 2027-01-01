@@ -297,7 +297,7 @@ const PAD_LOOK = 0.3;
 const PAD_BASELINE = 0.3;
 /** A floor that goes over the ground slower than this stands still, m/s: the arithmetic of a planet's turn is no motion. */
 const FLOOR_STILL = 1e-6;
-const under: SupportQuery = { probe: 'skid', from: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 }, reach: 0, sub: 0, baseline: PAD_BASELINE, self: -1 };
+const under: SupportQuery = { probe: 'skid', from: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 }, reach: 0, sub: 0, baseline: PAD_BASELINE, self: -1, built: true };
 const floorHit: SupportHit = { frame: { kind: 'orbit', body: '' }, gap: 0, at: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, surface: -1, wet: false, carrier: -1 };
 /** What a pad lays on the floor under it, and where. */
 const laidAt = { x: 0, y: 0, z: 0 };

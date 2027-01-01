@@ -1,6 +1,6 @@
 {
   "form": "carrier-hull",
-  "skip": ["platform-1", "platform-1-ahead", "platform-1-aft", "platform-2", "platform-2-aft", "platform-2-ahead", "platform-2-side"],
+  "skip": ["platform-1", "platform-1-ahead", "platform-1-aft", "platform-2", "platform-2-aft", "platform-2-ahead"],
   "walls": {
     "side-r-1": { "in": "panel-white", "out": "@hull" },
     "side-r-2": { "in": "panel-white", "out": "@hull" },
@@ -321,10 +321,8 @@
       { "piece": "box", "at": [-22.6186, 126.3596, 19.119999999999997], "rotDeg": [0, 0, 72.1811], "material": "steel-galv", "args": {"size": [29.2109, 0.05, 0.06]} },
       { "piece": "box", "at": [-14.8222, 150.3009, 19.119999999999997], "rotDeg": [0, 0, 74.9315], "material": "grating", "args": {"size": [20.8258, 1.15, 0.06]} },
       { "piece": "box", "at": [-15.4015, 150.4569, 19.119999999999997], "rotDeg": [0, 0, 74.9315], "material": "steel-galv", "args": {"size": [20.8258, 0.05, 0.06]} },
-      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[20.5, 86.05, 0], [22.95, 86.05, 0]], "height": 1.05} },
-      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[22.95, 88.2, 0], [22.95, 91.075, 0], [22.95, 93.95, 0], [20.5, 93.95, 0]], "height": 1.05} },
-      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[-20.6, -124.95, 0], [-23.725, -124.95, 0], [-26.85, -124.95, 0], [-26.85, -121.9583, 0], [-26.85, -118.9666, 0], [-26.85, -115.9749, 0], [-26.85, -112.9832, 0], [-26.85, -109.9915, 0], [-26.85, -106.9998, 0]], "height": 1.05} },
-      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[-26.85, -105, 0], [-26.85, -103.55, 0], [-23.675, -103.55, 0], [-20.5, -103.55, 0]], "height": 1.05} },
+      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[21.6, 86.05, 0], [22.95, 86.05, 0], [22.95, 88.6833, 0], [22.95, 91.3167, 0], [22.95, 93.95, 0], [20.5, 93.95, 0]], "height": 1.05} },
+      { "piece": "rail", "at": [0, 0, 8.5], "material": "paint-amber", "args": {"path": [[-20.6, -124.95, 0], [-23.725, -124.95, 0], [-26.85, -124.95, 0], [-26.85, -121.8929, 0], [-26.85, -118.8357, 0], [-26.85, -115.7786, 0], [-26.85, -112.7214, 0], [-26.85, -109.6643, 0], [-26.85, -106.6071, 0], [-26.85, -103.55, 0], [-24.225, -103.55, 0], [-21.6, -103.55, 0]], "height": 1.05} },
       { "piece": "box", "at": [-34, -71, 20.45], "material": "@hull", "args": {"size": [1.2, 0.6, 1.9], "chamfer": 0.02} },
       { "piece": "box", "at": [-34, -71, 22], "material": "steel-dark", "args": {"size": [4, 0.2, 1.2], "chamfer": 0.01} },
       { "piece": "box", "at": [-35.8, -71.105, 21.95], "repeat": {"count": 5, "step": [0.32, 0, 0]}, "material": "lens-white", "args": {"size": [0.22, 0.02, 0.16]} },

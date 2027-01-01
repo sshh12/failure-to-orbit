@@ -5,7 +5,9 @@
     { "id": "brake", "range": "unsigned", "bits": 8, "rest": "spring", "unmanned": "full", "group": "drive" },
     { "id": "horn", "range": "flags", "bits": 8, "flags": ["on"], "rest": "spring", "unmanned": "neutral", "group": "horn" },
     { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
-    { "id": "park", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "full", "group": "switch" }
+    { "id": "park", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "full", "group": "switch" },
+    { "id": "wheel", "range": "signed", "bits": 16, "by": "law", "rest": "spring", "unmanned": "neutral", "group": "steer" },
+    { "id": "aid", "range": "unsigned", "bits": 8, "by": "law", "rest": "spring", "unmanned": "full", "group": "drive" }
   ],
   "actions": [
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },

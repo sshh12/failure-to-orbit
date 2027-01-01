@@ -24,6 +24,7 @@ import { wakeUnsupported } from './rest';
 import { tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
+import { setUpright } from './upset';
 import { pressByHand, pressOf } from './uses';
 import { sampleAtItsStamp } from './walks';
 import { pieceOfDebris } from './welds';
@@ -186,6 +187,7 @@ function addressOf(island: IslandImpl, input: IslandInput): Rec | null {
     }
     case 'engage':
     case 'joint':
+    case 'upright':
       return island.recs.find((r) => findPart(r.vessel, input.key) >= 0) ?? null;
     case 'flow': {
       // (Between two crafts of one vessel; one that ends in a town's tank has one end here.)
@@ -361,6 +363,8 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const wrong = input.kind === 'enter' ? enterPerson(island, input.person) : input.kind === 'person' ? applyDeed(island, input.account, input.op) : moveJoint(island, target, input);
       return wrong === null ? ok : refuse(wrong);
     }
+    case 'upright':
+      return target !== null && setUpright(island, target) ? ok : refuse('It has no wheels to stand on');
     case 'fixture':
     case 'fixtureState': {
       const wrong = input.kind === 'fixture' ? takeFixture(island, input) : setFixtureState(island, input);

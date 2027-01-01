@@ -28,7 +28,7 @@
     { "pos": [0, -1.5, 0], "radius": 0.8 }
   ],
   "modules": [
-    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "power" }, "on": { "channel": "engine" } }, "cycle": "shaft", "mil": 559300, "max": 559300, "idle": 22400, "milAt": 1, "TR": 1.1, "tau": 1.2, "sfc": 1e-7, "needs": "oxygen", "fuel": "JetFuel" },
+    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "power" }, "on": { "channel": "engine" } }, "cycle": "shaft", "mil": 559300, "max": 559300, "idle": 22400, "milAt": 1, "TR": 1.1, "tau": 1.2, "sfc": 1e-7, "needs": "oxygen", "fuel": "JetFuel", "reverse": 0.45 },
     { "type": "disc", "id": "prop", "at": [0, 3.3, 0], "axis": [0, 1, 0], "radius": 1.22, "driven": "engine", "eta": 0.8, "fom": 0.72, "ctMax": 0.2, "revs": 36.667 },
     { "type": "surface", "id": "pitch", "channel": "pitch", "rate": 1.6, "bind": { "to": { "channel": "pitch" } } },
     { "type": "surface", "id": "roll", "channel": "roll", "rate": 2.5, "bind": { "to": { "channel": "roll" } } },

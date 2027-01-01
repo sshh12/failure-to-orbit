@@ -22,7 +22,7 @@ import { vesselOf } from '@/sim/settlement/anchor';
 import { standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
-import { assembleVessel, computeMassProps, dockMerge, seededCraftIds, snapPose, type Vessel } from '@/sim/vessel';
+import { assembleVessel, computeMassProps, dockMerge, seededCraftIds, snapPose, structureOf, type Vessel } from '@/sim/vessel';
 import { crewsOf } from '@/universe/access';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { Settlements, TOWN_RULES } from '@/universe/settlements';
@@ -114,7 +114,8 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
     if (!rg.u.crews.has(owner)) rg.u.account(owner);
     const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: owner, joinedTick: 0, ids: seededCraftIds() } });
     const doc: SettlementModule = { ...craftDocOf(defs, v, 0), p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
-    return { doc, bottom: standing(doc, make).box[2]! };
+    // (Its solids, or the feet and wheels it stands on.)
+    return { doc, bottom: Math.min(standing(doc, make).box[2]!, ...structureOf(v).feet.map((f) => f.z)) };
   };
   const enter = (id: string, vessel: Vessel, tick: number, clockId?: string): void => {
     // (It was never in a town: it is called what its craft is.)
