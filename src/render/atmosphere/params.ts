@@ -96,14 +96,13 @@ export interface CloudParams {
   maxTimeRate: number;
 }
 
-/** Width (m) of a pixel from which on clouds of the scale 1 are sheets. */
-const SHEET_PIXEL = 220;
-/** An eye less than this (m) above clouds of the scale 1 sees their sides: they are sheets the further from it. */
-const SHEET_RISE = 40000;
-/** Width (m) of a pixel from which on clouds are sheets for an eye `over` (m) above the roof of their shell: wider than their billows, and the more so the lower the eye; never for one under the roof. */
-export function sheetPixel(p: CloudParams, over: number): number {
+/**
+ * Width (m) of a pixel from which on clouds are sheets for an eye `over` (m) above the roof of their shell: never for one under the roof.
+ * For clouds of the scale 1 it is `pixel`; an eye less than `rise` above them sees their sides, and they are sheets the further from it.
+ */
+export function sheetPixel(p: CloudParams, over: number, pixel: number, rise: number): number {
   const scale = p.weatherScaleM / 350000;
-  return over <= 0 ? 1e30 : SHEET_PIXEL * Math.max(scale, p.lowScale) * Math.max((SHEET_RISE * scale) / over, 1);
+  return over <= 0 ? 1e30 : pixel * Math.max(scale, p.lowScale) * Math.max((rise * scale) / over, 1);
 }
 
 /** How far the shell has room for sheets over the low clouds: 0 for a shallow one, which is fog or a deck and nothing else (`sheetRoom` of the shaders). */

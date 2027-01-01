@@ -302,8 +302,9 @@ export class CloudSystem {
   private readonly shadowFilterPipeline: Tracked<GPURenderPipeline>;
   private readonly momentMipLayout: GPUBindGroupLayout;
   private readonly momentMipPipeline: Tracked<GPURenderPipeline>;
-  /** The marches of the rays that come as far as where clouds are sheets and of those that do not, each for the fine levels of quality and for the coarse ones. */
-  private readonly marchPipelines: Record<'fine' | 'coarse', Record<'bodies' | 'sheets', Tracked<GPURenderPipeline>>>;
+  /** The march of the clouds near by, for the fine levels of quality and for the coarse ones, and the clouds so far away that they are sheets. */
+  private readonly marchPipelines: Record<'fine' | 'coarse', Tracked<GPURenderPipeline>>;
+  private readonly sheetPipeline: Tracked<GPURenderPipeline>;
   /** Those of the coarse levels, created when such a level is first chosen: the fine ones draw until they are there. */
   private readonly coarsePipes: PipelineSet;
   private marchLevel: 'fine' | 'coarse' = 'fine';
@@ -429,12 +430,16 @@ export class CloudSystem {
     this.field = new CloudField(ctx, this.core, id, pipes);
     const fullscreenPipeline = (desc: FullscreenPipelineDesc): Tracked<GPURenderPipeline> => addFullscreenPipeline(pipes.add, ctx, desc);
     this.coarsePipes = new PipelineSet(this.core.shaders, `${id}, the clouds of a coarse level`, this.core.reportError);
-    const march = (set: PipelineSet, coarse: boolean): Record<'bodies' | 'sheets', Tracked<GPURenderPipeline>> => {
-      const of = (rays: 'bodies' | 'sheets'): Tracked<GPURenderPipeline> =>
-        addFullscreenPipeline(set.add, ctx, { label: `${id}.cloudMarch.${rays}${coarse ? '.coarse' : ''}`, fragment: cloudMarchFsWgsl(rays, coarse), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
-      return { bodies: of('bodies'), sheets: of('sheets') };
-    };
+    const march = (set: PipelineSet, coarse: boolean): Tracked<GPURenderPipeline> =>
+      addFullscreenPipeline(set.add, ctx, {
+        label: `${id}.cloudMarch${coarse ? '.coarse' : ''}`,
+        fragment: cloudMarchFsWgsl('bodies', coarse),
+        layouts: [this.marchLayout],
+        // (Over the sheets: what they send comes through as far as the cloud in front lets it. The distances are those of the cloud in front.)
+        targets: [{ format: 'rgba16float', blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'src-alpha' } } }, { format: 'rgba32float' }],
+      });
     this.marchPipelines = { fine: march(pipes, false), coarse: march(this.coarsePipes, true) };
+    this.sheetPipeline = fullscreenPipeline({ label: `${id}.cloudSheets`, fragment: cloudMarchFsWgsl('sheets'), layouts: [this.marchLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
     this.marchFinePipeline = fullscreenPipeline({ label: `${id}.cloudMarchFine`, fragment: cloudMarchFsWgsl('far'), layouts: [this.marchFineLayout], targets: [{ format: 'rgba16float' }, { format: 'rgba32float' }] });
     this.shadowPlaceLayout = device.createBindGroupLayout({ label: `${id}.cloudShadowPlace`, entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float')] });
     this.resolvePipeline = fullscreenPipeline({
@@ -1012,7 +1017,8 @@ export class CloudSystem {
     u.set('cloudJitter', sub[0], sub[1], (marchIndex * 0.6180339887498949) % 1);
     u.set('cloudHigh', params.highThicknessMinM, params.highThicknessMaxM, params.highOpticalDepth, params.highCoverage);
     const eye = cameraInSphereSpace(pose, def)?.altitude ?? pose.cameraAltitude;
-    u.set('cloudHigh2', params.deepCoverageStart, params.deepCoverageFull, sheetPixel(params, eye - params.topAltitude), 0);
+    const sheets = this.level('sheetPixelM', 'sheetRiseM');
+    u.set('cloudHigh2', params.deepCoverageStart, params.deepCoverageFull, sheetPixel(params, eye - params.topAltitude, sheets[0]!, sheets[1]!), 0);
     u.set('cloudDeep', params.groundAlbedo, params.ambientScale, params.multiScatterGain, 0);
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
@@ -1433,8 +1439,8 @@ export class CloudSystem {
       pass.setBindGroup(0, frame.frameBindGroup);
       pass.setBindGroup(1, this.marchGroup!);
       pass.setScissorRect(...scissorOf(bounds, this.quarterColor.size[0], this.quarterColor.size[1], 3));
-      for (const rays of this.overRoof ? (['bodies', 'sheets'] as const) : (['bodies'] as const)) {
-        pass.setPipeline(this.marchPipelines[this.marchLevel][rays].get());
+      for (const pipeline of [...(this.overRoof ? [this.sheetPipeline] : []), this.marchPipelines[this.marchLevel]]) {
+        pass.setPipeline(pipeline.get());
         pass.draw(3);
       }
       pass.end();
