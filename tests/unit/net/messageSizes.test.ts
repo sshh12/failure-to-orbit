@@ -120,7 +120,7 @@ it('what is near: 31 to 37 bytes in flight, 31 on something, and nothing while i
   expect(one({ supported: { frame: 2, px: 8_000_000, py: -9000, pz: 1, vx: 4000, vy: 1, vz: 0, attLargest: 1, qa: 100, qb: -9000, qc: 4000, tx: 0, ty: 0, tz: 9, ax: 0, ay: 1, az: 0 } })).toBeLessThanOrEqual(31);
   const told = (e: Extract<WireMessage, { type: 'nearSet' }>['entries'][number]): number => size({ type: 'nearSet', tick: TICK, entries: [e] }) - size({ type: 'nearSet', tick: TICK, entries: [] });
   expect(told({ is: 'came', what: 'vessel', id: VESSEL, vehicle: 12, revision: 300, rights: [{ owner: ACCOUNT, access: 5 }] })).toBeLessThanOrEqual(9);
-  expect(told({ is: 'rest', id: VESSEL, frame: 2, p: { x: 100, y: 2, z: 1 }, q: { x: 0, y: 0, z: 0, w: 1 } })).toBeLessThanOrEqual(19);
+  expect(told({ is: 'rest', id: VESSEL, frame: 2, p: { x: 100, y: 2, z: 1 }, q: { x: 0, y: 0, z: 0, w: 1 }, channels: null })).toBeLessThanOrEqual(19);
   expect(told({ is: 'gone', id: VESSEL })).toBeLessThanOrEqual(3);
 });
 

@@ -20,7 +20,7 @@ import type { EnterRequest } from '@/core/contracts/things';
 import type { ClientMessage, EnteredMessage, EnterQueuedMessage, ServerMessage } from '@/core/contracts/wire';
 import type { Quat } from '@/core/math/quat';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { type Attitude15, isControlFrame, NEAR_ACC_MAX, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, toAttitude15, toByte, type Transport } from '@/net';
+import { type Attitude15, isControlFrame, NEAR_ACC_MAX, NEAR_TURN_MAX, quantizePose, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, toAttitude15, toByte, type Transport } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { tickOfInstant, utOfTick } from '@/sim/clock';
 import { awaitStartTerrain, placeStart, scenarioOf, settleLanded, warmStartSurface } from '@/sim/island/start';
@@ -816,7 +816,7 @@ export class InProcessServer implements ServerHost {
         if (near || far) {
           // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1;
           // the reach is stated because a test may widen a session's.)
-          const n = this.feed.near(accountId, { reach, attitude: smallestThree, felt: (a) => toByte(a, NEAR_ACC_MAX), far });
+          const n = this.feed.near(accountId, { reach, attitude: smallestThree, felt: (a) => toByte(a, NEAR_ACC_MAX), turn: (w) => toByte(w, NEAR_TURN_MAX), far });
           if (n.frames) gate.driver.push(n.frames);
           if (n.set) gate.driver.push(n.set);
           for (const o of n.origins) gate.driver.push(o);

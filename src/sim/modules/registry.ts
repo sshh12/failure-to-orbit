@@ -178,12 +178,22 @@ export function publishModules(p: PartRuntime, out: Float64Array, tick: number):
   if (channels.length > 0) for (let m = 0; m < p.modules.length; m++) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], out, firstChannel[m]!, tick, p.def.form ?? null);
 }
 
+const shown = new WeakMap<PartRuntime, Float64Array>();
+
+/** A part that nobody steps here shows these of its channels as somebody else has them, in the order of `channelDeclsOf`; NaN: as its own modules do. */
+export function showChannels(p: PartRuntime, values: Float64Array): void {
+  shown.set(p, values);
+}
+
 /** The channels of a part as its snapshot has them, at a tick, which may lie inside one; null where there are none. Without a tick as they will be when every joint has arrived. */
 export function channelsOf(p: PartRuntime, tick = Infinity): PartChannels | null {
   const { names } = tablesOf(p.def);
   if (names.length === 0) return null;
   const values = new Float64Array(names.length);
   publishModules(p, values, tick);
+  shown.get(p)?.forEach((x, i) => {
+    if (!Number.isNaN(x)) values[i] = x;
+  });
   return { names, values };
 }
 

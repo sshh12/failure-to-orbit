@@ -6,7 +6,8 @@ import type { DefLibrary, VehicleId } from '@/core/contracts/defs';
 import type { VesselDoc } from '@/core/contracts/versions';
 import { MAX_DOCUMENT_PART_BYTES, type DocumentMessage, type WantMessage } from '@/core/contracts/wire';
 import { shownValues } from '@/sim/modules/document';
-import { revisionOf, seenIn, seenOf, type StructureDoc } from '@/sim/settlement/structure';
+import { piecesAt } from '@/sim/modules/told';
+import { joined, revisionOf, seenIn, seenOf, type StructureDoc } from '@/sim/settlement/structure';
 import { assembleVessel, type Vessel } from '@/sim/vessel';
 import { loadUnderWay } from '@/sim/vessel/branch';
 
@@ -48,6 +49,8 @@ export class Structures {
   private readonly flying = new WeakMap<Vessel, Looked>();
   private readonly resting = new WeakMap<Resting, Built>();
   private readonly asNew = new Map<VehicleId, string>();
+  /** Where the pieces of what rests stand. */
+  private readonly left = new WeakMap<Resting, Uint8Array | null>();
 
   constructor(
     private readonly defs: DefLibrary,
@@ -64,6 +67,16 @@ export class Structures {
       this.resting.set(held, (b = this.built(vesselId, seenIn(vesselId, { crafts, links, place }, this.defs))));
     }
     return b;
+  }
+
+  /** Where the moving pieces of a vessel stand, as others are told it (`piecesAt`); of one in flight at its tick. */
+  pieces(vesselId: string, tick: number): Uint8Array | null {
+    const held = this.heldAs(vesselId);
+    if (held === null) return null;
+    if (!('text' in held)) return held.parts.length === 0 ? null : piecesAt(held, tick);
+    let at = this.left.get(held);
+    if (at === undefined) this.left.set(held, (at = piecesAt(joined(vesselId, '', JSON.parse(held.text) as VesselDoc, this.defs).vessel, Infinity)));
+    return at;
   }
 
   /** The documents of the vessels that are not as new. */

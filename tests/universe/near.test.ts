@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { NearSetMessage } from '@/core/contracts/wire';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { hearPieces } from '@/sim/modules/told';
 import { FrameTable } from '@/universe/frameTable';
 import { HostMessages } from '@/universe/messages';
 import type { NearTier } from '@/universe/near';
@@ -162,6 +163,47 @@ describe('the place a session looks at', () => {
     // (Its motors have burnt out by now.)
     rg.run(2);
     expect(built(feed.near('ann', options)).size).toBe(0);
+  });
+
+  it('says where the moving pieces of a craft stand: as they move, all of them now and then, and once of a craft at rest', async () => {
+    const rg = await hostRig();
+    stand(rg, 's', 'bob', 0, 0, 300, FERRY);
+    rg.seat('bob', 's');
+    await rg.fly(0.2);
+    rg.u.connect('ann', 'ANN');
+    const feed = new HostMessages(rg.host);
+    feed.look('ann', { mode: 'follow', craft: 's' });
+    const { vessel } = rg.island('s')!.member('s')!;
+    let legs: Float64Array | null = null;
+    /** How often something was said of its legs in so many seconds, and where they were said to stand meanwhile, from 0 to 1. */
+    const listen = async (seconds: number): Promise<number[]> => {
+      const heard: number[] = [];
+      for (let k = 0; k < seconds * 20; k++) {
+        await rg.fly(0.05);
+        const said = feed.near('ann', options).near?.vessels.find((v) => v.id === 's')?.channels;
+        if (!said) continue;
+        legs = hearPieces(vessel, said, legs);
+        heard.push(legs![0]! / 255);
+      }
+      return heard;
+    };
+    const stowed = await listen(4);
+    expect(stowed.length).toBeGreaterThan(2);
+    expect(stowed.length).toBeLessThan(6);
+    expect(Math.max(...stowed)).toBe(0);
+    expect(rg.host.input('bob', { kind: 'command', vesselId: 's', command: { kind: 'legs' } })).toMatchObject({ receipt: { accepted: true, outcome: { ok: true } } });
+    const going = await listen(6);
+    expect(going.some((x) => x > 0.1 && x < 0.9)).toBe(true);
+    expect(going.at(-1)).toBe(1);
+
+    const ashore = await hostRig();
+    stand(ashore, 'p', 'owner', 0, 0, 0, FERRY);
+    await ashore.fly(0.2);
+    ashore.u.connect('ann', 'ANN');
+    const there = new HostMessages(ashore.host);
+    there.look('ann', { mode: 'follow', craft: 'p' });
+    const [rests] = there.near('ann', options).set!.entries.filter((e) => e.is === 'rest');
+    expect(hearPieces(ashore.host.vesselOf('p')!.vessel, rests!.channels!, null)).toHaveLength(1);
   });
 
   it('is told bit by bit where the line is thin, the nearest first', async () => {

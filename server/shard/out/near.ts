@@ -1,12 +1,13 @@
 /** Whatever is about the place a session looks at and not of its island: close by often, further off less often, what rests once. */
 import type { UniverseRules } from '@/core/contracts/net';
 import type { ServerMessage } from '@/core/contracts/wire';
-import { NEAR_ACC_MAX, toAttitude15, toByte, type Attitude15 } from '@/net';
+import { NEAR_ACC_MAX, NEAR_TURN_MAX, toAttitude15, toByte, type Attitude15 } from '@/net';
 import type { IslandStream, NearAttitude } from '@/universe/messages';
 import type { WantedOut } from './documents';
 import { Beat, type Out, type ShardSession } from './out';
 
 const felt = (a: number): number => toByte(a, NEAR_ACC_MAX);
+const turn = (w: number): number => toByte(w, NEAR_TURN_MAX);
 const grid: Attitude15 = { attLargest: 0, qa: 0, qb: 0, qc: 0 };
 const attitude: NearAttitude = (q) => {
   toAttitude15(q, grid);
@@ -41,7 +42,7 @@ export class NearOut implements Out {
 
   push(s: ShardSession, out: ServerMessage[]): void {
     const budget = Math.min(this.limits().downstreamBytesPerSecond, s.rates?.budget ?? Infinity);
-    const tier = this.stream.near(s.accountId, { attitude, felt, far: this.farDue, budget, pass: this.pass });
+    const tier = this.stream.near(s.accountId, { attitude, felt, turn, far: this.farDue, budget, pass: this.pass });
     // (Who it is, the frame it stands in and the orbit a sample is told against go before what uses them.)
     if (tier.frames) out.push(tier.frames);
     if (tier.set) out.push(tier.set);

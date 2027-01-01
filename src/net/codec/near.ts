@@ -6,7 +6,7 @@
  *            supported: frame u8, p 3 i24 (1 mm), v 3 i16 (1 cm/s), q 6 bytes, turn 3 i8, felt acceleration 3 i8
  *            [channels as counted bytes]
  *   nearSet  tick f64, n; per entry what u8, handle, then a vessel that came: vehicle, revision, its crafts' owners and access;
- *            a settlement: revision; what came to rest: frame u8, p 3 i24 (1 mm), q 6 bytes; what left: nothing
+ *            a settlement: revision; what came to rest: frame u8, p 3 i24 (1 mm), q 6 bytes, [channels as counted bytes]; what left: nothing
  */
 import type { NearArc, NearMessage, NearSample, NearSetMessage, NearSupported } from '@/core/contracts/wire';
 import type { Quat } from '@/core/math/quat';
@@ -30,8 +30,9 @@ const I24 = 8_388_607;
 const I16 = 32_767;
 const I8 = 127;
 const MAX_ENGINES = 256;
-/** A mask of at most 32 channels and a byte for each. */
+/** A bit for each channel and a byte for each that is said: in a sample, and of something at rest, where all of them are. */
 const MAX_CHANNEL_BYTES = 64;
+const MAX_REST_BYTES = 288;
 
 class NearSlot {
   readonly sample: NearSample = { id: '', arc: null, supported: null, flameout: false, piloted: false, channels: null };
@@ -288,11 +289,13 @@ const CAME_VESSEL = 0;
 const CAME_SETTLEMENT = 1;
 const REST = 2;
 const GONE = 3;
+/** At rest, with where its pieces stand. */
+const REST_SHOWN = 4;
 
 const nearSetEntry: Codec<Entry> = {
   min: 2,
   write(w, e) {
-    const what = e.is === 'gone' ? GONE : e.is === 'rest' ? REST : e.what === 'vessel' ? CAME_VESSEL : CAME_SETTLEMENT;
+    const what = e.is === 'gone' ? GONE : e.is === 'rest' ? (e.channels ? REST_SHOWN : REST) : e.what === 'vessel' ? CAME_VESSEL : CAME_SETTLEMENT;
     w.u8(what);
     handle.write(w, e.id);
     if (e.is === 'came') {
@@ -305,6 +308,10 @@ const nearSetEntry: Codec<Entry> = {
       writeFrameNumber(w, e.frame);
       place.write(w, e.p);
       attitude.write(w, e.q);
+      if (e.channels) {
+        check(e.channels.length <= MAX_REST_BYTES, 'nearSet.channels: too long');
+        w.blob(e.channels);
+      }
     }
   },
   read(r) {
@@ -312,7 +319,7 @@ const nearSetEntry: Codec<Entry> = {
     const id = handle.read(r);
     if (what === CAME_VESSEL) return { is: 'came', what: 'vessel', id, vehicle: r.varUint(), revision: r.varUint(), rights: rights.read(r) };
     if (what === CAME_SETTLEMENT) return { is: 'came', what: 'settlement', id, vehicle: 0, revision: r.varUint(), rights: null };
-    if (what === REST) return { is: 'rest', id, frame: readFrameNumber(r), p: place.read(r), q: attitude.read(r) };
+    if (what === REST || what === REST_SHOWN) return { is: 'rest', id, frame: readFrameNumber(r), p: place.read(r), q: attitude.read(r), channels: what === REST_SHOWN ? r.blob(MAX_REST_BYTES) : null };
     if (what !== GONE) r.fail('badEnum');
     return { is: 'gone', id };
   },
@@ -325,7 +332,7 @@ const nearSetEntry: Codec<Entry> = {
       case 1:
         return { is: 'came', what: 'settlement', id, vehicle: 0, revision, rights: null };
       case 2:
-        return { is: 'rest', id, frame: g.int(0, 63), p: place.random(g), q: attitude.random(g) };
+        return { is: 'rest', id, frame: g.int(0, 63), p: place.random(g), q: attitude.random(g), channels: g.chance(0.5) ? randomBytes(g, 40) : null };
       default:
         return { is: 'gone', id };
     }
