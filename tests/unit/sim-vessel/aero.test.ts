@@ -250,6 +250,55 @@ describe('wreckage', () => {
     expect(speed).toBeGreaterThan(0.9 * terminal);
     expect(speed).toBeLessThan(1.15 * terminal);
   });
+
+  it('a light part let go fast in the thickest air is stopped by it, and never thrown back or about', () => {
+    // As dense as the air at the ground of the densest world: a few kilograms of it are in the way of each of a light part's.
+    const env = makeEnv({ atmosphere: { rho0: 65, scaleHeight: 1e6, temperature: 700 } });
+    const thrown: string[] = [];
+    let count = 0;
+    for (const [id, def] of Object.entries(defs.parts)) {
+      if (def.dryMass > 3000) continue;
+      for (const turn of [0.3, 1.2, 2.4]) {
+        const part = emptyVessel('part', 'part', createCraft(defs.vehicles[VEHICLE]!, { craftId: 'part' }));
+        part.parts.push(createPart('part', def, 'debris'));
+        computeMassProps(part);
+        // (A car or a plane feels the air by a module that a bare part has not running.)
+        if (structureOf(part).aero.length === 0) continue;
+        part.r = { x: 0, y: env.radius + 6000, z: 0 };
+        part.v = { x: 500, y: 0, z: 0 };
+        part.q = quat.fromAxisAngle(v3.normalize({ x: 1, y: 0.4, z: 0.7 }), turn);
+        part.w = { x: 2, y: 1, z: -3 };
+        count++;
+        let most = 0;
+        run(part, env, 2, controls(), () => {
+          most = Math.max(most, v3.len(part.v));
+        });
+        const left = v3.len(part.v);
+        // (Nothing but its weight works on it beside the air: 0.1 m/s in a step.)
+        if (!(most < 501 && left < 150)) thrown.push(`${id} turned by ${turn}: up to ${most.toExponential(1)} m/s, ${left.toExponential(1)} in the end`);
+      }
+    }
+    expect(thrown).toEqual([]);
+    expect(count).toBeGreaterThan(50);
+  });
+
+  it('a lopsided piece, which turns easily about a slant axis, is stopped as well', () => {
+    const env = makeEnv({ atmosphere: { rho0: 65, scaleHeight: 1e6, temperature: 700 } });
+    for (const turn of [0, 0.3, 0.8]) {
+      const piece = emptyVessel('piece', 'piece', createCraft(defs.vehicles[VEHICLE]!, { craftId: 'piece' }));
+      for (const [id, at] of [['azimuth-interstage', 0], ['lyra-d', 3], ['lyra-d', -3]] as const) {
+        const p = createPart(`p${at}`, defs.parts[id]!, 'debris');
+        piece.parts.push({ ...p, pos: { x: at, y: at, z: at }, parent: at === 0 ? -1 : 0 });
+      }
+      computeMassProps(piece);
+      piece.r = { x: 0, y: env.radius + 6000, z: 0 };
+      piece.v = { x: 500, y: 0, z: 0 };
+      piece.q = quat.fromAxisAngle(v3.normalize({ x: 1, y: 0.4, z: 0.7 }), turn);
+      piece.w = { x: 2, y: 1, z: -3 };
+      run(piece, env, 2, controls());
+      expect(v3.len(piece.v), `turned by ${turn}`).toBeLessThan(100);
+    }
+  });
 });
 
 describe('flat plates', () => {
