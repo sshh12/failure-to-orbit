@@ -857,10 +857,10 @@ describe('a wreck through the session layer to a predicting replica: the same fl
    * rank and tells the island (`replicaLost`), whose next outcome of that member is the WHOLE member. WHAT A
    * REPLICA SEES OF IT: the piece steps alone a little longer and is then put where the server has it, a
    * correction of a piece. NOT A REVERSAL, not a resync, and never a state form applied to a member that missed
-   * the one before it. The falling stack on a link of 3 kB a second with no burst and no reserve.
+   * the one before it. The falling stack on a link of 2 kB a second with no burst and no reserve.
    */
   it('A WRECK ON A LINK THAT CANNOT CARRY IT (no burst, no reserve): members are let go and told whole; no state form is given after one that was not, the last outcome of every member arrives, every operation that is no outcome arrives in the island\'s order, AND THE REPLICA COUNTS NO REVERSAL AND ASKS NO RESYNC; never the pilot\'s own craft while another member\'s forms wait', async () => {
-    const f = await fly(defs, { kind: 'pad', limits: { downstreamBytesPerSecond: 3_000, downstreamBurstSeconds: 0 }, watchS: 12 });
+    const f = await fly(defs, { kind: 'pad', limits: { downstreamBytesPerSecond: 2_000, downstreamBurstSeconds: 0 }, watchS: 12 });
     const ownGoneTick = ownGoneTickOf(f);
     const p = proofOf(f, ownGoneTick - 1);
     lines.push(lineOf('THE STACK FALLS BACK ON A LINK WITH NO BURST AND NO RESERVE: MEMBERS ARE LET GO', f, p));
