@@ -101,7 +101,7 @@ import { controlProfiles, placesOf } from '@/sim/control/stations';
 import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import type { Vessel } from '@/sim/vessel';
+import { launchedCraftId, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
@@ -1289,6 +1289,9 @@ export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind'];
       return { kind: 'undocked', text: left && from ? `${left} undocked from ${from}` : `${left ?? name} undocked`, vesselIds: [...stayed, ...e.newVesselIds] };
     }
     case 'collision': {
+      // A piece of the ship's own that brushes her and breaks nothing is part of her parting, and no news.
+      const launched = (id: string): string[] => pieces(id).flatMap((p) => u.vessels.get(p)?.crafts ?? []).map((c) => launchedCraftId(c.craftId));
+      if (e.partsDestroyed.length === 0 && launched(e.otherVesselId).some((c) => launched(e.vesselId).includes(c))) return null;
       // (An island tells of a collision from either side: two ships make one line.)
       const other = ship(e.otherVesselId);
       if (other !== null && e.otherVesselId < e.vesselId) return null;

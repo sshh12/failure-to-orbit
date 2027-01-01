@@ -291,22 +291,23 @@ export function depart(island: IslandImpl, rec: Rec, reason: Departure['reason']
 
 /**
  * A vessel a member brought into being: it flies on with the sample of the vessel it left, and the two are a
- * NASCENT PAIR until they are clear, born as `origin` says (`NascentOrigin`). Two pieces the same member brought into
- * being in one tick are a nascent pair too: born of an undock when both were, of a separation otherwise.
+ * NASCENT PAIR until they are clear, born as `origin` says (`NascentOrigin`). What the parent was still parting from, the
+ * new one is too (an engine that breaks off in the ring it was sliding out of is no stranger to the ring), and two made in
+ * one tick part by hardware when one of them does.
  */
-export function adopt(island: IslandImpl, vessel: Vessel, parent: Rec, origin: NascentOrigin = 'separation'): Rec {
+export function adopt(island: IslandImpl, vessel: Vessel, parent: Rec, origin: NascentOrigin = 'undock'): Rec {
   const rec = newRec(island, vessel, { bornTick: island.tick });
   insert(island, rec);
   if (island.recordOps && island.mode === 'authoritative' && island.hook === island.pass) island.bornSince.push({ child: rec, parent });
   sunToEnv(island, rec);
   island.report.arrivals.push({ vesselId: vessel.id, fromVesselId: parent.vessel.id });
-  for (const other of island.report.arrivals) {
-    if (other.fromVesselId !== parent.vessel.id || other.vesselId === vessel.id) continue;
-    const withParent = orderedPair(parent.vessel.id, other.vesselId);
-    const theirs = island.nascentPairs.find((p) => p.a === withParent.a && p.b === withParent.b)?.origin ?? 'separation';
-    island.nascentPairs.push({ ...orderedPair(other.vesselId, vessel.id), origin: origin === 'undock' && theirs === 'undock' ? 'undock' : 'separation' });
+  const own = parent.vessel.id;
+  const twins = new Set(island.report.arrivals.filter((a) => a.fromVesselId === own).map((a) => a.vesselId));
+  for (const p of island.nascentPairs.filter((q) => q.a === own || q.b === own)) {
+    const other = p.a === own ? p.b : p.a;
+    island.nascentPairs.push({ ...orderedPair(other, vessel.id), origin: origin === 'separation' && twins.has(other) ? origin : p.origin });
   }
-  island.nascentPairs.push({ ...orderedPair(parent.vessel.id, vessel.id), origin });
+  island.nascentPairs.push({ ...orderedPair(own, vessel.id), origin });
   return rec;
 }
 

@@ -165,8 +165,6 @@ export class IslandImpl implements Island {
    * steps).
    */
   readonly toldAtTick = new Set<Rec>();
-  /** Vessels the collisions of the step under way made when their vessels' steps were over: not stepped in this tick. Empty between steps. */
-  readonly late = new Set<Vessel>();
   /** A predicting island's nascent pairs as they stood before its own upkeep of the latest control tick (not state): see `settleNascent`. */
   nascentBefore: { tick: number; pairs: NascentPair[]; born: NascentPair[] } | null = null;
   /** The groups that took the sub-stepped path together since the last control tick (authoritative, `recordOps`; not state). */
@@ -340,7 +338,6 @@ export class IslandImpl implements Island {
     this.report = emptyReport();
     this.carried = emptyReport();
     this.outcomes.clear();
-    this.late.clear();
     this.nascentBefore = null;
     this.contactGroups.length = 0;
     this.shadows.clear();

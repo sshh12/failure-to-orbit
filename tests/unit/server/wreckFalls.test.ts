@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createCraft, structureOf, type Vessel } from '@/sim/vessel';
 import { createPart, emptyVessel } from '@/sim/vessel/assemble';
@@ -27,6 +28,8 @@ async function falling(slope: number, pieces: { at: Vec3; v: Vec3 }[]): Promise<
   const tick = Math.ceil(await rig.liveTick());
   const ship = orbiter(defs, 'ship', 7, mu, radius + 14_000);
   ship.v = v3.scale(v3.normalize({ x: -1, y: slope, z: 0 }), 1600);
+  // (Nose first: a part that breaks off ahead of the capsule would be driven into her, and what has no capsule is nobody's ship.)
+  ship.q = quat.fromTo({ x: 0, y: 1, z: 0 }, v3.normalize(ship.v));
   host.enter(ship, 'earth', tick);
   const def = defs.parts['azimuth-payload-adapter']!;
   pieces.forEach(({ at, v }, k) => {

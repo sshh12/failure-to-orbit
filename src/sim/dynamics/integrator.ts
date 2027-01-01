@@ -17,6 +17,7 @@
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { SurfaceDef } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { FrameState } from '@/core/contracts/frames';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { SUPPORT_RULES, type SupportRules } from '@/core/contracts/support';
@@ -690,6 +691,9 @@ function takeStep(vessel: Vessel, env: VesselEnvironment, controls: ControlInput
   vessel.age += dt;
   vessel.stepCount++;
   processPending(vessel, dt, ctx);
+  // From here on nothing leaves the vessel but by what the step does to it, and that is known when it has moved: at the end of the step.
+  ctx.early = ctx.spawned.length;
+  ctx.ut = Math.round((env.ut + dt) * TICKS_PER_SECOND) / TICKS_PER_SECOND;
   if (vessel.destroyed || vessel.parts.length === 0) return ctx;
   carryLoads(vessel, env.ut);
   const st = structureOf(vessel);

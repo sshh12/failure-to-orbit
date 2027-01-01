@@ -176,9 +176,9 @@ const isPort = (p: Vessel['parts'][number]): boolean => p.def.modules.some((m) =
 
 export interface PairPass {
   /**
-   * `nascent`: the two vessels are A NASCENT PAIR BORN OF AN UNDOCK (a docked link between their ports was let go and
+   * `nascent`: the two vessels are A NASCENT PAIR BORN OF AN UNDOCK OR A BREAK (a docked link between their ports was let go and
    * they have not been clear of each other since: `IslandImpl.nascentPairs`; a pair born of a separation of one craft's
-   * hardware or of a break is never asked about, `pairGroups` says why), and the number is the depth D their
+   * hardware is never asked about, `pairGroups` says why), and the number is the depth D their
    * parts may stand in each other (the rules' `nascentClearance`). THE RULE OF SUCH A PAIR, by pairs of pieces, made
    * again from the tick's state like everything the pass holds (it needs no memory of the parting):
    *  - a pair of pieces is NO CONTACT while it stands anywhere between apart and D inside each other (the parts

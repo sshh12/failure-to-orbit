@@ -127,7 +127,6 @@ export function step(island: IslandImpl): AdvanceReport {
   // The explosions of the step reach the other members now that each of them is at the new tick.
   for (let k = 0; k < island.blasts.length; k++) blast(island, island.blasts[k]!.source, island.blasts[k]!.events, island.blasts[k]!.pieces, true);
   island.blasts.length = 0;
-  island.late.clear();
   if (island.shadows.size > 0) stepShadows(island, ut0, dt);
   island.midStep = false;
   island.pass.settle(island.tick);
@@ -331,12 +330,11 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   if (res.events.length > 0) queueBlast(island, rec, res.events, res.spawned);
   const outcomes = island.recordOps && island.mode === 'authoritative' ? thresholdOutcomes(res.events, pre, v) : null;
   let divided: Rec[] | null = null;
-  for (const s of res.spawned) {
-    const child = adopt(island, s, rec, originOf(s, res.events));
-    // A piece a collision made came into being when the step was over (`collide`): it IS at the new tick, and is
-    // not stepped in this one. Every other new vessel left its parent inside the parent's step, and takes its own.
-    if (island.late.has(s)) child.bornTick = island.tick + 1;
-    else born.push(child);
+  for (const [k, s] of res.spawned.entries()) {
+    const child = adopt(island, s, rec, k < res.early! ? originOf(s, res.events) : 'undock');
+    // What left before the member moved takes its own step. What a load, heat or a blow broke off it is at the new tick already.
+    if (k < res.early!) born.push(child);
+    else child.bornTick = island.tick + 1;
     // What a threshold outcome brought into being is sent whole too: the replica's pieces come from a state held at its limits.
     if (outcomes && outcomes.length > 0 && !island.outcomes.has(child)) island.outcomes.set(child, []);
     (divided ??= []).push(child);

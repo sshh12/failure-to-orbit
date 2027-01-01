@@ -68,7 +68,7 @@ const INPUT_KINDS: readonly IslandInput['kind'][] = ['controls', 'act', 'enter',
 /** Channels a profile may have: more is no sample. */
 const MOST_CHANNELS = 32;
 /** The births of a nascent pair in the order of their byte. */
-const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
+const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock', 'met'];
 /** Of a joint that was sent somewhere, one that something is in the way of, and one that goes on. */
 const MET = ['', 'halt', 'stop', 'go'] as const;
 type PathArg = Extract<ActionArg, { kind: 'path' }>;
@@ -483,7 +483,7 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
   for (const p of island.nascentPairs) {
     wStr(b, p.a);
     wStr(b, p.b);
-    b.u8(indexIn(ORIGINS, p.origin, 'nascent origin'));
+    b.u8(indexIn(ORIGINS, form === 'replicated' && p.origin === 'met' ? 'undock' : p.origin, 'nascent origin'));
   }
   b.uint(island.clearingPairs.length);
   for (const p of island.clearingPairs) {
@@ -610,7 +610,7 @@ export type IslandForm = 'authoritative' | 'replicated';
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
  *    (`thresholdWatch()`): nothing a replica steps by (a replica's `following()` is false).
- * And of the island's own items, what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
+ * And of the island's own items, that a blow has reached a nascent pair ('met'), what the pair pass remembers of the contacts, and when a collision was last told: a replica solves
  * those alone in which one feels nothing of the other (`deckContacts`), and tells none.
  */
 export const AUTHORITATIVE_ONLY: { readonly thresholdWatch: boolean } = { thresholdWatch: false };

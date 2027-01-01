@@ -820,13 +820,14 @@ export interface PairRef {
 }
 
 /**
- * HOW A NASCENT PAIR WAS BORN (the lead's decision of 2026-12-07 on the review's finding 3):
- * 'separation' - one craft's own hardware parted it (a decoupler, a fairing's jettison, a stage's drop) or a break
- * did (a joint that failed, a collision, a blast); 'undock' - a docked link between two ports was let go (the
- * command, a stage action that undocks, a link that broke), whoever owns the two sides. A pair of an island read from
- * a version-1 or version-2 blob is a 'separation', which is what every nascent pair was treated as then.
+ * HOW A NASCENT PAIR WAS BORN. 'separation' - a craft's own hardware parted it (a decoupler, a fairing's jettison, a stage's
+ * drop): it is made to slide out of what it is in, and the two do not touch until they are clear. 'undock' - the two lay against
+ * each other and were let go where they lay: a docked link (by command, by a stage action, broken), or whatever a load, heat,
+ * a blow or a blast broke. They are looked at part by part from the start: what is broken off falls on the ship and not through it.
+ * 'met' - an 'undock' that a blow has reached since: for the contacts an ordinary pair, for all else nascent until it is clear.
+ * The authoritative island's alone: a replica solves no such contact, and has it as the 'undock' it was.
  */
-export type NascentOrigin = 'separation' | 'undock';
+export type NascentOrigin = 'separation' | 'undock' | 'met';
 
 /** A pair born overlapping (`Island.nascentPairs`), with how it was born. */
 export interface NascentPair extends PairRef {

@@ -56,13 +56,13 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
   const nascent = island.nascentPairs.length > 0 ? new Map(island.nascentPairs.map((p) => [key(p.a, p.b), p.origin])) : null;
   const clearing = island.clearingPairs.length > 0 ? new Set(island.clearingPairs.map((p) => key(p.a, p.b))) : null;
   // A NASCENT PAIR, BY HOW IT WAS BORN:
-  //  - BORN OF A SEPARATION of one craft's own hardware or of a break (a decoupler, a fairing's jettison, a stage's drop,
-  //    a joint that failed): SKIPPED WHOLE until the two are clear. Separation hardware (hinges,
+  //  - BORN OF A SEPARATION of one craft's own hardware (a decoupler, a fairing's jettison, a stage's drop):
+  //    SKIPPED WHOLE until the two are clear. Separation hardware (hinges,
   //    rails, springs, an interstage's guide) is not modelled as shapes: the pieces' shapes interpenetrate at the birth
   //    by design (the panels' feet on the stage's face, a bell in its interstage), and the hardware's effect is the
   //    staging's impulses. (A stack under thrust drives its face into the feet of the fairing it jettisons exactly as a
   //    ferry under thrust is driven into the station she left: no rule of motion tells the two apart, the birth does.)
-  //  - BORN OF AN UNDOCK (a port's release, whoever owns the two sides): LOOKED AT BY THE PASS, BY PAIRS OF PARTS
+  //  - BORN OF AN UNDOCK (a port's release, whoever owns the two sides) OR OF A BREAK: LOOKED AT BY THE PASS, BY PAIRS OF PARTS
   //    (`PairPass.regime`). Docked ports mate face to face and nothing is nested, so a part of one driven into the
   //    other is one craft driven through another (skipped whole, a craft that undocked with its engine burning would fly
   //    through the vessel it left).
@@ -85,7 +85,8 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
       const born = origin === 'undock';
       // (What is tied down on the other moves with it.)
       if (tiedTo(island, a.vessel, b) || tiedTo(island, b.vessel, a)) continue;
-      const under = unfeeling(island, a, b);
+      // (Nor is a pair that is listed a deck to either: `decksNear` leaves it out.)
+      const under = origin !== undefined ? null : unfeeling(island, a, b);
       // (What is held for good is met as a wall by all who meet it: nothing is ever solved with it.)
       if (!born && under !== null && firm(under.vessel)) continue;
       // A pair in soft capture takes the sub-stepped path whatever its colliders say: the pass holds the constraint there.
@@ -114,7 +115,7 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
   // nascent partner is within that reach; a slower touch moves no point of it by the depth in a tick, and the
   // nascent pair is the pass's at the next tick by its own state (a staging's pieces that brush each other as they
   // part do not draw the craft onto the sub-stepped path: the stagings take the step they took). In id order.
-  // A NASCENT PAIR A BLOW REACHES IN WHICH NOTHING STANDS DEEPER THAN THE DEPTH IS NO LONGER NASCENT: it is an ordinary
+  // A NASCENT PAIR A BLOW REACHES IN WHICH NOTHING STANDS DEEPER THAN THE DEPTH IS MET: for the contacts it is an ordinary
   // pair from this tick, as it would be had the two been clear once (`clearNascent`). What its exemption was for - two
   // pieces that part where they were joined - is over, and a load the blow drives through one into the other could
   // press a nascent pair past the band and have it dropped as born there (`bornIn`, src/sim/contact/pass.ts); an
@@ -135,7 +136,7 @@ export function pairGroups(island: IslandImpl): (Map<Rec, Rec[]> & { pairs: [Rec
       const apart = v3.dist(a.vessel.r, b.vessel.r) - collidersOf(a.vessel).radius - collidersOf(b.vessel).radius;
       if (apart > reach + motionBound(a.vessel, b.vessel) * PHYSICS_DT) continue;
       if (vesselClearance(a.vessel, b.vessel) >= -depth) {
-        island.nascentPairs = island.nascentPairs.filter((p) => !(p.a === a.vessel.id && p.b === b.vessel.id));
+        island.nascentPairs = island.nascentPairs.map((p) => (p.a === a.vessel.id && p.b === b.vessel.id ? { ...p, origin: 'met' } : p));
         if (island.pass.regime(a, b, island.tick) !== 'contact') continue;
       } else island.pass.nascent(a.vessel.id, b.vessel.id, island.tick, depth);
       pairs.push([a, b]);
