@@ -1337,7 +1337,7 @@ fn cloudMarchNear(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, phas
           deepHit = select(0.0, den.deep, den.known > 0.99);
           fineness = 0.1 * dt;
           sinceSurface = 0.0;
-          seek = select(12, 4, cloudCoarse());
+          seek = 12;
           continue;
         }
         // (Not between two ordinary steps among clouds of a few pixels: a ray along the horizon meets dozens of edges.)
@@ -1417,25 +1417,34 @@ fn cloudMarchNear(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, phas
 }
 `;
 
-/** The whole ray of an eye over the clouds, and of one that is not: there nothing is a sheet, and a march that does not hold the code for them is the faster by what its registers take. */
+/**
+ * The rays of a picture go to two marches: to one those that come as far as where clouds are sheets, to the other the rest. That one does
+ * not hold the code of the sheets, and is the faster by a quarter for what its registers do not hold.
+ */
+const CLOUD_REACH_WGSL = /* wgsl */ `
+/// How far from the eye (m) the clouds of a ray become sheets.
+fn cloudSheetsFrom(xi: f32, pixelAngle: f32) -> f32 { return sheetFrom(pixelAngle) * mix(0.8, 1.25, xi); }
+/// Where along the ray (m, from where it enters the air) the clouds' roof is over it.
+fn cloudShellSpan(ray: AtmoRay) -> vec2f { return atmoRaySphere(ray.r, ray.h - atmo.cloudShell.w, ray.mu, atmo.cloudShell.y); }
+/// Whether it comes as far, still under their roof.
+fn cloudMeetsSheets(ray: AtmoRay, tFar: f32, tScene: f32) -> bool {
+  let shell = cloudShellSpan(ray);
+  return ray.len > 0.0 && shell.y > max(shell.x, 0.0) && tFar < min(ray.t0 + shell.y, tScene);
+}
+`;
 const CLOUD_BOTH_WGSL = /* wgsl */ `
-/// The clouds of a ray: marched as far as their shapes can be seen, and as sheets from there on when the eye is above them.
+${CLOUD_REACH_WGSL}
+fn cloudMine(ray: AtmoRay, tFar: f32, tScene: f32) -> bool { return cloudMeetsSheets(ray, tFar, tScene); }
+/// The clouds of a ray: marched as far as their shapes can be seen, and as sheets from there on.
 fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> CloudRay {
   let ray = atmoRay(bi, d);
-  let tFar = sheetFrom(pixelAngle) * mix(0.8, 1.25, xi);
-  let sheets = ray.len > 0.0 && tFar < min(ray.t0 + ray.len, tScene);
+  let tFar = cloudSheetsFrom(xi, pixelAngle);
   var near: CloudRay;
   near.color = vec4f(0.0, 0.0, 0.0, 1.0);
   near.geom = vec3f(3.0e38);
-  var march = true;
-  if (sheets) {
-    let shell = atmoRaySphere(ray.r, ray.h - atmo.cloudShell.w, ray.mu, atmo.cloudShell.y);
-    if (shell.y <= shell.x || shell.y <= 0.0) { return near; }
-    march = tFar > ray.t0 + shell.x;
-  }
   let phase = cloudPhases(dot(d, frame.bodies[bi].sunDir.xyz));
-  if (march) { near = cloudMarchNear(bi, d, select(tScene, tFar, sheets), xi, pixelAngle, phase, sheetFrom(pixelAngle)); }
-  if (!sheets || near.color.a <= 0.0) { return near; }
+  if (tFar > ray.t0 + cloudShellSpan(ray).x) { near = cloudMarchNear(bi, d, tFar, xi, pixelAngle, phase, sheetFrom(pixelAngle)); }
+  if (near.color.a <= 0.0) { return near; }
   let far = cloudSheets(bi, d, ray, tFar, tScene, pixelAngle, phase);
   if (far.geom.z > 1.0e37) { return near; }
   if (near.geom.z > 1.0e37) { return far; }
@@ -1452,9 +1461,12 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> Cl
   return o;
 }
 `;
-const CLOUD_BELOW_WGSL = /* wgsl */ `
+const CLOUD_BODIES_WGSL = /* wgsl */ `
+${CLOUD_REACH_WGSL}
+/// (A hair more than the rest: no ray may fall between the two. The other march is drawn over this one.)
+fn cloudMine(ray: AtmoRay, tFar: f32, tScene: f32) -> bool { return !cloudMeetsSheets(ray, 1.001 * tFar, tScene); }
 fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> CloudRay {
-  return cloudMarchNear(bi, d, tScene, xi, pixelAngle, cloudPhases(dot(d, frame.bodies[bi].sunDir.xyz)), 1.0e30);
+  return cloudMarchNear(bi, d, tScene, xi, pixelAngle, cloudPhases(dot(d, frame.bodies[bi].sunDir.xyz)), sheetFrom(pixelAngle));
 }
 `;
 
@@ -1495,13 +1507,14 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32) -> Cl
  *                     in between (the same two-stream form).
  * The sun's colour is the transmittance table at the sample (red tops at the terminator).
  *
+ * 'bodies' and 'sheets': the two marches that share the rays of a picture (CLOUD_REACH_WGSL).
  * 'far': up to four rays per FULL-resolution pixel of the rectangle `atmo.tile` (binding 7 =
  * 'scene.depth'; a rotated grid inside the pixel) into tile targets: the cloud layer of a planet seen from
  * afar (see marchFsWgsl), where every cloud is a sheet. No temporal filter stands behind this path, so the
  * pixel is anti-aliased here.
  */
-export function cloudMarchFsWgsl(eye: 'below' | 'above' | 'far', coarse = false): string {
-  const fine = eye === 'far';
+export function cloudMarchFsWgsl(rays: 'bodies' | 'sheets' | 'far', coarse = false): string {
+  const fine = rays === 'far';
   return /* wgsl */ `
 ${fine ? cloudHeader() : cloudHeader(coarse)}
 @group(1) @binding(4) var transLut: texture_2d_array<f32>;
@@ -1537,9 +1550,9 @@ struct CloudRay {
   geom: vec3f,    // begin, end, opacity-weighted mean distance from the eye (3.0e38 = no cloud)
 }
 
-${eye === 'below' ? '' : CLOUD_SHEET_RAY_WGSL}
+${rays === 'bodies' ? '' : CLOUD_SHEET_RAY_WGSL}
 ${fine ? '' : cloudNearWgsl(coarse)}
-${fine ? '' : eye === 'below' ? CLOUD_BELOW_WGSL : CLOUD_BOTH_WGSL}
+${fine ? '' : rays === 'bodies' ? CLOUD_BODIES_WGSL : CLOUD_BOTH_WGSL}
 @fragment fn fs(in: FullscreenOut) -> CloudMarchOut {
   var o: CloudMarchOut;
   o.color = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -1582,7 +1595,12 @@ ${
   // Step phase: blue noise over the marched pixels, advanced by the golden ratio with every march of a pixel. (The
   // tile stays where it is: moved from frame to frame, it would make a pixel's phases random numbers.)
   let xi = fract(textureLoad(blueNoiseTex, vec2i(in.position.xy) % 64, 0).y + atmo.cloudJitter.z + 0.25 * f32(atmo.layers.w));
-  let ray = cloudMarchRay(bi, rayDir / len, sceneZ * len, xi, atmo.cloudMarch.w);
+  let d = rayDir / len;
+  if (!cloudMine(atmoRay(bi, d), cloudSheetsFrom(xi, atmo.cloudMarch.w), sceneZ * len)) {
+    discard;
+    return o;
+  }
+  let ray = cloudMarchRay(bi, d, sceneZ * len, xi, atmo.cloudMarch.w);
   o.color = vec4f(writeHdr(ray.color.rgb), ray.color.a);
   // (Without a cloud: how far the ray looked.)
   o.depth = vec4f(ray.geom, 0.0);
