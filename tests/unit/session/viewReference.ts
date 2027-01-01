@@ -99,9 +99,14 @@ export function blocksOf(s: SimSnapshot): Record<ViewBlock, string> {
 
 const controls = (c: Partial<ControlInputs> = {}): ControlInputs => ({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0, ...c });
 
-/** Samples per scenario; the first scenario takes `extra` more, so that the whole drive has exactly 200. */
+/**
+ * Samples per scenario; one takes `EXTRA` more, ten seconds of thrust apart, so that the whole drive has exactly 200. It is one
+ * out of the air: the air's numbers go through `Math.pow`, whose last bit is the machine's own, and the longer a craft climbs in
+ * it the surer that bit shows in how she turns.
+ */
 const PER_SCENARIO = 22;
-const EXTRA_FIRST = 2;
+const EXTRA = 2;
+const EXTRA_OF: (typeof VIEW_SCENARIOS)[number] = 'qa-leo';
 
 /** Drive one scenario and return its samples. Every call does the same thing: the drive has no input but the library. */
 export async function driveScenario(defs: DefLibrary, scenarioId: string, extra: number, values?: ViewValues[]): Promise<ViewSample[]> {
@@ -193,7 +198,7 @@ export async function driveScenario(defs: DefLibrary, scenarioId: string, extra:
 /** `values`, when given, receives the body list and the navball of every state beside its hashes (the comparison by value of a library with other bodies). */
 export async function driveAll(defs: DefLibrary, values?: ViewValues[]): Promise<ViewSample[]> {
   const out: ViewSample[] = [];
-  for (let i = 0; i < VIEW_SCENARIOS.length; i++) out.push(...(await driveScenario(defs, VIEW_SCENARIOS[i]!, i === 0 ? EXTRA_FIRST : 0, values)));
+  for (const id of VIEW_SCENARIOS) out.push(...(await driveScenario(defs, id, id === EXTRA_OF ? EXTRA : 0, values)));
   return out;
 }
 

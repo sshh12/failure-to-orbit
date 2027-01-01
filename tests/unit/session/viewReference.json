@@ -508,52 +508,6 @@
    }
   },
   {
-   "scenario": "lunar-direct",
-   "at": "extra 0",
-   "kind": "peek",
-   "myTick": 112589003234,
-   "vessels": 2,
-   "blocks": {
-    "clock": "f2d2f3697daeb9c2",
-    "frame": "cc6cab0d9c50f00b",
-    "session": "5c662d34afc71c7a",
-    "bodies": "f12f6f82a1661353",
-    "activeVessel": "bc767a3d8e5d99f8",
-    "otherVessels": "376450f007e11d6f",
-    "controls": "a515377149803b15",
-    "navball": "a2a1f759fb1d71cb",
-    "readouts": "bbeeb6800f0f289b",
-    "staging": "b73df130994214ca",
-    "patches": "c6dcba5292d47c7c",
-    "nodes": "a29f5ecc07eace02",
-    "events": "2aacb8f47a7b6023",
-    "milestones": "ad4497703a71a5be"
-   }
-  },
-  {
-   "scenario": "lunar-direct",
-   "at": "extra 1",
-   "kind": "peek",
-   "myTick": 112589003834,
-   "vessels": 2,
-   "blocks": {
-    "clock": "48ed4efe4de4355c",
-    "frame": "cc6cab0d9c50f00b",
-    "session": "5c662d34afc71c7a",
-    "bodies": "c8d52aa5dcbe7768",
-    "activeVessel": "0e2c68c597c52f49",
-    "otherVessels": "f9feec624509a127",
-    "controls": "1b30aaa88a12ae50",
-    "navball": "3d5a6390ec688a7b",
-    "readouts": "d0fde96b0514a1ff",
-    "staging": "309810d44f7928cd",
-    "patches": "ca862c86dfb82081",
-    "nodes": "a29f5ecc07eace02",
-    "events": "2aacb8f47a7b6023",
-    "milestones": "ad4497703a71a5be"
-   }
-  },
-  {
    "scenario": "qa-leo",
    "at": "start",
    "kind": "peek",
@@ -1056,6 +1010,52 @@
     "patches": "05448aa729eea3e9",
     "nodes": "a29f5ecc07eace02",
     "events": "a80748555e6a8f9f",
+    "milestones": "a29f5ecc07eace02"
+   }
+  },
+  {
+   "scenario": "qa-leo",
+   "at": "extra 0",
+   "kind": "peek",
+   "myTick": 112589113157,
+   "vessels": 2,
+   "blocks": {
+    "clock": "ff9332f73668c777",
+    "frame": "cc6cab0d9c50f00b",
+    "session": "a16d4165ae2c3839",
+    "bodies": "40114bde6a309b3d",
+    "activeVessel": "ad3d5913fad94963",
+    "otherVessels": "2808955a7230abe4",
+    "controls": "868d1c009aa54970",
+    "navball": "f98cac57585f0221",
+    "readouts": "7daa9a4b003d5a69",
+    "staging": "48f7ede67954f987",
+    "patches": "df7beae5a7f728c1",
+    "nodes": "a29f5ecc07eace02",
+    "events": "a29f5ecc07eace02",
+    "milestones": "a29f5ecc07eace02"
+   }
+  },
+  {
+   "scenario": "qa-leo",
+   "at": "extra 1",
+   "kind": "peek",
+   "myTick": 112589113757,
+   "vessels": 2,
+   "blocks": {
+    "clock": "0c35402241a9dfd4",
+    "frame": "cc6cab0d9c50f00b",
+    "session": "a16d4165ae2c3839",
+    "bodies": "5f9263aae21e0496",
+    "activeVessel": "b2773eb113b2cc40",
+    "otherVessels": "36b7d44d47340240",
+    "controls": "46e8e3a96387c513",
+    "navball": "dd7f99e994ea9d62",
+    "readouts": "5b1599be54c514c8",
+    "staging": "f498e09de6654e1d",
+    "patches": "02c1954e499aa556",
+    "nodes": "a29f5ecc07eace02",
+    "events": "a29f5ecc07eace02",
     "milestones": "a29f5ecc07eace02"
    }
   },
