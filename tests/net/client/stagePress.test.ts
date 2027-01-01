@@ -152,6 +152,25 @@ describe('throttle up and Space', () => {
   }, 600_000);
 });
 
+it('the throttle alone begins the count of her pad, and closed again ends it, though the line breaks as it is moved', async () => {
+  const wrong: string[] = [];
+  for (let seed = 500; seed < 500 + PRESSES; seed++) {
+    const p = await onThePad(seed);
+    const range = () => p.world.server.u.padStates('ka-lae').find((x) => x.padId === 'lc-8')!.range;
+    await p.world.run(p.rnd() * 10);
+    for (const [key, then] of [['throttleFull', 'count'], ['throttleCut', 'open']] as const) {
+      p.press(0, key);
+      await p.world.run(0.05);
+      p.bot.socket.disconnect();
+      // (It is back after about a second, and says again what it had said.)
+      await p.world.run(3);
+      if (range() !== then) wrong.push(`${seed} (${LINES[seed % LINES.length]!}) after ${key}: ${range()}`);
+    }
+    for (const b of p.world.bots) b.session.dispose();
+  }
+  expect(wrong).toEqual([]);
+}, 600_000);
+
 it('Space with the throttle closed says that the clamps held, and the stage can be fired again', async () => {
   const p = await onThePad(1);
   p.press(0, 'stage');
