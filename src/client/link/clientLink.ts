@@ -132,8 +132,7 @@ export class ClientLink {
     this.scheduler = o.scheduler;
     this.stores = o.stores;
     this.census = o.census ?? new ClientCensus();
-    // (The player's own body is the flight's: it reads the message itself.)
-    this.people = new People({ accountId: this.accountId, ownKey: () => undefined });
+    this.people = new People(this.accountId);
     this.crews = new Crews({
       me: this.accountId,
       callsignOf: (id) => this.census.callsignOf(id) ?? this.stores.roster.get().find((e) => e.accountId === id)?.callsign ?? null,
@@ -386,6 +385,7 @@ export class ClientLink {
     yield* this.origins.values();
     const entries = [...this.near.values()].flatMap((n) => [n.came, n.rest]).filter((e) => e !== null);
     if (entries.length > 0) yield { type: 'nearSet', tick: this.nearTick, entries };
+    yield* this.people.said();
     if (this.seat !== null) yield this.seat;
   }
 

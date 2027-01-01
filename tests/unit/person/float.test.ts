@@ -367,10 +367,10 @@ describe('in orbit', () => {
 
   it('the picture is seen with their own eyes: ahead is where they look, and nothing jumps when the weight goes', () => {
     const { island, ann } = space(v3.new(0, 0, 1000), 'free', { mode: 'stand', pitch: -9000 });
-    const me = new Oneself({ accountId: 'ann', defs: s.defs, frames: new BodyFrames(s.system, s.deps.terrain), homes: null as never, rules: () => RULES, island: () => island, aside: () => null, before: () => null, entry: () => null, callsignOf: () => null });
+    const me = new Oneself({ accountId: 'ann', defs: s.defs, frames: new BodyFrames(s.system, s.deps.terrain), homes: null as never, town: () => null, rules: () => RULES, island: () => island, aside: () => null, before: () => null, entry: () => null, callsignOf: () => null });
     const picture = { bodies: [{ id: 'earth', rRoot: v3.zero(), qFixedToRoot: quat.identity(), muLocal: 0 }], vessels: [], frame: { origin: { bodyId: 'earth' } } } as unknown as SimSnapshot;
     const look = (): { p: Vec3; ahead: Vec3; up: Vec3 } => {
-      const { p, q } = me.viewer(picture, me.people(picture, 0))!.eyeRoot;
+      const { p, q } = me.viewer(picture, me.body(picture, 0))!.eyeRoot;
       return { p, ahead: quat.rotate(q, v3.new(0, 0, -1)), up: quat.rotate(q, v3.unitY()) };
     };
     const standing = look();
@@ -379,7 +379,7 @@ describe('in orbit', () => {
     expect(v3.dist(floating.p, standing.p)).toBeLessThan(1e-3);
     expect(v3.angle(floating.ahead, standing.ahead) / DEG).toBeLessThan(0.1);
     expect(v3.angle(floating.up, standing.up) / DEG).toBeLessThan(0.1);
-    const [body] = me.people(picture, 0);
+    const body = me.body(picture, 0);
     expect(v3.angle(quat.rotate(body!.poseRoot.q, v3.unitX()), facing(ann())) / DEG).toBeLessThan(0.1);
     expect(v3.angle(quat.rotate(body!.q!, v3.unitX()), facing(ann())) / DEG).toBeLessThan(0.1);
   });

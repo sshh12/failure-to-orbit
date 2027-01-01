@@ -66,11 +66,17 @@ export function turnUpTo(p: Person, up: Vec3): void {
   if (p.q !== null) setBody(p, quat.mul(quat.fromTo(p.up, up), p.q));
 }
 
+/** The chest over the soles, m. */
+const CHEST = 1;
+
 /** How far over their soles the place of somebody is, m: they are told by their hips while they are afloat. */
 export const hipsOver = ({ q }: Pick<Person, 'q'>): number => (q === null ? 0 : HIPS);
 
 /** Where the soles are of anybody, for whoever puts them on their feet again. */
 export const solesOf = (p: Pick<Person, 'p' | 'q' | 'up'>): Vec3 => v3.addScaled(p.p, p.up, -hipsOver(p));
+
+/** Where the chest is of anybody, which says what room they are in: the soles are on a sill, or on a room's very edge, as often as over it. */
+export const chestOf = (p: Pick<Person, 'p' | 'q' | 'up'>): Vec3 => v3.addScaled(p.p, p.up, CHEST - hipsOver(p));
 
 /** Where the eyes are of somebody who holds no station. */
 export const eyeOf = (p: Person, rules: PersonRules): Vec3 => v3.addScaled(p.p, p.up, rules.size.eye - hipsOver(p));

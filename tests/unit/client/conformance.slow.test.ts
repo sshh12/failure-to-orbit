@@ -71,6 +71,7 @@ const DIFFERENCES: readonly Difference[] = [
   { path: /^standing$/, only: ['pad', 'ascent'], reason: 'what stands in the world and is no vessel (ships on their routes, vehicles on their stands): the world of the lobby has it, a session of one is alone in its own' },
   { path: /^vessels\[\]\.crafts\[\]\.ownerId$/, reason: 'a craft of the lobby has an owner (the account it was entered for); the craft of a session of one has none' },
   { path: /^vessels\[\]\.helm\.(accountId|callsign)$/, reason: 'the account that flies: of the lobby there, the one pilot of a session of one here' },
+  { path: /^people$/, reason: 'who is about is told by the server (nobody, here): a session of one has no people and does not state the field' },
   { path: /^terrain\.pending$/, only: ['pad'], reason: 'a request for ground in flight at the instant of the snapshot: the two sessions asked their terrain at different instants' },
   { path: /^(vessels\[\]\.crafts\[\]\.)?staging\.stages\[\]\.(twr|deltaVNow)$/, within: 1e-12, reason: 'the stage figures are worked out when the stage list is first read, at the tick of that read (the seat, half a second after the start, against the start): the propellant of that tick, the last digits' },
   {
