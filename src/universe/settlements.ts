@@ -25,6 +25,7 @@ import { clamp, RAD } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { mayUse } from '@/core/rights';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
+import type { ReachInput } from '@/sim/assembly/types';
 import { type AdvanceReport, IslandEnv } from '@/sim/island';
 import { makeOrbit } from '@/sim/orbit';
 import { hipsOver } from '@/sim/person/afloat';
@@ -34,7 +35,7 @@ import { applyChange } from '@/sim/settlement/change';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { bears, decide, filledByDock, found, mayScrap, placeUnder, SETTLEMENT_RULES, struck, townAt, type Bystander, type Decidable, type Facts, type Flyer, type Someone } from '@/sim/settlement/ops';
-import { advanceTo, asFilled, carryOver, jointAt, newState, openness, setDrive, type Town } from '@/sim/settlement/state';
+import { advanceTo, asFilled, carryOver, jointAt, newState, openness, setDrive, townReach, type Town } from '@/sim/settlement/state';
 import { partAt, townFrom } from '@/sim/settlement/town';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { standsAt } from '@/sim/support/hold';
@@ -1024,6 +1025,12 @@ export class Settlements implements Settled {
   hasRoom(bodyId: string, p: Vec3): boolean {
     const { person } = this.u.rules;
     return !person || !blocked(onFeet(person, p), this.modulesNear(bodyId, p, person.size.h));
+  }
+
+  rooms(craft: CraftId): ReachInput | null {
+    const on = this.u.carriers.of(craft);
+    const inside = on?.kind === 'settlement' ? this.inside(on.settlement) : null;
+    return inside && townReach(inside.town, inside.state, 'air', this.u.up);
   }
 
   /** Where a part of a module is, or one moving piece of it, now. */

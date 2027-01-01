@@ -161,7 +161,7 @@ describe('what is in the way on the ground is told by its shape', () => {
     const room = standing(moduleOfClass('room', 'room-1', 'crew'), makersOf());
     const s = y.spot(0);
     const module = { name: 'Room 1', p: v3.addScaled(s.p, s.up, 0.05 - room.box[2]!), q: s.q, solid: room };
-    y.rg.host.settled = { near: () => [module], frame: () => null };
+    y.rg.host.settled = { near: () => [module], frame: () => null, rooms: () => null };
     return { ...y, edge: room.box[4]! };
   }
 

@@ -30,6 +30,8 @@ class Scene {
   /** Where the server had somebody at the end of a step, by their name and the tick. */
   private readonly true = new Map<string, Vec3>();
   private readonly shown: { key: string; p: Vec3 }[] = [];
+  /** Where on the ground the server had somebody, step by step. */
+  private readonly ways = new Map<string, Vec3[]>();
 
   private constructor(readonly world: World<ShardRig>) {}
 
@@ -51,9 +53,26 @@ class Scene {
 
   async run(seconds: number, until?: () => boolean): Promise<void> {
     await this.world.run(seconds, () => {
-      for (const { island } of this.world.server.host.islands.values()) for (const { person } of island.persons) this.true.set(stepOf(person, island.tick), { ...person.p });
+      for (const { island } of this.world.server.host.islands.values()) for (const { person } of island.persons) {
+        const key = stepOf(person, island.tick);
+        if (!this.true.has(key) && person.frame.kind === 'body') this.ways.set(person.account, [...(this.ways.get(person.account) ?? []), { ...person.p }]);
+        this.true.set(key, { ...person.p });
+      }
       return until?.() ?? false;
     });
+  }
+
+  /** How far a place on the ground is from the way the server had somebody go in the last second, m. */
+  beside(who: string, p: Vec3): number {
+    const way = this.ways.get(who)!.slice(-31);
+    return Math.min(
+      ...way.map((b, i) => {
+        const a = way[Math.max(0, i - 1)]!;
+        const d = v3.sub(b, a);
+        const l = v3.lenSq(d);
+        return v3.dist(p, v3.addScaled(a, d, l === 0 ? 0 : Math.max(0, Math.min(1, v3.dot(v3.sub(p, a), d) / l))));
+      }),
+    );
   }
 
   /** The furthest that somebody was drawn on their own page from where the server had them, m, and how many steps were compared. */
@@ -155,6 +174,54 @@ it('two pages without a ship stand, walk, meet, take a wheel, are where they wer
   expect(server.host.islands.size).toBe(0);
   for (const { bot } of [ann, bob]) bot.session.dispose();
 });
+
+// (Up to a kilometre apart they are in one island, and beyond it each in their own.)
+for (const { where, place, islands, within } of [
+  { where: 'beside each other', place: 'quay', islands: 1, within: 0.01 },
+  { where: 'a kilometre apart, in an island of their own each', place: 'meadow', islands: 2, within: 0.05 },
+]) {
+  it(`two pages see each other walk, turn and stop where the server has them, ${where}`, async () => {
+    const g = await Scene.new();
+    const [ann, bob] = [g.page('ann'), g.page('bob')];
+    await g.come(ann, QUAY);
+    await g.come(bob, { kind: 'place', place });
+    await g.run(1);
+    expect(g.world.server.host.islands.size).toBe(islands);
+    const seen = new Map<string, { off: number; way: number; last: Vec3 | null; pictures: number }>();
+    for (const [{ bot }, name] of [[ann, 'bob'], [bob, 'ann']] as const) {
+      const x = { off: 0, way: 0, last: null as Vec3 | null, pictures: 0 };
+      seen.set(name, x);
+      const before = bot.onFrame;
+      bot.onFrame = (s, b) => {
+        before?.(s, b);
+        expect(s.people!.map((p) => [p.id, p.own]).sort()).toEqual([['ann', name === 'bob'], ['bob', name === 'ann']]);
+        const p = groundOf(s, other(s)!);
+        x.off = Math.max(x.off, g.beside(name, p));
+        x.way += x.last === null ? 0 : v3.dist(p, x.last);
+        x.last = p;
+        x.pictures++;
+      };
+    }
+    ann.feet.go(1);
+    bob.feet.go(0.5, 0.5, 9000);
+    await g.run(2);
+    ann.feet.go(1, 0, 20_000);
+    bob.feet.go(0);
+    await g.run(1);
+    bob.feet.go(1, 0, TURN / 2);
+    await g.run(2);
+    ann.feet.go(0);
+    bob.feet.go(0);
+    await g.run(2);
+    for (const [name, { off, way, pictures }] of seen) {
+      console.log(`${where}: ${name} went ${way.toFixed(1)} m in ${pictures} pictures of the other page, at most ${(off * 1000).toFixed(1)} mm off their way`);
+      expect(pictures, name).toBeGreaterThan(300);
+      expect(way, name).toBeGreaterThan(2);
+      expect(off, name).toBeLessThan(within);
+    }
+    for (const { bot } of [ann, bob]) bot.session.dispose();
+  }, 120_000);
+}
 
 it('a page whose player only rides along gets them up again, and says why when a press comes to nothing', async () => {
   const g = await Scene.new();

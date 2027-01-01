@@ -235,6 +235,12 @@ stand or sit and what their hands do; the page has no way in for a watcher yet (
 keeps to it within the rules. Each
 session has a budget of bytes; when it is short, what is far waits. Each part of what a session is told is a file of `server/shard/out`.
 
+**Who is about** on foot or in a seat is said once, with every seat they take and leave; where they are is said in the frame of what
+carries them, often near by, less often further off, once a second while they rest. Their places count their own steps, thirty a second of
+real time at any rate of the clock (`src/sim/person/presence.ts`): nobody walks a thousand times as fast because the ship's time does. They
+are drawn a moment in the past, on the deck as it is drawn now, so their feet do not slide. Of whoever is in a room that no open door leads
+out of, only those aboard are told. One's own body on foot is said whole, once a second, against what the page foresaw.
+
 **A lost link.** The page draws on for a moment, then holds the picture where things were last seen and says so; no lever is sent and
 no autopilot of the page steers by it. It tries again every two seconds while the seat is held. When the link is back the picture goes to
 the island the server sends, backwards too if the server's clock stood. The server meanwhile releases an absent pilot's stick; a ship whose

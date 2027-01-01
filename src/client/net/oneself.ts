@@ -1,9 +1,11 @@
 /**
  * THE PLACE THE PLAYER HAS, on foot or at a station, as the page's own island has it: what the hands do there, and what the picture says
- * of who looks and of everybody in that island. All of it is read from the replica, so whoever walks is seen where they are put.
+ * of who looks and of their own body. All of it is read from the replica, so whoever walks is seen where they are put. How the others
+ * in that island walk the replica does not know: they are drawn as the server tells of them (./people.ts).
  */
 import type { ActionArg, Controls, Offer } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { FormDef, PartChannels } from '@/core/contracts/form';
 import type { FrameRef, Pose } from '@/core/contracts/frames';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Person, PersonRules } from '@/core/contracts/person';
@@ -18,30 +20,31 @@ import { CONTROL_TICKS } from '@/sim/clock';
 import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { type BodyFrames, cutStride, frameIn, type Island } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
-import { hipsOver } from '@/sim/person/afloat';
+import { chestOf, hipsOver } from '@/sim/person/afloat';
 import { sameFrame } from '@/sim/person/frames';
 import { facing } from '@/sim/person/heading';
 import { stationOf } from '@/sim/person/hold';
+import { STEPS_PER_SECOND } from '@/sim/person/presence';
 import { STEP_ANGLE, TURN, turned } from '@/sim/person/turns';
 import type { Homes } from '@/sim/world/homes';
 import type { PersonEntry } from '../link/people';
 import type { BodyOffset } from './personRing';
+import type { Stood } from './towns';
 
-/** A person takes so many steps a second, whatever the rate of the clock. */
-const STEPS_PER_SECOND = 30;
 /** What a hand can do from a seat is looked at so often, in ticks; on foot with every step. */
 const SEATED_EVERY = TICKS_PER_SECOND / 4;
 /** Under this, m/s^2, nothing is felt that says where down is. */
 const FELT = 0.4;
-/** The chest over the soles, m. */
-const CHEST = 1;
-const NOBODY: readonly PersonSnapshot[] = [];
+
+type PartRef = Extract<FrameRef, { kind: 'part' }>;
 
 export interface OneselfHost {
   readonly accountId: string;
   readonly defs: DefLibrary;
   readonly frames: BodyFrames;
   readonly homes: Homes;
+  /** A part of a module of a town at a tick; null: it is of no town here. */
+  town(ref: PartRef, tick: number): Stood | null;
   /** The rules people move by; absent where nobody walks. */
   rules(): PersonRules | undefined;
   island(): Island | null;
@@ -58,6 +61,14 @@ export interface Place {
   station: number;
   vesselId: string;
   profile: Profile;
+}
+
+/** A part that stands on a body, in the axes of the picture. */
+export interface Stand {
+  body: string;
+  pose: Pose;
+  form: FormDef | null;
+  channels: PartChannels | null;
 }
 
 export const by = (a: Pose, b: Pose): Pose => ({ p: v3.add(a.p, quat.rotate(a.q, b.p)), q: quat.mul(a.q, b.q) });
@@ -133,31 +144,26 @@ export class Oneself {
 
   // ------------------------------------------------------------------------------------------------------------ the picture
 
-  /** Everybody in the island, where the replica has them; `lag`: how far before its tick the picture stands, s. */
-  people(s: SimSnapshot, lag: number): readonly PersonSnapshot[] {
+  /** The player's own body, where the replica has it; `lag`: how far before its tick the picture stands, s. Null: nobody foresees it. */
+  body(s: SimSnapshot, lag: number): PersonSnapshot | null {
     const island = this.h.island();
-    if (island === null || island.persons.length === 0) return NOBODY;
-    return island.persons.flatMap(({ person }) => this.somebody(person as Person, island, s, lag) ?? []);
-  }
-
-  private somebody(person: Person, island: Island, s: SimSnapshot, lag: number): PersonSnapshot | null {
-    const own = person.account === this.h.accountId;
-    const root = this.rootOf(person.frame, s);
-    if (root === null) return null;
-    const { p, ahead, up, heading, pitch } = this.stance(person, island, lag, own);
+    const person = island?.person(this.h.accountId)?.person as Person | undefined;
+    const root = person === undefined ? null : this.rootOf(person.frame, s);
+    if (island === null || person === undefined || root === null) return null;
+    const { p, ahead, up, heading, pitch } = this.stance(person, island, lag);
     const pose: Pose = { p, q: quat.fromBasis(ahead, v3.cross(up, ahead), up) };
     const poseRoot = by(root, pose);
     const entry = this.h.entry(person.id);
     const { helmet, lamp, tool, hurt, suit } = person.body;
     const seat = person.mode === 'station' ? person.hold : null;
     return {
-      id: person.id, name: entry?.name ?? this.h.callsignOf(person.account) ?? '', own, mode: person.mode, frame: person.frame, poseRoot, velocity: { ...person.v }, look: entry?.look ?? {}, suit, helmet, heading, pitch,
+      id: person.id, name: entry?.name ?? this.h.callsignOf(person.account) ?? '', own: true, mode: person.mode, frame: person.frame, poseRoot, velocity: { ...person.v }, look: entry?.look ?? {}, suit, helmet, heading, pitch,
       q: person.q && { ...pose.q }, felt: quat.rotateInv(poseRoot.q, this.feltAt(person.frame, poseRoot.p, s)), hold: person.hold && { ...person.hold }, station: seat && { key: seat.key, station: seat.item }, lamp, tool, hurt,
     };
   }
 
-  /** Where somebody is drawn in their frame: on from their last step, as far as the picture is past it. */
-  private stance(person: Person, island: Island, lag: number, own: boolean): { p: Vec3; ahead: Vec3; up: Vec3; heading: number; pitch: number } {
+  /** Where they are drawn in their frame: on from their last step, as far as the picture is past it. */
+  private stance(person: Person, island: Island, lag: number): { p: Vec3; ahead: Vec3; up: Vec3; heading: number; pitch: number } {
     const { up } = person;
     if (person.mode === 'station' && person.hold !== null) {
       const def = this.stationDef(person.frame, person.hold.item, island);
@@ -168,13 +174,13 @@ export class Oneself {
     }
     const stride = cutStride(island.rate);
     const steps = (island.tick % stride) / stride - (lag * TICKS_PER_SECOND) / stride;
-    const before = own && (person.mode === 'path' || person.mode === 'ladder') ? this.h.before(island.tick) : null;
+    const before = person.mode === 'path' || person.mode === 'ladder' ? this.h.before(island.tick) : null;
     // (By a timed way nothing says how fast they go: they are drawn between their last two steps.)
     let p = before !== null && sameFrame(before.frame, person.frame) ? v3.lerp(before.p, person.p, Math.max(0, steps)) : v3.addScaled(person.p, person.v, steps / STEPS_PER_SECOND);
-    const aside = own ? this.h.aside(island.tick) : null;
+    const aside = this.h.aside(island.tick);
     if (aside !== null) p = v3.add(p, aside.move);
     // One's own look is the hand's of this very moment.
-    const hands = own && this.zero !== null ? this.handsLook() : null;
+    const hands = this.zero !== null ? this.handsLook() : null;
     const look = hands === null ? person : { ...person, seenTurn: hands.turn };
     const pitch = hands === null ? person.pitch : Math.max(-32767, Math.min(32767, person.pitch + 2 * turned(person.seenTilt, hands.tilt)));
     let ahead = facing(look);
@@ -191,12 +197,11 @@ export class Oneself {
     return { turn: at('turn'), tilt: at('tilt') };
   }
 
-  /** Who looks, in the picture `s` with its people; null: the player has no place in the island. */
-  viewer(s: SimSnapshot, people: readonly PersonSnapshot[]): ViewerSnapshot | null {
+  /** Who looks, in the picture `s` with their own body as it is in it; null: the player has no place in the island. */
+  viewer(s: SimSnapshot, me: PersonSnapshot | null): ViewerSnapshot | null {
     const island = this.h.island();
     if (island === null) return null;
     const seat = island.seatOf(this.h.accountId);
-    const me = people.find((x) => x.own) ?? null;
     const person = me === null ? null : (island.person(this.h.accountId)!.person as Person);
     if (person === null && seat?.part == null) return null;
     const frame: FrameRef = person?.frame ?? { kind: 'part', craft: seat!.part!.craft, part: seat!.part!.part };
@@ -267,10 +272,13 @@ export class Oneself {
     const { frame } = person;
     if (frame.kind !== 'part') return null;
     const vessel = s.vessels.find((v) => v.crafts.some((c) => c.id === frame.craft));
-    const from = vessel === undefined ? null : this.rootOf(frame, s);
-    if (vessel === undefined || from === null) return null;
-    // (By the chest: the soles are on a sill as often as over it.)
-    const chest = by(from, { p: v3.addScaled(person.p, person.up, CHEST - hipsOver(person)), q: quat.identity() }).p;
+    const from = this.rootOf(frame, s);
+    if (from === null) return null;
+    const chest = by(from, { p: chestOf(person), q: quat.identity() }).p;
+    if (vessel === undefined) {
+      const on = this.stands(frame, s);
+      return (on?.form && on.form.zones.length > 0 && zoneAt(on.form, quat.rotateInv(on.pose.q, v3.sub(chest, on.pose.p)), on.channels)) || null;
+    }
     for (const part of vessel.parts) {
       const form = part.craftId === frame.craft ? this.h.defs.parts[part.def]?.form : undefined;
       if (!form || form.zones.length === 0) continue;
@@ -281,7 +289,21 @@ export class Oneself {
     return null;
   }
 
-  /** Where a frame is in the axes of the picture, a thing at home too; null: it is not to be seen from here. */
+  /** A part of something that is no vessel of the picture: of a town, or of a thing at home. Null: there is none here. */
+  stands(ref: PartRef, s: SimSnapshot): Stand | null {
+    const tick = s.ut * TICKS_PER_SECOND;
+    const on = this.h.town(ref, tick) ?? this.atHome(ref, tick);
+    const ground = on && s.bodies.find((x) => x.id === on.body);
+    return on && ground ? { body: on.body, pose: by({ p: ground.rRoot, q: ground.qFixedToRoot }, on.at), form: on.part.def.form ?? null, channels: on.channels } : null;
+  }
+
+  private atHome(ref: PartRef, tick: number): Stood | null {
+    const home = this.h.homes.at(ref.craft, tick);
+    const part = home && this.h.homes.built(ref.craft)?.parts.find((p) => p.instanceId === ref.part);
+    return home && part ? { body: home.body, at: by(home, { p: part.pos, q: part.rot }), part, channels: channelsOf(part) } : null;
+  }
+
+  /** Where a frame is in the axes of the picture, a town and a thing at home too; null: it is not to be seen from here. */
   rootOf(ref: FrameRef, s: SimSnapshot): Pose | null {
     if (ref.kind !== 'part') {
       const b = s.bodies.find((x) => x.id === ref.body);
@@ -294,13 +316,10 @@ export class Oneself {
       const form = this.h.defs.parts[seen.def]?.form;
       return ref.joint !== undefined && form?.joints.some((j) => j.id === ref.joint) ? by(at, jointPose(form, ref.joint, seen.channels ?? null, atRest())) : at;
     }
-    const home = this.h.homes.at(ref.craft, s.ut * TICKS_PER_SECOND);
-    const ground = home && s.bodies.find((x) => x.id === home.body);
-    const part = home && this.h.homes.built(ref.craft)?.parts.find((p) => p.instanceId === ref.part);
-    if (!home || !ground || !part) return null;
-    const at = by({ p: ground.rRoot, q: ground.qFixedToRoot }, by(home, { p: part.pos, q: part.rot }));
-    const { form } = part.def;
-    return ref.joint !== undefined && form?.joints.some((j) => j.id === ref.joint) ? by(at, jointPose(form, ref.joint, channelsOf(part), atRest())) : at;
+    const on = this.stands(ref, s);
+    if (on === null) return null;
+    const { pose, form, channels } = on;
+    return ref.joint !== undefined && form?.joints.some((j) => j.id === ref.joint) ? by(pose, jointPose(form, ref.joint, channels, atRest())) : pose;
   }
 
   /** What a body feels at a place, m/s^2, both in the axes of the picture: the push of what carries them, else their weight. */
@@ -312,7 +331,7 @@ export class Oneself {
       if (v3.len(push) > FELT) return push;
       if (vessel.translationMode === 'rails') return v3.zero();
     }
-    const bodyId = vessel?.bodyId ?? (ref.kind === 'body' ? ref.body : this.h.homes.at(ref.craft, s.ut * TICKS_PER_SECOND)?.body);
+    const bodyId = vessel?.bodyId ?? (ref.kind === 'body' ? ref.body : this.stands(ref, s)?.body);
     const body = s.bodies.find((b) => b.id === bodyId);
     if (body === undefined) return v3.zero();
     const out = v3.sub(at, body.rRoot);

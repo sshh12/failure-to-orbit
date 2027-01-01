@@ -4,10 +4,10 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FrameRef } from '@/core/contracts/frames';
-import { TICKS_PER_SECOND } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Person } from '@/core/contracts/person';
 import type { SettlementChange, SettlementDoc, SettlementModule, SettlementState } from '@/core/contracts/settlement';
-import type { StandingSnapshot } from '@/core/contracts/viewer';
+import type { PersonSnapshot, StandingSnapshot } from '@/core/contracts/viewer';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { personRulesOf } from '@/core/defs/controls';
 import { jointPose } from '@/core/form/pose';
@@ -19,6 +19,7 @@ import { Documents } from '@/client/net';
 import { Towns } from '@/client/net/towns';
 import { utOfTick } from '@/sim/clock';
 import { BodyFrames, type Island } from '@/sim/island';
+import { encodePerson } from '@/sim/person/codec';
 import { sinCos } from '@/sim/person/turns';
 import { uprightIn } from '@/sim/person/heading';
 import { bodyOf, standing } from '@/sim/settlement/build';
@@ -33,7 +34,7 @@ import type { ShardSession } from '../../../server/shard/out/out';
 import { islandAt, loadLibrary, setup, TICK0, type Setup } from '../../unit/sim-island/helpers';
 import { lander, LAT, LON, siteOn, type Site } from '../../unit/sim-island/town';
 import { moduleOfClass } from '../../unit/settlement/kit';
-import { come, type Hands, Line, personOf } from './harness/onFoot';
+import { come, type Hands, Line, personOf, somebody } from './harness/onFoot';
 import { makeShardRig, type ShardRig } from './harness/shard';
 import { type Bot, library, profileOf, World } from './harness/world';
 
@@ -83,7 +84,8 @@ class Visit {
   private constructor(readonly world: World<ShardRig>, readonly bot: Bot) {}
 
   static async at(x: number, y: number, height: number, v: Vec3, ...docs: SettlementDoc[]): Promise<Visit> {
-    const world = await World.on({ scenario: 'qa-powered-descent', defs: await library() }, makeShardRig);
+    const defs = await library();
+    const world = await World.on({ scenario: 'qa-powered-descent', defs, rules: { ...DEFAULT_UNIVERSE_RULES, person: personRulesOf(defs) } }, makeShardRig);
     await world.server.start();
     const visit = new Visit(world, world.addBot(PILOT, profileOf('rtt150')));
     const line = visit.bot.line as unknown as { receive(m: ServerMessage): void };
@@ -225,6 +227,35 @@ describe('what a page has of a town', () => {
     expect(v3.dist(there.p, rest.p)).toBeCloseTo(v3.len(v3.add(shut, v3.scale(v3.normalize(v3.sub(leaf()!, shut)), open!))), 3);
     // Nothing else of the town is another thing for it.
     visit.standing.filter((x) => x.craft !== door.craft).forEach((x, i) => expect(x.channels).toBe(others[i]));
+  }, 120_000);
+
+  it('has people in it: who is in a room is seen standing on its floor once its door is open, and no more when it is shut', async () => {
+    const visit = await Visit.at(25, 0, 1, v3.zero(), townOf(block(0, 0, 5, 2, 0.6)));
+    await visit.world.run(2);
+    const { host, u } = visit.world.server;
+    const key = { craft: 'm3', part: 'hull' };
+    const p = { x: 0, y: 0, z: FLOOR + 0.02 };
+    const { values: _hands, ...who } = { ...somebody({ kind: 'part', ...key }, p, v3.unitZ()), id: 'bob', account: 'bob' };
+    u.account('bob');
+    u.persons.set('bob', { doc: { ...who, format: 1, name: 'Bob', look: {}, clockId: u.live.id, tick: u.liveTick(), upMs: u.up, home: null }, island: null, goneUpMs: null });
+    const h = host.islandOfMember('lander')!;
+    host.rouse(h);
+    expect(h.island.applyInput({ kind: 'enter', person: encodePerson({ ...who, values: [] }), tick: h.island.tick, accountId: 'host', seq: 0 } as never)).toMatchObject({ accepted: true });
+    const bob = (): PersonSnapshot | undefined => visit.bot.last!.people!.find((x) => x.id === 'bob');
+    await visit.world.run(2);
+    expect(bob()).toBeUndefined();
+    const door = (to: 'open' | 'shut'): void => void expect(visit.towns.order(TOWN, { op: 'drive', key: { craft: 'm3', part: 'a' }, joint: 'door', to, by: 'ben' })).toMatchObject({ ok: true });
+    door('open');
+    await visit.world.run(5);
+    expect(bob()).toMatchObject({ name: 'Bob', own: false, mode: 'stand', frame: { kind: 'part', ...key } });
+    const room = visit.towns.frame({ kind: 'part', ...key })!;
+    const body = visit.bot.last!.bodies.find((b) => b.id === MOON)!;
+    const { p: at, q } = bob()!.poseRoot;
+    expect(v3.dist(quat.rotateInv(body.qFixedToRoot, v3.sub(at, body.rRoot)), v3.add(room.p, quat.rotate(room.q, h.island.person('bob')!.person.p)))).toBeLessThan(1e-3);
+    expect(v3.angle(quat.rotateInv(body.qFixedToRoot, quat.rotate(q, v3.unitZ())), quat.rotate(room.q, v3.unitZ())) / DEG).toBeLessThan(0.1);
+    door('shut');
+    await visit.world.run(5);
+    expect(bob()).toBeUndefined();
   }, 120_000);
 
   it('grows by a module that is set down while the page looks on, and she stands against that as well', async () => {
