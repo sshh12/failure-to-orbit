@@ -547,7 +547,7 @@ describe('the planner', () => {
       const a = plan(high, both, world(), goal, 0);
       expect(a.ok && a.plan.legs.some((l) => l.kind === 'cruise')).toBe(false);
     }
-    expect(why(low, plane, { kind: 'dock', with: { kind: 'craft', craft: HOST } })).toBe('On its wings it can fly somewhere, circle and land, and nothing else.');
+    expect(why(low, plane, { kind: 'meet', with: HOST, distance: 100 })).toBe('On its wings it can fly somewhere, circle and land, and nothing else.');
     // (What has no wings and falls broadside cannot climb out of the air: it comes down under its parachutes.)
     const fallen = plan(low, rocket, world(), stay, 0);
     expect(fallen.ok && fallen.plan.legs.map((l) => l.kind), fallen.ok ? '' : fallen.reason).toEqual(['configure', 'chutes']);

@@ -7,14 +7,12 @@ import type { BodyDef, DefLibrary, EarthworkDef, LaunchSiteDef, PartDef } from '
 import type { DriveDef } from '@/core/contracts/form';
 import type { Strip } from '@/core/contracts/plan';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
+import { ON_DECK, ON_GROUND } from '@/core/form/glide';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { overPlane, roundedLine, tangentFrame } from '@/core/geo/tangentPlane';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 
-/** Where a pilot aims, m, and how steeply they come down, where the data does not say. A deck is short and its wires are near its beginning. */
-const ON_GROUND = { aim: 150, glideDeg: 3 };
-export const ON_DECK = { aim: 57, glideDeg: 3.5 };
 /** Ends of lanes this near to each other are one place, m. */
 const SAME = 1;
 /** Two ways this far above each other do not meet: one is a bridge. */

@@ -1,8 +1,8 @@
 import type { ActionArg, SetPoint } from '@/core/contracts/control';
+import { ON_DECK } from '@/core/form/glide';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3Tuple } from '@/core/math/vec3';
 import type { PartRuntime } from '../../vessel/types';
-import { ON_DECK } from '../../world/strips';
 import { put } from './setPoint';
 import type { ActionContext, ActionHandler } from './types';
 
