@@ -1125,7 +1125,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   const drawResting = (plan: VesselPlan, glass: boolean, casts: boolean, fineCasts: boolean, fade: number, beside: boolean): boolean => {
     if (!plan.rest && canWait) {
       if (posesLeft <= 0) {
-        behind = true;
+        behind = listing!.again = true;
         return false;
       }
       posesLeft--;
@@ -1148,6 +1148,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         // (It was drawn in every picture since it was listed.)
         if (it.state.frame === kept.listedAt && kept.shownAt === frameIndex - 1) it.state.frame = frameIndex - 1;
         item.before = stoodBefore(it.state, frameIndex, model, it.rows);
+        // (What is told to have come a step is told in the next picture that it stands.)
+        kept.again ||= it.state.moved;
       }
       rowsMul(rows, vesselRows, it.rows);
       addItem(entry, part, it.drawn, it.state, it.scale, opts, fade, casts && (!beside || opts.moved === true), fineCasts);
@@ -1334,11 +1336,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       if (lod === 1) drawFar(far.model!, plan, parent, glass, coverage, casts, fineCasts, rests);
       else if (rests) {
         if (drawResting(plan, glass, casts, fineCasts, coverage, false)) stats.resting++;
-        else {
-          listing!.again = true;
-          if (far.model?.handle) drawFar(far.model, plan, parent, glass, coverage, casts, fineCasts, rests);
-          else plan.drawnAt = -Infinity;
-        }
+        else if (far.model?.handle) drawFar(far.model, plan, parent, glass, coverage, casts, fineCasts, rests);
+        else plan.drawnAt = -Infinity;
       } else drawPosed(plan, glass, coverage, casts, fineCasts, false);
     };
     const all = (): void => {
@@ -1433,7 +1432,10 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         if (!model) return NO_TUNNEL;
         const { levels, pixels } = model;
         const { boundsCenter, boundsRadius } = levels[0]!;
-        const draw = lodSelector.pick((lods[i] ??= newLodState()), lodSelector.sizePx(at, quat.mul(pose.q, q), boundsCenter, boundsRadius), pixels, levels.length);
+        const turned = quat.mul(pose.q, q);
+        const draw = lodSelector.pick((lods[i] ??= newLodState()), lodSelector.sizePx(at, turned, boundsCenter, boundsRadius), pixels, levels.length);
+        // (Out of the picture it keeps no level: turned to, it stands at its own, as a craft does, and fades from none.)
+        if (!viewCull.visible(v3.add(at, quat.rotate(turned, v3.fromTuple(boundsCenter))), boundsRadius, v3.zero(), 0)) lods[i] = newLodState();
         return { solid: levels[draw.solid]!, fading: draw.fading >= 0 && draw.fade > 0.01 ? levels[draw.fading]! : null, fade: draw.fade };
       });
       if (shown.every((d) => !d.solid)) continue;

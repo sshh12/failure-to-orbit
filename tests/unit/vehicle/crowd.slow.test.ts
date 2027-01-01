@@ -54,6 +54,8 @@ interface Row {
   things?: number;
   spacing?: number;
   along?: number;
+  /** How much farther off one of them stands, m. */
+  farther?: (i: number) => number;
   /** What one of them is otherwise. */
   each?: (i: number) => Partial<StandingSnapshot>;
 }
@@ -130,11 +132,11 @@ function crowd({ forgets = false, ...options }: VesselVisualOptions & { forgets?
     });
     const before = { ...base, vessels: [vessel, ...others] };
     // What stands about is in a row across the picture, beside where the craft is and in its place.
-    const { vehicle, things = 1, spacing = 20, along = 0, each }: Row = o.standing ?? { vehicle: '', things: 0 };
+    const { vehicle, things = 1, spacing = 20, along = 0, farther = () => 0, each }: Row = o.standing ?? { vehicle: '', things: 0 };
     const side = v3.cross(up, back);
     const standing = Array.from({ length: things }, (_, i): StandingSnapshot => ({
       craft: `thing-${i}`, settlement: null, vehicleId: vehicle, body: vessel.bodyId, radius: 200, parts: partsOfKind(vehicle), channels: {}, revision: 0,
-      poseRoot: { p: v3.addScaled(vessel.rRoot, side, (i - (things - 1) / 2) * spacing + along), q: quat.fromBasis(v3.cross(back, up), back, up) },
+      poseRoot: { p: v3.addScaled(v3.addScaled(vessel.rRoot, side, (i - (things - 1) / 2) * spacing + along), back, -farther(i)), q: quat.fromBasis(v3.cross(back, up), back, up) },
       ...each?.(i),
     }));
     const snapshot: SimSnapshot = { ...before, ...(o.standing ? { vessels: o.ownParts ? [{ ...vessel, parts: o.ownParts }] : [], standing } : {}), ...(o.wentHome ? { standing: [{ ...standing[0]!, craft: 'craft-1' }] } : {}) };
@@ -240,6 +242,19 @@ describe('a crowd of craft', () => {
       expect(now.filter((d, i) => v3.dist(d.tip, was[i]!.tip) > 0.02).length, 'items that swing').toBeGreaterThan(0);
       now.forEach((d, i) => expect(v3.dist(d.tipBefore, was[i]!.tip), d.model).toBeLessThan(1e-6));
     }
+  });
+
+  it('a hatch that falls shut within one long picture has come to rest in the next', async () => {
+    const cabin = partsOf('solstice-egret').find((p) => p.def === 'egret-cabin')!;
+    const names = [...new Set(defs.parts[cabin.def]!.form!.joints.map((j) => j.channel))];
+    const hatch = (way: number): PartSnapshot[] => [{ ...cabin, localPos: v3.zero(), channels: { names, values: Float64Array.from(names, (n) => (n === 'hatch' ? way : 0)) } }];
+    const c = crowd();
+    await c.settle({ distance: 12, atRest: true, parts: hatch(40) });
+    const running = (): number => c.of('vehicle').filter((d) => v3.dist(d.tip, d.tipBefore) > 1e-6).length;
+    c.frame({ distance: 12, atRest: true, parts: hatch(0) });
+    expect(running()).toBeGreaterThan(0);
+    c.frame({ distance: 12, atRest: true, parts: hatch(0) });
+    expect(running()).toBe(0);
   });
 
   it('distant craft that come into range together are looked at a few a frame, and cost the same in every frame after', async () => {
@@ -636,13 +651,14 @@ describe('a town', () => {
     expect(c.made.filter((name) => name === 'far')).toHaveLength(1);
   });
 
-  it('past houses that stand one comes to the same picture as if each were looked at anew in every frame, whatever is opened, built or taken down on the way', async () => {
+  it('past houses that stand one comes to the same picture as if each were looked at anew in every frame, whatever is opened, built or taken down on the way, or shut behind one\'s back', async () => {
     const ring = (x: number): Vec3[] => [[0.6, -1.05], [-0.6, -1.05], [-0.6, 1.05], [0.6, 1.05]].map(([y, z]) => ({ x, y: y!, z: z! }));
     const tunnels = [[ring(8), ring(10.5)]];
     const [kept, anew] = [crowd(), crowd({ forgets: true })];
+    const door = (k: number): StandingSnapshot['channels'] => (k <= 40 ? {} : open(k < 80 ? Math.min(0.4, 0.02 * (k - 40)) : Math.max(0, 0.4 - 0.1 * (k - 80))));
     const way = (k: number): Parameters<typeof kept.frame>[0] => ({
-      distance: 320 - 3 * k, atRest: true,
-      standing: houses(() => ({}), { things: k > 70 ? 3 : 4, each: (i) => ({ parts: house(i === 2 ? 'module-ops' : HOUSE), ...(i < 2 ? { tunnels } : {}), channels: i === 1 && k > 40 ? open(Math.min(0.4, 0.02 * (k - 40))) : {}, power: i === 0 && k > 55 ? 0.1 : 1 }) }),
+      distance: 320 - 3 * k, atRest: true, ahead: k < 78 || k > 88,
+      standing: houses(() => ({}), { things: k > 70 ? 3 : 4, each: (i) => ({ parts: house(i === 2 ? 'module-ops' : HOUSE), ...(i < 2 ? { tunnels } : {}), channels: i === 1 ? door(k) : {}, power: i === 0 && k > 55 ? 0.1 : 1 }) }),
     });
     for (const c of [kept, anew]) await c.settle(way(0));
     const told = (c: typeof kept): unknown[] => ['vehicle', 'vehicle-casters-fine', 'vehicle-casters-coarse'].map((batch) => c.of(batch).map(({ model, at, tip, tipBefore, bodyFixed, moved, tint }) => ({ model, at, tip, tipBefore, bodyFixed, moved, tint })));
@@ -654,6 +670,25 @@ describe('a town', () => {
       expect(kept.feature.stats.instances).toBe(anew.feature.stats.instances);
     }
     expect(listed).toBeLessThan(250);
+  });
+
+  it('beyond the houses one comes back to, a lander some pixels across stands on its legs a moment later', async () => {
+    const ship = partsOfKind('heavy-lander').filter((p) => p.def.startsWith('straddle'));
+    const lander = ship.map((p): PartSnapshot => {
+      const form = defs.parts[p.def]!.form!;
+      const names = [...new Set(form.joints.map((j) => j.channel))];
+      return { ...p, localPos: v3.sub(p.localPos, ship[0]!.localPos), channels: { names, values: Float64Array.from(names, (n) => (n === 'legs.deploy' ? 1 : (form.rest[n] ?? 0))) } };
+    });
+    const c = crowd();
+    const base = { distance: 110, standing: houses(() => ({}), { things: 14, spacing: 15, farther: (i) => (i < 12 ? 0 : 700), each: (i) => ({ parts: i < 12 ? house() : lander }) }) };
+    await c.settle(base);
+    for (let i = 0; i < 40; i++) c.frame(base);
+    const legs = (): number => named(c.of('vehicle'), 'leg').length;
+    const had = legs();
+    expect([had, named(c.of('vehicle'), 'far').length]).toEqual([8, 2]);
+    for (let i = 0; i < 60; i++) c.frame({ distance: 110, standing: { vehicle: HOUSE, things: 0 } });
+    for (let i = 0; i < 5; i++) c.frame(base);
+    expect(legs()).toBe(had);
   });
 
   it('a tunnel is there between two houses, and another when it is built otherwise', async () => {
@@ -687,6 +722,15 @@ describe('a town', () => {
     for (let i = 0; i < 3; i++) c.frame({ distance: 30, standing: one });
     expect(named(c.of('vehicle'), HOUSE_HULL).length).toBeGreaterThan(0);
     expect(drawn()).toHaveLength(1);
+    // To an eye that turns to it from far away it is the fine one in the first picture, and so is its shadow.
+    c.picture.whole = true;
+    // (Beside the picture, then in it.)
+    for (const spacing of [20, -20]) {
+      for (let i = 0; i < 40; i++) c.frame({ distance: 400, ahead: false, standing: { ...one, spacing } });
+      expect(drawn('vehicle-casters-coarse').map((d) => d.model)).toEqual(['tunnel.lod1']);
+      c.frame({ distance: 14, standing: { ...one, spacing } });
+      for (const batch of ['vehicle', 'vehicle-casters-fine', 'vehicle-casters-coarse']) expect(drawn(batch).map((d) => d.model)).toEqual(['tunnel.lod0']);
+    }
   });
 
   it('a tunnel is there when its house is: none runs out of a house that is not in yet, and one behind the camera holds nothing up', async () => {
