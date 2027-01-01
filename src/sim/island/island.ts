@@ -106,6 +106,7 @@ export class IslandImpl implements Island {
   /** The doors that shut behind people (./doorways.ts). Not state: after a restart one stands open until somebody comes by. */
   readonly doorways = new Map<string, Doorway>();
   replays = false;
+  onward = false;
   /** Where they stand in the tick under way (./fixtures.ts). Not state. */
   standing: Ground | null = null;
   /** A rails advance is under way since the last step: attitudes were frozen or set to track once. */

@@ -1073,6 +1073,7 @@ export class PredictingReplica {
         // Another shape (or no twin yet): the island's bytes of this very instant, read in the authoritative mode.
         this.twin?.dispose();
         twin = decodeIsland(this.deps, island.encode(), { mode: 'authoritative' });
+        twin.onward = true;
         this.twin = twin;
       }
       this.twinShape = state.shape;

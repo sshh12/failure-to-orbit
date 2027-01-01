@@ -1,6 +1,6 @@
 /**
  * A JET IS SHOT OFF A SHIP UNDER WAY, flown on a page behind a bad line, while somebody else has climbed out of theirs and stands on the
- * same deck: what the pages show is what the server has, to the bit where it is settled and without a jolt before, and nothing goes out
+ * same deck, and a third looks on from the seat of theirs: what the pages show is what the server has, to the bit where it is settled and without a jolt before, and nothing goes out
  * of sight when the jet goes its own way.
  */
 import { expect, it } from 'vitest';
@@ -26,8 +26,10 @@ it('who is shot off a deck sees the ships go on and is where the server has them
   await g.world.run(20);
   g.jet('jet', 'a', 8.5, 25, 3 * DEG, 0.5);
   g.jet('other', 'a', 27.5, 20, 0, 1, 'eve');
+  g.jet('third', 'a', 27.5, -65, 0, 1, 'ivo');
   const ann = await g.page('ann', 'jet', LINE);
   const eve = await g.page('eve', 'other', LINE);
+  const ivo = await g.page('ivo', 'third', LINE);
   await g.world.run(5);
   const feet = new Feet(g.sea.defs, eve.session);
   feet.use(eve.last!, 'leave');
@@ -77,8 +79,8 @@ it('who is shot off a deck sees the ships go on and is where the server has them
 
   g.world.finish();
   // (Whoever has no craft any more is compared by where they stand alone, above.)
-  expect(ann.hashes.compared).toBeGreaterThan(1000);
-  for (const [bot, limit] of [[ann, UNSEEN], [eve, LATE]] as const) {
+  for (const bot of [ann, ivo]) expect(bot.hashes.compared).toBeGreaterThan(1000);
+  for (const [bot, limit] of [[ann, UNSEEN], [eve, LATE], [ivo, LATE]] as const) {
     const { correctionLog } = bot.session;
     expect(Math.max(0, ...correctionLog.map((c) => c.size)), correctionLog.map((c) => JSON.stringify(c).slice(0, 200)).join('\n')).toBeLessThan(limit);
     expect(bot.hashes.different, bot.hashes.first.join('\n')).toBe(0);

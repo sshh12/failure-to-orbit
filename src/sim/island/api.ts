@@ -967,6 +967,11 @@ export interface Island {
    * and nothing is judged. A setting of whoever replays, not state. `putPeople` ends it.
    */
   replays: boolean;
+  /**
+   * With the server's judgement, but a replica's look ahead: past the tick of a merge it goes on as if alone, as the replica does. A
+   * setting of whoever looks, not state.
+   */
+  onward: boolean;
   /** The replay is over: people are where their records have them, but who sits, or is on the way to a seat, is there already. */
   putPeople(records: Iterable<Omit<Person, 'values'>>): void;
 

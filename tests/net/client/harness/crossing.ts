@@ -15,7 +15,7 @@ import type { Island } from '@/sim/island';
 import { type Vessel } from '@/sim/vessel';
 import { type Cockpit, type Deck, look, type Seen } from '../../../unit/sim-modules/deckPilot';
 import { type Harbour, SEA } from '../../../unit/sim-modules/harbour';
-import { type Course, handsOn, openSea, shipAt, standing } from '../../../unit/sim-modules/twoShips';
+import { type Course, deckOf, handsOn, openSea, shipAt, standing } from '../../../unit/sim-modules/twoShips';
 import { makeShardRig, type ShardRig } from './shard';
 import { type Bot, library, profileOf, World } from './world';
 
@@ -67,6 +67,24 @@ export class Crossing {
   /** A jet on the deck of a ship. */
   jet(id: string, on: string, x: number, y: number, heading = 0, fuel = 1, owner = 'ann'): void {
     this.enter(standing(this.sea, this.islandOf(on), id, on, x, y, heading, fuel), owner);
+  }
+
+  /** A jet in the air, `out` m astern of a ship on the line to her wires, and on its way to her at a height over the sea. */
+  inbound(id: string, to: string, out: number, height: number, speed: number, fuel = 1, owner = 'ann'): void {
+    const island = this.islandOf(to);
+    const ship = island.member(to)!.vessel;
+    const deck = deckOf(this.sea.defs);
+    const aim = v3.add(ship.r, quat.rotate(ship.q, deck.aim));
+    const top = v3.normalize(aim);
+    const up = v3.normalize(v3.addScaled(aim, v3.normalize(v3.reject(quat.rotate(ship.q, deck.along), top)), -out));
+    const nose = v3.normalize(v3.reject(quat.rotate(ship.q, deck.along), up));
+    const spin = this.sea.system.spin(SEA);
+    const v = standing(this.sea, island, id, to, 0, 0, 0, fuel);
+    v.r = v3.scale(up, this.sea.radius + height);
+    v.v = v3.addScaled(v3.cross(spin, v.r), nose, speed);
+    v.q = quat.fromBasis(v3.cross(nose, up), nose, up);
+    v.w = quat.rotateInv(v.q, spin);
+    this.enter(v, owner);
   }
 
   async page(who: string, seat: string, line: InjectorProfile): Promise<Bot> {

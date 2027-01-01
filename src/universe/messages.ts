@@ -101,7 +101,7 @@ import { controlProfiles, placesOf } from '@/sim/control/stations';
 import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import type { Vessel } from '@/sim/vessel';
+import { legsDeployed, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
@@ -1496,15 +1496,19 @@ export type Uncarried = (typeof UNCARRIED)[number];
  * The inputs the `input` operation carries: every one a replica applies as the island did, but the samples (the control frames carry
  * them, and a refused one is no landing) and the stage and the legs (events of the island tell of them).
  */
-export function carriedByInput(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+export function carriedByInput(island: Island, input: IslandInput): boolean {
   return INPUT_REPLICATION[input.kind].replica === 'apply' && input.kind !== 'controls' && !byEvent(island, input);
 }
 
-/** Told by the island's own events, at the tick they are applied at. */
-function byEvent(island: Pick<Island, 'wordOf'>, input: IslandInput): boolean {
+/** Told by the island's own events, at the tick they are applied at. (Gear that drives fold in makes none: only legs do.) */
+function byEvent(island: Island, input: IslandInput): boolean {
   if (input.kind !== 'act') return false;
   const word = island.wordOf(input);
-  return word?.kind === 'command' && (word.command.kind === 'stage' || word.command.kind === 'legs');
+  if (word?.kind !== 'command') return false;
+  if (word.command.kind !== 'legs') return word.command.kind === 'stage';
+  const vessel = memberOf(island, input.accountId)?.vessel;
+  const craftId = island.seatOf(input.accountId)?.craftId;
+  return vessel !== undefined && legsDeployed(vessel, vessel.crafts.findIndex((c) => c.craftId === craftId)) !== null;
 }
 
 /** The member an input is for: where its principal sits, or will by the queue; a goal's, where it has a station. */

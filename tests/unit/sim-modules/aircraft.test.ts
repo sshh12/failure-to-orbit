@@ -361,6 +361,26 @@ it('the jet set down as hard as on a ship stays down: its legs take the blow and
   expect(back / sank).toBeLessThan(0.4);
 });
 
+it('a light jet that brakes in a turn goes round it as it would if its struts gave way at once: both wheels brake', () => {
+  const part = defs.parts[JET]!;
+  const loose = { ...part, modules: part.modules.map((m) => (m.type === 'wheels' ? { ...m, wheels: m.wheels.map((w) => ({ ...w, preload: 0 })) } : m)) };
+  const [turned, loosely] = [defs, { ...defs, parts: { ...defs.parts, [JET]: loose } }].map((of) => {
+    const f = flight(of, JET, { height: standsAt(of, JET), speed: 0, fuel: 0.1, levers: { engine: 1, flaps: 0 } });
+    f.fly(5);
+    f.hands({ power: 0.7 });
+    f.fly(30, (s) => s.pace > 12);
+    f.hands({ power: 0, roll: 1 });
+    f.fly(1);
+    const { heading } = f.read();
+    f.hands({ power: 0, roll: 1, brake: 0.5 });
+    expect(f.fly(20, (s) => s.pace < 0.5)).toBe(true);
+    return f.read().heading - heading;
+  }) as [number, number];
+  expect(loosely).toBeGreaterThan(25 * DEG);
+  expect(turned / loosely).toBeGreaterThan(0.9);
+  expect(turned / loosely).toBeLessThan(1.1);
+});
+
 describe('a jet engine', () => {
   it('does not start on Mars, and whoever tries is told why', async () => {
     const f = await parked(JET, 0, 'mars').landed();
