@@ -67,7 +67,9 @@ const CABIN_WORDS = 1;
  */
 const DRAWN_OFFSET = HISTOGRAM_BINS * SECTIONS + DISC_WORDS + SUN_LIT_WORDS + CABIN_WORDS;
 export const DRAWN_GAIN = 1.25;
-const BUFFER_BYTES = (DRAWN_OFFSET + HISTOGRAM_BINS) * 4;
+/** Then a fifth: the geometry once more, water without what it mirrors of the sun and the moons (`MeterInput.histogramScene`). */
+const SCENE_OFFSET = DRAWN_OFFSET + HISTOGRAM_BINS;
+const BUFFER_BYTES = (SCENE_OFFSET + HISTOGRAM_BINS) * 4;
 
 /**
  * THE READBACK OF THE COUNTS (round picture-stability 4, item 4). Round 3 found the tonemap and exposure line's
@@ -137,7 +139,7 @@ const histogramWgsl = (shadowBindings: string): string => /* wgsl */ `
 #include "frame"
 #include "shadows"
 ${shadowBindings}
-struct Histogram { bins: array<atomic<u32>, ${DRAWN_OFFSET + HISTOGRAM_BINS}> }
+struct Histogram { bins: array<atomic<u32>, ${SCENE_OFFSET + HISTOGRAM_BINS}> }
 @group(1) @binding(0) var<storage, read_write> histogram: Histogram;
 @group(1) @binding(1) var hdrTex: texture_2d<f32>;
 @group(1) @binding(2) var depthTex: texture_depth_2d;
@@ -154,6 +156,7 @@ const DISC = ${HISTOGRAM_BINS * SECTIONS}u;
 const SUN_LIT = DISC + ${DISC_WORDS}u;
 const CABIN = SUN_LIT + ${SUN_LIT_WORDS}u;
 const DRAWN = ${DRAWN_OFFSET}u;
+const SCENE = ${SCENE_OFFSET}u;
 var<workgroup> sunLitLocal: atomic<u32>;
 var<workgroup> cabinLocal: atomic<u32>;
 
@@ -209,10 +212,13 @@ fn meterPixel(s: vec2u, p: vec2u, size: vec2u) -> vec2u {
     return vec2u(0u);
   }
   atomicAdd(&histogram.bins[b], 1u);
+  let light = textureLoad(sunLitTex, p, 0).rg;
+  let scene = lum * (1.0 - light.g);
+  if (scene >= ${LUMINANCE_FLOOR}) { atomicAdd(&histogram.bins[SCENE + binOf(scene)], 1u); }
   // The near histogram: the geometry within INTERIOR_RANGE, or with the two exposures on the cabin's samples.
   if (select(viewZFromDepth(d) < ${INTERIOR_RANGE}.0, cabin, meterMode.x > 0.5)) { atomicAdd(&histogram.bins[${HISTOGRAM_BINS}u + b], 1u); }
   if (cabin) { return vec2u(0u, 1u); }
-  return vec2u(u32(round(saturate(textureLoad(sunLitTex, p, 0).r) * ${SUN_LIT_UNIT}.0)), 0u);
+  return vec2u(u32(round(saturate(light.r) * ${SUN_LIT_UNIT}.0)), 0u);
 }
 
 @compute @workgroup_size(8, 8)
@@ -323,6 +329,7 @@ export class ExposureMeter {
   private generation = 0;
   private histogram = new Uint32Array(HISTOGRAM_BINS);
   private histogramNear = new Uint32Array(HISTOGRAM_BINS);
+  private histogramScene = new Uint32Array(HISTOGRAM_BINS);
   private histogramSky = new Uint32Array(HISTOGRAM_BINS);
   private sampleCount = 1;
   private input: MeterInput | null = null;
@@ -404,7 +411,7 @@ export class ExposureMeter {
    * an interior view is metered as two - the outside (the result) and the cabin (`MeterResult.cabin`), from the pass's
    * cabin samples (`MeterInput.cabinSamples`).
    */
-  evaluate(input: Omit<MeterInput, 'histogram' | 'histogramNear' | 'histogramSky' | 'histogramDrawn' | 'sampleCount' | 'emitterHeldSeconds' | 'sunLitFraction' | 'cabinSamples'>, dt = 0, twoExposures = false): MeterResult {
+  evaluate(input: Omit<MeterInput, 'histogram' | 'histogramNear' | 'histogramScene' | 'histogramSky' | 'histogramDrawn' | 'sampleCount' | 'emitterHeldSeconds' | 'sunLitFraction' | 'cabinSamples'>, dt = 0, twoExposures = false): MeterResult {
     this.sunVis = input.sunVisibility;
     this.cutLeft = Math.max(0, this.cutLeft - dt);
     this.holdLeft = this.countedView === this.view ? 0 : Math.max(0, this.holdLeft - dt);
@@ -424,7 +431,7 @@ export class ExposureMeter {
     const outsideScale = this.sampleCount / Math.max(1, this.sampleCount - Math.min(this.sampleCount, this.cabinSamples));
     const small = smallEmitterInFrame(two ? outsideHints(emissive, outsideScale) : emissive);
     this.emitterHeld = small ? this.emitterHeld + Math.max(0, dt) : Math.max(0, this.emitterHeld - Math.max(0, dt));
-    this.input = { ...input, emissive, emitterHeldSeconds: this.emitterHeld, histogram: this.histogram, histogramNear: this.histogramNear, histogramSky: this.histogramSky, histogramDrawn: this.histogramDrawn, sampleCount: this.sampleCount, sunLitFraction: this.sunLitFraction, ...(two ? { cabinSamples: this.cabinSamples } : {}) };
+    this.input = { ...input, emissive, emitterHeldSeconds: this.emitterHeld, histogram: this.histogram, histogramNear: this.histogramNear, histogramScene: this.histogramScene, histogramSky: this.histogramSky, histogramDrawn: this.histogramDrawn, sampleCount: this.sampleCount, sunLitFraction: this.sunLitFraction, ...(two ? { cabinSamples: this.cabinSamples } : {}) };
     this.result = meterExposure(this.input);
     // Whether the light itself is rising (METER2, rule 5): then the exposure follows it as it always did.
     const light = lightRises(this.lightSlow, this.result.evPrior, dt);
@@ -443,7 +450,7 @@ export class ExposureMeter {
   inputSnapshot(): MeterInput | null {
     const m = this.input;
     if (!m) return null;
-    return { ...m, emissive: m.emissive ? m.emissive.map((e) => ({ ...e })) : undefined, ...(m.lit ? { lit: m.lit.map((h) => ({ ...h })) } : {}), histogram: Array.from(m.histogram), histogramNear: Array.from(m.histogramNear), ...(m.histogramSky ? { histogramSky: Array.from(m.histogramSky) } : {}), ...(m.histogramDrawn ? { histogramDrawn: Array.from(m.histogramDrawn) } : {}) } as MeterInput;
+    return { ...m, emissive: m.emissive ? m.emissive.map((e) => ({ ...e })) : undefined, ...(m.lit ? { lit: m.lit.map((h) => ({ ...h })) } : {}), histogram: Array.from(m.histogram), histogramNear: Array.from(m.histogramNear), ...(m.histogramScene ? { histogramScene: Array.from(m.histogramScene) } : {}), ...(m.histogramSky ? { histogramSky: Array.from(m.histogramSky) } : {}), ...(m.histogramDrawn ? { histogramDrawn: Array.from(m.histogramDrawn) } : {}) } as MeterInput;
   }
 
   /** The view has just been cut to: the exposure stands on the target. */
@@ -662,6 +669,7 @@ export class ExposureMeter {
         this.sunLitFraction = data[d + DISC_WORDS]! / SUN_LIT_UNIT / this.sampleCount;
         this.cabinSamples = data[d + DISC_WORDS + SUN_LIT_WORDS]!;
         this.histogramDrawn = data.subarray(DRAWN_OFFSET, DRAWN_OFFSET + HISTOGRAM_BINS);
+        this.histogramScene = data.subarray(SCENE_OFFSET, SCENE_OFFSET + HISTOGRAM_BINS);
       },
       () => {
         this.inFlight--;
@@ -679,6 +687,7 @@ export class ExposureMeter {
     this.generation++;
     this.histogram = new Uint32Array(HISTOGRAM_BINS);
     this.histogramNear = new Uint32Array(HISTOGRAM_BINS);
+    this.histogramScene = new Uint32Array(HISTOGRAM_BINS);
     this.histogramSky = new Uint32Array(HISTOGRAM_BINS);
     this.sampleCount = 1;
     this.sunLitFraction = 0;

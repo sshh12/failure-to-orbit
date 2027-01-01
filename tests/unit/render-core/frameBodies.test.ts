@@ -124,7 +124,8 @@ describe("the frame's bodies by role", () => {
     for (const { name, defs } of libraries) {
       for (const scene of ['lowOrbit', 'lunarSurface', 'translunar'] as const) {
         const s = createFakeSim(defs, { scene }).snapshot();
-        const cam = chase(s);
+        // (Over the night side of the Earth: by day no moon is asked for.)
+        const cam = scene === 'lowOrbit' ? camera(v3.neg(chase(s).positionRoot)) : chase(s);
         const { ids, f32 } = packed(s, defs, cam);
         const lights = shineAtCamera(frameShine(ids, s, defs, cam.positionRoot), ids, s, defs, cam.positionRoot);
         expect(lights.length, `${name} ${scene}`).toBeGreaterThan(0);

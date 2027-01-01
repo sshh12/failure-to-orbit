@@ -12,6 +12,7 @@ import type { Person, PersonRules } from '@/core/contracts/person';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { PersonSnapshot, ViewerSnapshot } from '@/core/contracts/viewer';
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
+import { sameFrame } from '@/core/form/frame';
 import { jointPose } from '@/core/form/pose';
 import { zoneAt } from '@/core/form/zones';
 import { quat, type Quat } from '@/core/math/quat';
@@ -21,7 +22,6 @@ import { controlProfiles, type Profile } from '@/sim/control/stations';
 import { type BodyFrames, cutStride, frameIn, type Island } from '@/sim/island';
 import { channelsOf } from '@/sim/modules';
 import { chestOf, hipsOver } from '@/sim/person/afloat';
-import { sameFrame } from '@/sim/person/frames';
 import { facing } from '@/sim/person/heading';
 import { stationOf } from '@/sim/person/hold';
 import { STEPS_PER_SECOND } from '@/sim/person/presence';
@@ -73,6 +73,9 @@ export interface Stand {
 
 export const by = (a: Pose, b: Pose): Pose => ({ p: v3.add(a.p, quat.rotate(a.q, b.p)), q: quat.mul(a.q, b.q) });
 const atRest = (): Pose => ({ p: v3.zero(), q: quat.identity() });
+
+/** Their hands have them: how fast they go is not said. */
+const held = ({ mode }: Person): boolean => mode === 'path' || mode === 'ladder';
 
 export class Oneself {
   private hands: Controls | null = null;
@@ -174,10 +177,7 @@ export class Oneself {
     }
     const stride = cutStride(island.rate);
     const steps = (island.tick % stride) / stride - (lag * TICKS_PER_SECOND) / stride;
-    const before = person.mode === 'path' || person.mode === 'ladder' ? this.h.before(island.tick) : null;
-    // (By a timed way nothing says how fast they go: they are drawn between their last two steps. And where hands took hold in the last
-    // one they are there at once: they may have floated before, told by the hips.)
-    let p = before !== null && (before.mode === 'path' || before.mode === 'ladder') && sameFrame(before.frame, person.frame) ? v3.lerp(before.p, person.p, Math.max(0, steps)) : v3.addScaled(person.p, person.v, steps / STEPS_PER_SECOND);
+    let p = held(person) ? this.between(person, island.tick, stride, steps) : v3.addScaled(person.p, person.v, steps / STEPS_PER_SECOND);
     const aside = this.h.aside(island.tick);
     if (aside !== null) p = v3.add(p, aside.move);
     // One's own look is the hand's of this very moment.
@@ -188,6 +188,18 @@ export class Oneself {
     if (aside !== null && aside.turn !== 0) ahead = quat.rotate(quat.fromAxisAngle(up, -aside.turn), ahead);
     const heading = ((((look.base + look.seenTurn) * STEP_ANGLE + (aside?.turn ?? 0)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     return { p, ahead, up, heading, pitch: (pitch / 32767) * (Math.PI / 2) };
+  }
+
+  /**
+   * By their hands and on a timed way nothing says how fast they go: they are drawn between their last two steps, or the two before while
+   * the picture stands before the last one. Where hands took hold they are at once: they may have floated before, told by the hips.
+   */
+  private between(person: Person, tick: number, stride: number, steps: number): Vec3 {
+    const early = steps < 0;
+    const last = early ? this.h.before(tick) : person;
+    const to = last !== null && held(last) && sameFrame(last.frame, person.frame) ? last : person;
+    const from = this.h.before(early ? tick - stride : tick);
+    return to === last && from !== null && held(from) && sameFrame(from.frame, to.frame) ? v3.lerp(from.p, to.p, early ? 1 + steps : steps) : v3.clone(to.p);
   }
 
   private handsLook(): { turn: number; tilt: number } | null {

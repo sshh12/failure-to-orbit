@@ -63,6 +63,32 @@ describe('the craft of the lite renderer', () => {
     expect(all.slice(INSTANCE_FLOATS, 2 * INSTANCE_FLOATS)).toEqual(all.slice(0, INSTANCE_FLOATS));
   });
 
+  it('are drawn into the picture where they are in view and into the shadow map where they cast, and nowhere twice', () => {
+    const { lite, places } = meshes();
+    const model = lite.createModel({ name: 'house', lods: [boxMesh(2, 2, 2)], materials: [paint] } as unknown as ModelData);
+    const batch = lite.createBatch('town');
+    /** How far to the side the boxes stand that a pass draws. */
+    const drawn = (draw: (pass: GPURenderPassEncoder) => void): number[] => {
+      const at: number[] = [];
+      draw({ setVertexBuffer() {}, setIndexBuffer() {}, setBindGroup() {}, setPipeline() {}, drawIndexed: (_n: number, n: number, _start: number, _base: number, first: number) => void at.push(...Array.from({ length: n }, (_, k) => Math.round(places()[(first + k) * INSTANCE_FLOATS + 7]!))) } as unknown as GPURenderPassEncoder);
+      return at.sort((a, b) => a - b);
+    };
+    lite.begin({ forward: { x: 1, y: 0, z: 0 }, cone: 0.9, scale: 1000, shadow: { centre: { x: 40, y: 0, z: 0 }, radius: 50 } }, 1);
+    batch.begin({} as FrameContext);
+    const q = quat.identity();
+    const stand = (x: number, y: number, look: object): void => batch.add(model, { originRelCam: { x, y, z: 0 }, q, scale: 1, bodyFixed: true, ...look });
+    for (const casts of [true, false]) {
+      // One that is seen and casts, as one place or as two; one that only is seen; one that only casts.
+      stand(40, casts ? 1 : 2, { castShadow: casts });
+      stand(40, casts ? 3 : 4, { castShadow: true, casterOnly: casts });
+    }
+    batch.finish();
+    lite.flush();
+    expect(drawn((pass) => batch.drawGBuffer(pass))).toEqual([1, 2, 4]);
+    expect(drawn((pass) => batch.drawShadow(pass))).toEqual([1, 3, 4]);
+    expect([batch.stats.triangles, batch.stats.shadowTriangles]).toEqual([36, 36]);
+  });
+
   it('say when their maps are in, and do not wait for one that cannot be had', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 404 })));
     const { lite, said } = meshes();
