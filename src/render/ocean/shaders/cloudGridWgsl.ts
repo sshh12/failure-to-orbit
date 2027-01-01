@@ -1,30 +1,27 @@
 /**
- * The near field's cloud grid: what the sea's mirror under cloud asks of the scene's lighting, per SCREEN CELL
- * instead of per pixel (hand-off 17.10 item 1; the lead's waiver of 2026-12-02 ends with it).
+ * The near field's cloud grid: what the sea's mirror under cloud asks of the scene's lighting, per SCREEN CELL instead of
+ * per pixel.
  *
- * The forward pass mirrors the sky the clouds leave (brdf_water's waterSkyRadiance): how closed the cover is over
- * the region (waterCloudClosed) and, under a deck, the cloud light where the sea's mirrored ray meets the layer
- * (waterCloudLook, cloudLight). Worked out per pixel, that arithmetic ran under a clear sky as well (the regional
- * cover's direction with its atan2 and acos, the mirrored ray; only the lookups were skipped) and cost the pass
- * 0.08 ms under any sky. Here a small compute pass asks the same questions with the same functions
- * (WATER_CLOUD_LOOK_WGSL) for the FLAT sea's water point under the centre of each cell of a CLOUD_GRID_W x
- * CLOUD_GRID_H grid over the screen, and the forward pass reads the answer with one bilinear tap
- * (waterCloudFromGrid): r = closed, and the three factors of waterCloudMirror that the clouds decide: g = the share
- * of the clear sky's mean luminance (a veil), b = the share of the sun's illuminance the cloud base passes on,
- * a = the share of the published sky.
+ * The forward pass mirrors the sky the clouds leave (brdf_water's waterSkyRadiance): how closed the cover is over the region
+ * (waterCloudClosed) and, under a deck, the cloud light where the sea's mirrored ray meets the layer (waterCloudLook,
+ * cloudLight). Worked out per pixel, that arithmetic costs the pass 0.08 ms under any sky, a clear one too (the regional
+ * cover's direction with its atan2 and acos, the mirrored ray). Here a small compute pass asks the same questions with the
+ * same functions (WATER_CLOUD_LOOK_WGSL) for the FLAT sea's water point under the centre of each cell of a CLOUD_GRID_W x
+ * CLOUD_GRID_H grid over the screen, and the forward pass reads the answer with one bilinear tap (waterCloudFromGrid): r =
+ * closed, and the three factors of waterCloudMirror that the clouds decide: g = the share of the clear sky's mean luminance
+ * (a veil), b = the share of the sun's illuminance the cloud base passes on, a = the share of the published sky.
  *
  * NOT ONE RAY A CELL BUT THE SEA'S IMAGE: a rough sea does not mirror the sky along one ray. The facets the eye sees
  * tilt differently and each turns the ray by twice its tilt, so the sky stands in the water smeared along the
  * vertical, by 10 to 16 degrees at 7 m/s (waterCloudSpread). A cell holds the mean of the three factors over
- * sixteen rays (CLOUD_GRID_TURNS: strata of equal weight of that spread about the mean ray). With the mean ray
- * alone (the first form of this pass, d9cb98a9, and every pixel's own lookup before it) a deck's gaps stood in the
- * sea as PALE BLUE FILMS WITH DRAWN EDGES (the lead's reading of `ocean-climb-200m`, taken for slicks: hand-off
- * 17.10 item 2), and on the grid as blocks of cells; smeared, they are a change of the sea's sheen without an
- * outline. The far sheet beyond the near field still mirrors the mean ray (the deferred variant, per pixel).
+ * sixteen rays (CLOUD_GRID_TURNS: strata of equal weight of that spread about the mean ray). With the mean ray alone a
+ * deck's gaps stand in the sea as pale blue films with drawn edges, and on the grid as blocks of cells; smeared, they are a
+ * change of the sea's sheen without an outline. The far sheet beyond the near field mirrors the mean ray (the deferred
+ * variant, per pixel).
  *
  * A cell whose ray passes over the horizon holds the answer of the horizon under it (the sea's last point at that
  * bearing), so the tap of a crest that stands above the flat horizon reads on. Under an open or broken sky every
- * cell holds closed = 0 exactly and the forward pass's mirror is the published sky to the bit, as before.
+ * cell holds closed = 0 exactly and the forward pass's mirror is the published sky to the bit.
  */
 import { WATER_CLOUD_LOOK_WGSL } from './waterBrdf';
 

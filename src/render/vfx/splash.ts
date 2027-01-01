@@ -249,7 +249,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) ins
 /**
  * The sheet of the crown, at full resolution in the transparent pass. A wall of water a few decimetres thick
  * is far thinner than a step of a volume march and, at half resolution behind a denoising filter, comes out as
- * a blurred bowl (critics of rounds 1 and 2). Here the sheet is a surface with a thickness: along the view ray
+ * a blurred bowl. Here the sheet is a surface with a thickness: along the view ray
  * the signed distance to its middle is followed in a few steps, and the water crossed in each step is the
  * closed-form integral of the sheet's bell profile over it (exact for a straight stretch, no jitter, no
  * filter). The rim, the tears and the ligaments are thresholds on noise at the resolution of the screen.
@@ -534,7 +534,7 @@ export class FoamRenderer {
     this.patches.forEach((p, i) => {
       const age = effectTime - p.start;
       const radius = p.bodyRadius * (1.2 + S.foamRadiusFactor * (1 - Math.exp(-age / 2.5)) + 0.04 * age);
-      // (The decal's strength is the patch's times the data switch: 0 once the ocean draws the foam itself, request vfx-9.)
+      // (The decal's strength is the patch's times the data switch: 0 once the ocean draws the foam itself.)
       this.data.set([p.pos.x, p.pos.y, p.pos.z, radius, age / S.foamTime, p.strength * S.foamDecal, p.seed, p.bodyRadius], i * INST_FLOATS);
       // The crown: up on the speed of the impact, down under gravity; it has torn apart by the time its rim is back at the water.
       const flight = (2 * p.crownSpeed) / gravity;

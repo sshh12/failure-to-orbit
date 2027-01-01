@@ -15,7 +15,7 @@ import { oceanSwellHeight } from '@/core/geo/oceanSwell';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { loadVfxData, type VfxData } from '@/render/vfx';
-import { canopyProfile, CLOTH_SOFT, clearance, clothDrag, clothLift } from '@/render/vfx/canopyModel';
+import { canopyProfile, CLOTH_SOFT, clearance, clothDrag, clothLift, type CanopyProfile } from '@/render/vfx/canopyModel';
 import { CanopyField, type CanopyPlacement } from '@/render/vfx/chutes';
 import { EffectDomain } from '@/render/vfx/domain';
 
@@ -34,6 +34,9 @@ beforeAll(async () => {
 
 const chuteOf = (mode: Chute['mode']): Chute => defs.parts[part]!.modules.find((m): m is Chute => m.type === 'parachute' && m.mode === mode)!;
 const UP = v3.unitX();
+
+/** Shapes of the cloth worked out so far. */
+const profiles = new Map<string, CanopyProfile>();
 
 /** Height of the terrain over the reference radius `east` and `north` of the place, t seconds into the flight, m. */
 type Terrain = (east: number, north: number, t: number) => number;
@@ -175,7 +178,9 @@ class Splashdown {
   cloth(list = this.drawn): { at: Vec3; height: number; bed: number }[] {
     const out: { at: Vec3; height: number; bed: number }[] = [];
     for (const p of list) {
-      const profile = canopyProfile(data.parachutes[p.style], p.inflation);
+      const kind = `${p.style} ${p.inflation}`;
+      const profile = profiles.get(kind) ?? canopyProfile(data.parachutes[p.style], p.inflation);
+      profiles.set(kind, profile);
       const s = p.surface;
       for (let i = 0; i < profile.r.length; i += 4) {
         for (let k = 0; k < 12; k++) {
@@ -231,6 +236,23 @@ describe('the canopies of a craft that has come down', () => {
         last = now;
       });
     }
+  });
+
+  it('say in every picture where and in what shape they were in the one before', () => {
+    const f = new Splashdown({ cut: 3 });
+    let last: CanopyPlacement[] = [];
+    f.until(20, () => {
+      for (const was of last) {
+        const p = f.drawn.find((x) => x.seed === was.seed)!;
+        expect(p.before).toEqual({ time: was.time, inflation: was.inflation, flutter: was.flutter, high: was.high });
+        // (Nothing was under it then: no point of the cloth was as low as what is there now.)
+        if (!was.surface) expect(p.before.high).toBeGreaterThan(p.radius);
+        expect(v3.dist(p.prevOrigin, was.origin)).toBeLessThan(1e-3);
+        expect(v3.dist(p.prevX, was.X) + v3.dist(p.prevZ, was.Z)).toBeLessThan(1e-3);
+      }
+      last = f.drawn;
+    });
+    expect(last).not.toHaveLength(0);
   });
 
   it('do not notice the cut once they lie there', () => {
@@ -330,6 +352,33 @@ describe('the canopies of a craft that has come down', () => {
       // As sheets: no slot stands open, no light is caught in them.
       for (const p of f.drawn) expect(p.lies).toBe(1);
     }
+  });
+
+  it('lie half on a beach and half in the sea, in neither of them and without a jump', () => {
+    // (The beach falls off to one side or the other, and the craft comes down before, on or behind the water's edge.)
+    for (const slope of [0.08, -0.08])
+      for (const at of [0.7, -0.5]) {
+        const f = new Splashdown({ terrain: (east, north) => at + slope * (east - north / 3), cut: 2, dt: 1 / 20, ut: 40 * at });
+        let last: Vec3[] | null = null;
+        let lowest = Infinity;
+        f.after(25, () => {
+          const now = f.cloth();
+          if (last) expect(farthest(now.map((c) => c.at), last)).toBeLessThan(2 * 8 * f.dt);
+          last = now.map((c) => c.at);
+          lowest = Math.min(lowest, ...now.map((c) => (f.t - f.touched! < 10 ? c.height : c.bed)));
+        });
+        expect(lowest).toBeGreaterThan(-0.1);
+        expect(Math.max(...f.heights)).toBeLessThan(1);
+      }
+  });
+
+  it('sink to the bed of a shallow sea with lines that are not seen again', () => {
+    const f = new Splashdown({ terrain: () => -3, cut: 2, dt: 1 / 10 });
+    f.after(20);
+    const lines: number[] = [];
+    f.after(60, () => lines.push(...f.drawn.map((c) => c.lineFade)));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(Math.max(...lines)).toBeLessThan(0.01);
   });
 
   it('come up with the ground when its finer heights arrive late', () => {
