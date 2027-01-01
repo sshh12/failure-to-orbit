@@ -644,6 +644,7 @@ function namesOf(m: ModuleDef): Named[] {
     case 'airEngine':
       return (m.nozzle?.marks ?? []).map((name) => mark('nozzle.marks', name));
     case 'latch':
+    case 'pad':
       return [mark('at', m.at), ...(m.on === undefined ? [] : [joint('on', m.on)])];
     case 'air':
       return [{ field: 'zone', kind: 'zone', name: m.zone }];

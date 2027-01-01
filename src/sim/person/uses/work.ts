@@ -46,6 +46,10 @@ export const work: UseKind = {
   },
   run(c, key, item) {
     const n = nearOf(c, key)!;
-    for (const { joint, to } of next(c, n, n.form.uses.find((x) => x.id === item && x.verb === 'work')!)?.set ?? []) c.do.joint(key, joint, to);
+    for (const { joint, to } of next(c, n, n.form.uses.find((x) => x.id === item && x.verb === 'work')!)?.set ?? []) {
+      const why = c.do.joint(key, joint, to);
+      if (why !== null) return why;
+    }
+    return null;
   },
 };

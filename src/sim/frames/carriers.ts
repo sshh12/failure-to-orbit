@@ -4,11 +4,12 @@
  * ground.
  */
 import { PHYSICS_DT } from '@/core/contracts/defs';
-import type { FrameRef, FrameSource, FrameState, Pose } from '@/core/contracts/frames';
+import type { FrameRef, FrameSource, FrameState, Motion, Pose } from '@/core/contracts/frames';
 import type { CraftId } from '@/core/contracts/ids';
 import type { Hold } from '@/core/contracts/support';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { carried } from './ref';
 import { CONTACT_SUBSTEPS, type Track } from './track';
 
 type PartRef = Extract<FrameRef, { kind: 'part' }>;
@@ -30,8 +31,8 @@ export interface FrameHost<M extends Mover> {
   /** The start of the tick: the attitude of the body and its spin, island axes. */
   now: { tick: number; q: Quat; spin: Vec3 };
   movers: readonly M[];
-  /** Where a part, or a joint of it, is in the axes of its vessel. */
-  place(part: PartOf<M>, joint?: string): Pose;
+  /** Where a part, or a joint of it, is in the axes of its vessel at a sub-step; one that is under way in them says how. */
+  place(part: PartOf<M>, joint: string | undefined, sub: number): Placed;
   /** A part of something that was built on the body; null: there is none. */
   built(ref: PartRef, sub: number): FrameState | null;
 }
@@ -41,6 +42,12 @@ const DEEPEST = 8;
 const SUB = PHYSICS_DT / CONTACT_SUBSTEPS;
 const NOWHERE = v3.zero();
 const STARS: FrameState = { o: NOWHERE, r: quat.identity(), v: NOWHERE, w: NOWHERE };
+
+/** Where something is on another, and how it moves there; without a motion it stands still on it. */
+export type Placed = Pose & Partial<Pick<Motion, 'v' | 'w'>>;
+
+/** The frame of what is placed on another. */
+const placedOn = (f: FrameState, at: Placed): FrameState => (at.v === undefined ? onto(f, at) : carried(f, { p: at.p, q: at.q, v: at.v, w: at.w ?? NOWHERE }));
 
 /** The frame of what stands still on another. */
 export function onto(f: FrameState, { p, q }: Pose): FrameState {
@@ -90,7 +97,7 @@ export class Carriers<M extends Mover> implements FrameSource {
     // (Everybody who rides one deck asks for it at the same instant.)
     const had = this.states.get(ref);
     if (had !== undefined && had.from === from) return had.at;
-    const at = onto(from, this.host.place(is.part, ref.joint));
+    const at = placedOn(from, this.host.place(is.part, ref.joint, sub));
     this.states.set(ref, { from, at });
     return at;
   }
@@ -103,7 +110,7 @@ export class Carriers<M extends Mover> implements FrameSource {
       const on = this.moverOf(hold.frame);
       const under = on === null ? this.host.built(hold.frame, sub) : this.of(on.mover, sub, deep + 1);
       if (under === null) return null;
-      const f = on === null ? under : onto(under, this.host.place(on.part, hold.frame.joint));
+      const f = on === null ? under : placedOn(under, this.host.place(on.part, hold.frame.joint, sub));
       return onto(f, hold);
     }
     // (What lies moored is moved by the sea: it is followed as if it were under way.)

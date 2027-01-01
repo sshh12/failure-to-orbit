@@ -51,6 +51,30 @@ describe.skipIf(!D)('what a phone draws', () => {
     expect(next.errors).toEqual([]);
   }, 120_000);
 
+  it('a craft the eye comes to in one step, from so far that most of it was too small to be seen, is whole in the first picture of it', async () => {
+    const s = await stage(PLAIN);
+    const scene = sceneOf(defs, 'pad', () => GROUND);
+    const [v] = scene.snapshot.vessels;
+    await s.settle(scene);
+    const { stats } = s.craft.vessels;
+    let revision = 1;
+    let least = Infinity;
+    for (const km of [3, 6, 10, 17, 25]) {
+      const id = `from ${km} km`;
+      const snapshot = { ...scene.snapshot, revision: ++revision, vessels: [{ ...v!, id, crafts: v!.crafts.map((c) => ({ ...c, id })), parts: v!.parts.map((p) => ({ ...p, craftId: id })) }] };
+      const far = { ...scene.camera, positionRoot: v3.addScaled(scene.camera.positionRoot, quat.rotate(scene.camera.qViewToRoot, { x: 0, y: 0, z: 1 }), km * 1000) };
+      for (let i = 0; i < 2; i++) {
+        await s.frame({ snapshot, camera: far });
+        if (stats.parts > 0) least = Math.min(least, stats.parts);
+      }
+      do await s.frame({ snapshot, camera: scene.camera });
+      while (stats.waiting > 0);
+      expect(stats.parts, id).toBe(v!.parts.length);
+    }
+    expect(least).toBeLessThan(v!.parts.length);
+    expect(s.errors.map((e) => e.split('\n')[0])).toEqual([]);
+  }, 120_000);
+
   it('every craft is drawn where the memory is full, coarser, and as finely as ever once there is room', async () => {
     const s = await stage(PLAIN);
     const { memory } = s.r;

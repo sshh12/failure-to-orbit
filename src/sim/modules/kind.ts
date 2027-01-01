@@ -27,6 +27,7 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { SurfaceDef, VehicleDef } from '@/core/contracts/defs';
+import type { FormDef } from '@/core/contracts/form';
 import type { ActionOf, ChannelDecl, FieldDef, ModuleAction, ModuleDefBase, ModuleKinds, ModuleType } from '@/core/contracts/modules';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -287,6 +288,12 @@ export interface KindSet {
   };
 }
 
+/** What a module has hold of: the module with number `module` of the part with the key `part`. */
+export interface Grip {
+  part: string;
+  module: number;
+}
+
 /** A kind by what its definition `D`, its state `S`, what `fit` returns `F` and its run-time record `R` are. */
 export interface ModuleKind<D extends ModuleDefBase, S extends { type: string }, F = unknown, R = NoRecord> {
   readonly type: string;
@@ -303,9 +310,13 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
   readonly createRuntime?: (def: D) => R;
   /** Every member of the state and of the record, and where each goes. */
   readonly fields: (def: D) => readonly FieldDef[];
-  /** What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order. */
-  readonly channels?: (def: D) => readonly ChannelDecl[];
-  readonly publish?: (def: D, state: S, out: Float64Array, at: number) => void;
+  /**
+   * What it shows of itself to form, look, sound and the near tier; `publish` writes the values from `at` on, in this order, as they are
+   * at a tick (Infinity: when what is under way has come to its end). Two kinds may move one joint: of a kind with one channel that
+   * another has named already, the value is the one that counts.
+   */
+  readonly channels?: (def: D, form: FormDef | null) => readonly ChannelDecl[];
+  readonly publish?: (def: D, state: S, out: Float64Array, at: number, tick: number, form: FormDef | null) => void;
   /** The state as the snapshot states it, changed in place on the copy; absent = as it is. */
   readonly view?: (copy: S, inAir: boolean) => void;
 
@@ -346,9 +357,11 @@ export interface ModuleKind<D extends ModuleDefBase, S extends { type: string },
    */
   readonly work?: (def: D, state: S) => number;
 
-  // ---- others take hold of it (../support/devices.ts)
+  // ---- others take hold of it, or it of others (../support/devices.ts)
   /** The two marks of its part between which others find it. */
   readonly device?: (def: D) => readonly [from: string, to: string];
+  /** What it has hold of, so that nobody else takes that; null = nothing. `lose`: somebody else had it first. */
+  readonly grip?: { readonly on: (state: S) => Grip | null; readonly lose: (state: S) => void };
 
   // ---- the vessel is stepped, all modules of the kind at once
   readonly set?: KindSet;

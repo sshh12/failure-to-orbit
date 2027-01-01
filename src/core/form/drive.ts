@@ -90,7 +90,7 @@ export function drivePose(drive: JointDrive, soft: number, now: DriveClock, out:
  * The same drive, coming to rest as soon as it can: nothing of its motion up to now changes, only where it ends. A joint that is
  * sent back in motion is halted, and its way back is a new drive from there, started when this one is done.
  */
-export function haltDrive(drive: JointDrive, soft: number, now: DriveClock): JointDrive {
+export function haltDrive<D extends DriveWay & Pick<JointDrive, 'at'>>(drive: D, soft: number, now: DriveClock): D {
   const { d, ramp, rate } = shapeOf(drive, soft);
   // Under full speed the joint first comes up to it: a curve that is cut there would have a kink.
   const s = rate * Math.max(ramp, driveAge(drive, now));
