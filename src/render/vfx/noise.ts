@@ -1,24 +1,34 @@
 /**
  * Tileable 3-D noise for every vfx shader, generated once on the GPU when the feature's pipelines exist (no
- * asset files; its three compute pipelines are made ahead with the feature's others, common.ts):
+ * asset files; its compute pipelines are made ahead with the feature's others, common.ts):
  *
  *  - `density` 64^3 rgba8unorm: r = Perlin fbm (large billows), g = Perlin-Worley (cauliflower), b = Worley
  *    fbm at three times the frequency (edge erosion), a = a second, decorrelated Perlin fbm.
  *  - `curl` 32^3 rgba16float: xyz = a divergence-free vector field (curl of a Perlin potential) with unit
  *    rms magnitude, for turbulence that does not compress what it carries.
+ *  - `domes` 64^3 rgba8unorm: round domes side by side, DOMES along each side: r = square of the way from the top of the one a
+ *    point is in, over their pitch.
+ *  - `florets` 64^3 rgba8unorm: on these the same at half the width, and on those at a quarter: xyz = how the sum of them rises,
+ *    a = how high it stands over the pitch of the first (as in `floretsAt`, smokeShaders.ts). Its smaller levels lose the finest
+ *    first, so that one read gives what a ray can show of all three.
  *
- * Both tile with period 1 in texture coordinates; sample with the frame group's `linearRepeat`.
+ * All tile with period 1 in texture coordinates; sample with the frame group's `linearRepeat`.
  */
 import type { RenderContext } from '@/core/contracts/render';
 import { coreOf, type AddPipeline } from '@/render/core';
 
 export const NOISE_SIZE = 64;
 export const CURL_SIZE = 32;
+/** Domes along each side of their volume; and how steep those of half the width are beside those they stand on. */
+export const DOMES = 4;
+export const FLATTER = 0.9;
 
 const WGSL = /* wgsl */ `
 #include "hash"
 @group(0) @binding(0) var densityOut: texture_storage_3d<rgba8unorm, write>;
 @group(0) @binding(1) var curlOut: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(2) var domesOut: texture_storage_3d<rgba8unorm, write>;
+@group(0) @binding(3) var floretsOut: texture_storage_3d<rgba8unorm, write>;
 
 fn wrapi(p: vec3i, per: i32) -> vec3i { return ((p % vec3i(per)) + vec3i(per)) % vec3i(per); }
 fn h1(p: vec3i, per: i32, seed: i32) -> f32 { let q = wrapi(p, per); return hash_to_unit(hash4(q.x, q.y, q.z, seed)); }
@@ -86,6 +96,29 @@ fn potential(uvw: vec3f) -> vec3f {
   textureStore(densityOut, id, vec4f(saturate(pf), pw, detail, saturate(pf2)));
 }
 
+/// Way from the top of the dome that 'p' (in their pitch) is in, and its square.
+fn domeAt(p: vec3f) -> vec4f {
+  let i = vec3i(floor(p));
+  var best = vec4f(0.0, 0.0, 0.0, 9.0);
+  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let c = i + vec3i(x, y, z);
+    let d = p - vec3f(c) - vec3f(h1(c, ${DOMES}, 5), h1(c, ${DOMES}, 106), h1(c, ${DOMES}, 216));
+    if (dot(d, d) < best.w) { best = vec4f(d, dot(d, d)); }
+  } } }
+  return best;
+}
+@compute @workgroup_size(4, 4, 4) fn domesMain(@builtin(global_invocation_id) id: vec3u) {
+  textureStore(domesOut, id, vec4f(domeAt((vec3f(id) + 0.5) * ${(DOMES / NOISE_SIZE).toFixed(4)}).w, 0.0, 0.0, 1.0));
+}
+@compute @workgroup_size(4, 4, 4) fn floretsMain(@builtin(global_invocation_id) id: vec3u) {
+  var sum = vec4f(0.0);
+  for (var k = 0.0; k < 3.0; k += 1.0) {
+    let d = domeAt((vec3f(id) + 0.5) * ${(DOMES / NOISE_SIZE).toFixed(4)} * exp2(k));
+    sum += pow(${FLATTER}, k) * vec4f(-2.0 * d.xyz, exp2(-k) * (0.3 - d.w));
+  }
+  textureStore(floretsOut, id, sum * vec4f(vec3f(0.125), 0.8) + vec4f(vec3f(0.5), 0.6));
+}
+
 @compute @workgroup_size(4, 4, 4) fn curlMain(@builtin(global_invocation_id) id: vec3u) {
   let uvw = (vec3f(id) + 0.5) / ${CURL_SIZE}.0;
   let e = 0.5 / ${CURL_SIZE}.0;
@@ -117,13 +150,15 @@ export const NOISE_MIPS = 5;
 export interface NoiseTextures {
   density: GPUTextureView;
   curl: GPUTextureView;
-  /** Generate both volumes and the density's mip chain: once, when the set's pipelines exist (it creates none). */
+  domes: GPUTextureView;
+  florets: GPUTextureView;
+  /** Generate the volumes and the smaller levels of those that have them: once, when the set's pipelines exist (it creates none). */
   generate(): void;
   destroy(): void;
 }
 
 /**
- * The two volumes, empty, and their three compute pipelines added to the feature's set (`add`): they are made
+ * The volumes, empty, and their compute pipelines added to the feature's set (`add`): they are made
  * ahead with the feature's others, and `generate` runs when they exist.
  */
 export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): NoiseTextures {
@@ -144,28 +179,49 @@ export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): Noise
     size: [CURL_SIZE, CURL_SIZE, CURL_SIZE],
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
   });
+  const domes = core.createTextureChecked({
+    label: 'vfx.domes',
+    format: 'rgba8unorm',
+    dimension: '3d',
+    size: [NOISE_SIZE, NOISE_SIZE, NOISE_SIZE],
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
+  });
+  const florets = core.createTextureChecked({
+    label: 'vfx.florets',
+    format: 'rgba8unorm',
+    dimension: '3d',
+    size: [NOISE_SIZE, NOISE_SIZE, NOISE_SIZE],
+    mipLevelCount: NOISE_MIPS,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
+  });
   const layout = device.createBindGroupLayout({
     label: 'vfx.noise',
     entries: [
       { binding: 0, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba8unorm', viewDimension: '3d' } },
       { binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } },
+      { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba8unorm', viewDimension: '3d' } },
+      { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba8unorm', viewDimension: '3d' } },
     ],
   });
   const pipelineLayout = device.createPipelineLayout({ label: 'vfx.noise', bindGroupLayouts: [layout] });
   const densityView = density.createView();
   const curlView = curl.createView();
-  const group = device.createBindGroup({ label: 'vfx.noise', layout, entries: [{ binding: 0, resource: density.createView({ baseMipLevel: 0, mipLevelCount: 1 }) }, { binding: 1, resource: curlView }] });
+  const domesView = domes.createView();
+  const levelOf = (volume: GPUTexture, level: number): GPUTextureView => volume.createView({ baseMipLevel: level, mipLevelCount: 1 });
+  const group = device.createBindGroup({ label: 'vfx.noise', layout, entries: [levelOf(density, 0), curlView, domesView, levelOf(florets, 0)].map((resource, binding) => ({ binding, resource })) });
   const fills = (
     [
       ['densityMain', NOISE_SIZE],
       ['curlMain', CURL_SIZE],
+      ['domesMain', NOISE_SIZE],
+      ['floretsMain', NOISE_SIZE],
     ] as const
   ).map(([entryPoint, size]) => ({
     entryPoint,
     size,
     pipeline: add((module) => device.createComputePipeline({ label: `vfx.noise.${entryPoint}`, layout: pipelineLayout, compute: { module: module('vfx.noise', WGSL), entryPoint } })),
   }));
-  // Mip chain of the density noise (box filter), so that a march can band-limit the noise to its step size.
+  // Smaller levels (box filter), so that a march can keep to what its steps or its rays can show.
   const mipLayout = device.createBindGroupLayout({
     label: 'vfx.noise.mip',
     entries: [
@@ -183,6 +239,8 @@ export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): Noise
   return {
     density: densityView,
     curl: curlView,
+    domes: domesView,
+    florets: florets.createView(),
     generate() {
       const encoder = device.createCommandEncoder({ label: 'vfx.noise' });
       for (const fill of fills) {
@@ -192,7 +250,7 @@ export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): Noise
         pass.dispatchWorkgroups(fill.size / 4, fill.size / 4, fill.size / 4);
         pass.end();
       }
-      for (let level = 1; level < NOISE_MIPS; level++) {
+      for (const volume of [density, florets]) for (let level = 1; level < NOISE_MIPS; level++) {
         const pass = encoder.beginComputePass({ label: `vfx.noise.mip${level}` });
         pass.setPipeline(mipPipeline.get());
         pass.setBindGroup(
@@ -201,8 +259,8 @@ export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): Noise
             label: 'vfx.noise.mip',
             layout: mipLayout,
             entries: [
-              { binding: 0, resource: density.createView({ baseMipLevel: level - 1, mipLevelCount: 1 }) },
-              { binding: 1, resource: density.createView({ baseMipLevel: level, mipLevelCount: 1 }) },
+              { binding: 0, resource: levelOf(volume, level - 1) },
+              { binding: 1, resource: levelOf(volume, level) },
             ],
           }),
         );
@@ -215,6 +273,8 @@ export function createNoiseTextures(ctx: RenderContext, add: AddPipeline): Noise
     destroy() {
       density.destroy();
       curl.destroy();
+      domes.destroy();
+      florets.destroy();
     },
   };
 }
