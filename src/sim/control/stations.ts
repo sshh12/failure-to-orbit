@@ -356,7 +356,7 @@ function answer(s: StationRuntime, profile: Profile): void {
   const { assist, channels } = profile.def;
   const law = assist && lawOf(assist.law);
   const stepped = law && law.memory.length > 0 && !(law.plain?.includes(s.level) ?? false);
-  for (let i = 0; i < channels.length; i++) if (!stepped || channels[i]!.by === 'act') s.applied[i] = s.controls.values[i]!;
+  for (let i = 0; i < channels.length; i++) if (!stepped || machineOf(channels[i]!.id) !== null) s.applied[i] = s.controls.values[i]!;
 }
 
 /** Once a control tick: a hand that has moved long enough takes over, one that has let go long enough gives back. */

@@ -2,7 +2,7 @@
  * TWO SHIPS UNDER WAY ON THE OPEN SEA OF THE GAME, A JET ON THE DECK OF ONE AND ITS PILOT ON A PAGE OF THEIR OWN, against the product's
  * shard behind the product's gateway. The pilot sees what the page shows and presses what the page has.
  */
-import type { ActionArg, Controls } from '@/core/contracts/control';
+import type { ActionArg } from '@/core/contracts/control';
 import type { HookModuleState } from '@/core/contracts/machines';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { personRulesOf } from '@/core/defs/controls';
@@ -76,13 +76,26 @@ export class Crossing {
   }
 }
 
-/** The seat of a pilot as their page has it. */
-export function seatOf(sea: Harbour, session: NetSession, who: string): Cockpit {
+/** A lever that was pushed is the hand's for so long, s: then it is where the assist may have put it, as `createHands` has it. */
+const PUSHED = 0.5;
+
+/** The seat of a pilot as their page has it. `frame` at every picture: the page says at each where its levers stand. */
+export function seatOf(sea: Harbour, session: NetSession, who: string): Cockpit & { frame(): void } {
   const { number, def } = [...controlProfiles(sea.defs).values()].find((p) => p.def.id === 'aircraft')!;
+  let levers: Readonly<Record<string, number>> = {};
+  let at = -Infinity;
+  const say = (): void => {
+    const { island } = session.replica;
+    const pushed = (island?.tick ?? 0) - at < PUSHED * 120;
+    const now = pushed ? levers : Object.fromEntries(Object.entries(levers).filter(([id]) => def.channels.find((c) => c.id === id)!.rest === 'spring'));
+    session.setHands({ profile: number, values: handsOn(def, now, island?.seatOf(who)?.station?.controls.values) });
+  };
   return {
-    hands(levers) {
-      const controls: Controls = { profile: number, values: handsOn(def, levers, session.replica.island?.seatOf(who)?.station?.controls.values) };
-      session.setHands(controls);
+    frame: say,
+    hands(next) {
+      levers = next;
+      at = session.replica.island?.tick ?? 0;
+      say();
     },
     press(key, arg: ActionArg = { kind: 'none' }) {
       const r = session.act(key, arg);

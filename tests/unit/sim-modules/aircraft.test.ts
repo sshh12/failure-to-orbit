@@ -287,6 +287,23 @@ describe('whoever has the stick', () => {
   });
 });
 
+it('flaps that were let out notch by notch are wholly in again after as many', () => {
+  const f = aloft(JET, 75);
+  const asked = (): number => f.station!.controls.values[f.channel('flaps')]! / 255;
+  const seen = ['flapsOut', 'flapsOut', 'flapsOut', 'flapsIn', 'flapsIn', 'flapsIn'].map((key) => (f.press(key), asked()));
+  expect(seen).toEqual([expect.closeTo(0.5, 2), 1, 1, expect.closeTo(0.5, 2), 0, 0]);
+});
+
+it('a switch that is thrown at speed does not let the flaps out that the wind holds in', () => {
+  const f = aloft(JET, 170);
+  f.press('flapsOut');
+  f.fly(1);
+  expect(f.given('flaps')).toBe(0);
+  f.press('gear');
+  f.island.step();
+  expect(f.given('flaps')).toBe(0);
+});
+
 describe('the quick flaps of the jet', () => {
   /** On its way down to a runway, and how it flies then. */
   const comingDown = (defsOf: DefLibrary) => {
