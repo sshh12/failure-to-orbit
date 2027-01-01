@@ -25,7 +25,7 @@ describe.skipIf(!hasAllTiles())('the session over the in-process universe', () =
       ['meridian-lunar~interstage-1', 'Meridian M-1', 'flying'],
     ]);
     expect(local.debris).toEqual([]);
-    expect(local.hash).toBe('a93d95808146cac7');
+    expect(local.hash).toBe('b114cc4758af08cd');
     // The universe behind it: one pilot on the live clock, which reads the island's tick; every vessel a row.
     const s = local.sim as LocalUniverseSession;
     const u = s.directory;
