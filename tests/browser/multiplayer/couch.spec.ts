@@ -13,6 +13,8 @@ import { arrive, launch, SHOTS, test } from './players';
 /** People come in here in one row with the cars. */
 const FIELD = 'west-field';
 const CAR = 'jeeps-west#0';
+/** It has a cabin with things in it to use. */
+const CREWED = 'solstice-egret';
 const ROAD = JSON.parse(fs.readFileSync('data/defs/controls/road.json', 'utf8')) as { channels: { id: string }[] };
 const DRIVE = ROAD.channels.findIndex((c) => c.id === 'drive');
 
@@ -31,6 +33,8 @@ const line = (page: Page) => page.locator('[data-testid="use-line"]');
 async function turnsToTheSeat(page: Page): Promise<void> {
   await page.keyboard.down('ArrowRight');
   await expect(line(page)).toContainText('Drive', { timeout: 20_000 });
+  // (It is offered from a little beyond the edge of the picture on.)
+  await page.waitForTimeout(350);
   await page.keyboard.up('ArrowRight');
   await settle(page, 30);
   await expect(line(page)).toContainText('Drive');
@@ -41,12 +45,6 @@ test('CLARA walks to a car, sits down at its wheel and gets out by keys, and the
   const { page } = clara;
   await launch(clara, 0);
   await expect(ship(page)).toBeVisible();
-  // What F does in the couch is written clear of the instruments.
-  await expect(line(page)).toContainText('Hatch');
-  const box = async (at: ReturnType<typeof line>) => (await at.boundingBox())!;
-  const use = await box(line(page));
-  expect(use.y + use.height).toBeLessThanOrEqual((await box(page.locator('.hud .bottom .speed'))).y);
-  await saveScreenshot(page, SHOTS, 'couch-0-in-the-ship');
 
   // From her ship onto her feet.
   expect(await page.evaluate((place) => window.__test!.enter!({ kind: 'place', place }), FIELD)).toMatchObject({ ok: true });
@@ -92,4 +90,24 @@ test('CLARA walks to a car, sits down at its wheel and gets out by keys, and the
   await settle(page, 60);
   await saveScreenshot(page, SHOTS, 'couch-4-stands-again');
   expect(clara.errors).toEqual([]);
+});
+
+test('in a crewed ship, what F does is written clear of the instruments, from outside and from the couch', async ({ browser }) => {
+  const dora = await arrive(browser, 'DORA');
+  const { page } = dora;
+  await launch(dora, 0, CREWED);
+  await settle(page, 60);
+  await expect(line(page)).toBeVisible();
+  const use = (await line(page).boundingBox())!;
+  const speed = (await page.locator('.hud .bottom .speed').boundingBox())!;
+  expect(use.y + use.height).toBeLessThanOrEqual(speed.y);
+  await saveScreenshot(page, SHOTS, 'couch-0-ship-from-outside');
+  // In the cabin the instruments are the panel's own, and the line stands below its displays.
+  await page.keyboard.press('KeyV');
+  await expect.poll(async () => (await now(page)).view).toBe('cockpit');
+  await settle(page, 90);
+  await expect(line(page)).toBeVisible();
+  expect((await line(page).boundingBox())!.y).toBeGreaterThan(speed.y);
+  await saveScreenshot(page, SHOTS, 'couch-0-ship-from-the-couch');
+  expect(dora.errors).toEqual([]);
 });

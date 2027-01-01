@@ -29,7 +29,7 @@ const READINGS = 3;
 export const PLACE_CSS = `
 .hud .place { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 /* A ship has its instruments there: the line stands over the speed on them. */
-.hud:not(.no-craft) .place { bottom: calc(var(--u) * 29); }
+.hud:not(.no-craft):not([data-kind="interior"]) .place { bottom: calc(var(--u) * 29); }
 .hud .place .pl-reads { display: flex; gap: 22px; padding: 8px 18px; }
 .hud .place .pl-read { display: flex; flex-direction: column; align-items: center; min-width: 84px; }
 .hud .place .pl-read .val { font-size: 18px; }

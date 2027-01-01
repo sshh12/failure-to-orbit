@@ -500,6 +500,8 @@ test('a short real flight: ignite, lift off and climb a few kilometres, in every
   // Full throttle, SAS on as she finds it, Space: the engines light and the clamps let go.
   await press(page, 'KeyC');
   await until(page, 'b.throttle === 1 && b.sasEnabled', 5_000);
+  // (What cannot be taken back does not answer in the first moment at the controls.)
+  await page.waitForTimeout(1200);
   // Picture stops (what the browser mission takes its pictures at): the game holds the simulation in the frame
   // a named moment is reached and runs on when told.
   await page.evaluate(() =>
