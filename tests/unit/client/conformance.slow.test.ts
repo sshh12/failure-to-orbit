@@ -97,6 +97,7 @@ const DIFFERENCES: readonly Difference[] = [
   { path: /^readouts\.target\.closestApproaches\[\]\./, within: 1e-7, reason: 'the closest approaches are found on the predicted patches (below), to the resolution of the search in time' },
   { path: /^patches\.(current|planned)\[\]\.markers\[\]\./, within: 1.5e-3, reason: 'a marker of a closest approach is where the craft is at the instant the search found, to the second (as above): 8 km of a low orbit' },
   { path: /^patches\.(current|planned)\[\]\.(nuStart|nuEnd)$/, within: 1e-3, reason: 'a patch begins at the tick it was predicted at, and the session predicts when it is seated (half a second after the start): the true anomaly of that tick' },
+  { path: /^patches\.(current|planned)\[\]\.conic\.p$/, only: ['translunar'], within: 1e-8, reason: 'the same last digits behind the Moon: a close passage makes more of what the two conics that lead to it differ by' },
   { path: /^patches\.(current|planned)\[\]\./, within: 1e-9, reason: 'the conic of one orbit from the state at another tick (as above): the last digits of its elements, its markers and its end' },
 ];
 

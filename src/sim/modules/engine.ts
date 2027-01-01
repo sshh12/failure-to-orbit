@@ -71,6 +71,23 @@ export function thrustAt(def: EngineDef, pressure: number): number {
   return Math.max(0, (def.thrustVac / def.ispVac) * ispAt(def, pressure));
 }
 
+/**
+ * An engine of which nothing but its thrust is told, `dt` seconds further on: what it burns for that at ambient pressure p, by the
+ * law it is flown with (`pushEngines`), and how long it has run or been out.
+ */
+export function engineByThrust({ def, state: s, mdotMax }: EngineRef, pressure: number, dt: number): void {
+  const full = thrustAt(def, pressure);
+  s.ambientPressure = pressure;
+  if (s.thrust > 0) {
+    if (full > 0) s.throttleActual = Math.min(1, s.thrust / full);
+    s.massFlow = s.throttleActual * mdotMax;
+    s.ignitionAge += dt;
+  } else {
+    s.massFlow = 0;
+    if (s.shutdownAge >= 0) s.shutdownAge += dt;
+  }
+}
+
 /** Effective throttle of an engine for a lever position (sim-design 7.1). */
 export function throttleTarget(def: EngineDef, lever: number): number {
   if (def.fixedBurn) return 1;

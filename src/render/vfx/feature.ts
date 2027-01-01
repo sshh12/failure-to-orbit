@@ -2,7 +2,7 @@
  * createVfxFeature: the RenderFeature that draws every visual effect from the snapshot.
  *
  * Hooks: prepare (gather effects from module states, aero state and events; register lights; upload),
- * compute (light probes, smoke advection, particle simulation), drawShadow / drawGBuffer (parachute
+ * compute (light probes, the launch cloud, particle simulation), drawShadow / drawGBuffer (parachute
  * canopies), preTransparent (half-resolution volumes), drawTransparent (composite, foam, lines, particles).
  */
 import type { FrameContext, LocalLight, RenderContext, RenderFeature } from '@/core/contracts/render';
@@ -241,8 +241,6 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   let sprayView: SprayView = 'none';
   /** The measure's switches of B11 (stability.ts), from the page's address on a page with the measurement handle; none in the game. */
   const off: ReadonlySet<StabilitySwitch> = stabilitySwitchesOf(globalThis.location?.search ?? '');
-  /** The clock of the pad cloud's noise (the effect clock; standing still under the switch 'boil'). */
-  let smokeNoiseTime = 0;
   let dom: DomainFrame | null = null;
   /** Velocity of the effect domain's origin relative to the eye, ROOT axes, m per simulated second (null: not yet measured in this domain). */
   let domainVelocity: Vec3 | null = null;
@@ -488,8 +486,8 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       dust = new DustSheetRenderer(c, common, data);
       chutes = new ChuteSystem(c, common, data, options.groundHeight);
       foam = new FoamRenderer(c, common, data);
-      // The longest life anything of the effects has, in seconds of the scene's clock: the pad's cloud lingers
-      // longest, then the trails (the particles, fireballs and foam live seconds).
+      // The longest life anything of the effects has, in seconds of the scene's clock: the trails and the pad's cloud
+      // live for minutes (the particles, fireballs and foam seconds).
       scene = new SceneClock(Math.max(data.padSmoke.linger, data.trail.smokeLifetime, data.trail.contrailLifetime));
       // Every pipeline the constructors above added is created from here on, off the main thread and beside
       // the rest of the boot (not awaited); the noise volumes are generated when they exist.
@@ -520,7 +518,6 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       const simDt = Math.min(0.1, frameDt);
       effectTime += simDt;
       if (frame.animate && !off.has('boil')) noiseTime += simDt;
-      if (!off.has('boil')) smokeNoiseTime = effectTime;
       const candidates: LightCandidate[] = [];
 
       // ---- plume clusters of every vessel with something burning - A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES
@@ -543,7 +540,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       shutdowns.end();
       stats.railsHeld = held;
       plumes.update(placed, noiseTime, frame);
-      common.setProbe(PROBE_PAD, smoke.update(frame, placed, effectTime, simDt, smokeNoiseTime));
+      common.setProbe(PROBE_PAD, smoke.update(frame, placed, frameDt));
       plasma.update(frame, effectTime, noiseTime);
       // (The sheath's lights in the plasma's own order: two a body, the front and the wake.)
       plasma.lights.forEach((l, i) => candidates.push({ ...l, key: `plasma${i}` }));
@@ -725,7 +722,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       stats.foam = foam.count;
       stats.crowns = foam.crownCount;
       stats.smokeSource = smoke.sourceRate;
-      stats.smokeBox = smoke.active() ? smoke.boxShare : 0;
+      stats.billows = smoke.count;
       ctx.perf.counter('vfx.plumes', plumes.instanceCount);
       ctx.perf.counter('vfx.particles', particles.alive);
     },
