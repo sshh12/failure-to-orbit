@@ -296,11 +296,17 @@ function toldOf({ defs, props = [] }: Scene, people: Record30, far: number): Pag
   const pass = (): void => {
     while (4 * (n + 1) <= tickAt(clock, ms)) {
       const [was, is] = [at(n), at(n + 1)];
+      const start = began.get(is) ?? was;
       if (shape(was) !== shape(is)) stamp++;
       const op = befell(was, is, 4 * n, props);
+      const crosses = (from: Person, to: Person): void => {
+        if (op === null && !sameFrame(from.frame, to.frame)) view.act('ann', 4 * n, { op: 'frame', frame: to.frame, p: to.p, v: to.v });
+      };
       if (op !== null) view.act('ann', 4 * n, op);
+      // (Whoever takes hold of something is told to be at it before the step, whoever walks over an edge after it.)
+      crosses(was, start);
       n++;
-      if (op === null && !sameFrame(was.frame, is.frame)) view.act('ann', 4 * n, { op: 'frame', frame: is.frame, p: is.p, v: is.v });
+      crosses(start, is);
     }
     if (!out.due(session, ms)) return;
     const messages: ServerMessage[] = [];

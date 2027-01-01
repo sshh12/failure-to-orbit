@@ -14,10 +14,12 @@ import { BODY, LADDER_AHEAD } from '@/render/shared/human';
 import { girthOf, looksOf, outfitOf, readWardrobe, WARDROBE } from '@/render/shared/outfits';
 import { follow, newPerson } from '@/render/shared/people';
 import { goAfloat } from '@/sim/person/afloat';
+import { handOver } from '@/sim/person/frames';
 import { faceAlong } from '@/sim/person/heading';
 import { begin, wayIn, wayOnto, wayOut } from '@/sim/person/hold';
 import { fallDown } from '@/sim/person/modes/down';
 import { onRail } from '@/sim/person/modes/ladder';
+import type { PersonWorld } from '@/sim/person/stride';
 import peopleFile from '../../../data/defs/render/people.json';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import { apart, by, DEG, formOf, GROUND, jerk, onGround, partOf, pointOf, record, seen, show, somebody, track, UPRIGHT, type Hands, type Picture, type Prop, type Record30, type Scene, type Watch } from './stage';
@@ -115,9 +117,29 @@ describe('on foot', () => {
     expect(stairs.at144).toBeLessThan(60);
     const cart: Prop = { craft: 'cart', form: formOf({}) };
     const low: Scene = { defs, props: [cart], boxes: [slab(partOf(cart), [0, 0.1, 0], [2, 0.1, 2])] };
-    const onto = record(low, somebody({ p: onGround(-3, 0) }), 2, () => ({ moveY: 1 }));
-    expect(onto[onto.length - 1]!.frame).toEqual(partOf(cart));
-    expect(roughness(low, onto).at144).toBeLessThan(40);
+    // (From where they set off says how far into a step, and between which two words of the server, they come to its edge.)
+    for (const from of [-3, -3.05, -3.1, -3.15]) {
+      const onto = record(low, somebody({ p: onGround(from, 0) }), 2, () => ({ moveY: 1 }));
+      expect(onto[onto.length - 1]!.frame).toEqual(partOf(cart));
+      expect(roughness(low, onto).at144).toBeLessThan(40);
+    }
+  });
+
+  it('look where they looked when they step onto something that lies another way round', () => {
+    for (const lies of [90, 250]) for (const from of [-2.9, -2.95]) for (const pace of [0, 0.8]) {
+      const raft: Prop = { craft: 'raft', form: formOf({}), at: () => ({ p: v3.new(0, 0, 0.1), q: quat.mul(quat.fromAxisAngle(v3.unitZ(), lies * DEG), UPRIGHT) }) };
+      const scene: Scene = { defs, props: [raft], boxes: [slab(partOf(raft), [0, -0.1, 0], [2, 0.1, 2])] };
+      const hands: Hands = (t) => ({ moveY: 1, turn: pace * t });
+      const people = record(scene, somebody({ p: onGround(from, 0) }), 2, hands);
+      for (const who of WATCHED) {
+        const on = new Set<string>();
+        show(scene, people, { rate: 60, ...who, hands, from: 0.3 }, (p) => {
+          on.add(p.told.frame.kind);
+          expect(v3.angle(facing(p), v3.new(Math.cos(pace * p.at), -Math.sin(pace * p.at), 0))).toBeLessThan(0.05);
+        });
+        expect(on.size).toBe(2);
+      }
+    }
   });
 
   it('walk on over the edge of a carrier that goes by', () => {
@@ -204,6 +226,21 @@ describe('looks', () => {
     });
   });
 
+  it('turn from a stand as fast as they do and no faster, though nothing was told of them for a while before', () => {
+    const turns: Hands = (t) => ({ turn: 6 * Math.max(0, t - 2.5) });
+    const people = record({ defs }, somebody(), 3.5, turns);
+    for (const who of WATCHED) {
+      let last: Vec3 | null = null, most = 0;
+      show({ defs }, people, { rate: 144, ...who, hands: turns }, (p) => {
+        if (p.at > 3) return;
+        if (last !== null) most = Math.max(most, 144 * v3.angle(last, facing(p)));
+        last = facing(p);
+      });
+      expect(most).toBeGreaterThan(5.5);
+      expect(most).toBeLessThan(6.5);
+    }
+  });
+
   it('up and down bend the chest, but not for whoever sees through these eyes', () => {
     const down: Hands = (t) => ({ tilt: -1.2 * Math.min(1, 2 * t) });
     const people = record({ defs }, somebody(), 1, down);
@@ -275,6 +312,29 @@ describe('on a ladder', () => {
     expect(down.at144).toBeLessThan(55);
   });
 
+  it('take it from the ground, which is no part of what it stands on: they have hold of it all the way there, and go there as smoothly', () => {
+    const scene: Scene = { ...climbing(), boxes: [slab(partOf(tower), [0, 3, -1.1], [2, 3, 1])] };
+    const takes = (p: Person, { frames }: PersonWorld): void => {
+      handOver(p, partOf(tower), frames.at(p.frame, 0)!, frames.at(partOf(tower), 0)!);
+      onto(p);
+    };
+    for (const aside of [0, 1.5]) {
+      const hands: Hands = (t) => ({ moveY: t > 2.5 ? 1 : 0, turn: aside });
+      const people = record(scene, somebody({ p: onGround(0.3, -1.2), base: 49152 }), 7, hands, { 15: takes });
+      const r = roughness(scene, people, { hands });
+      expect(r.at60).toBeLessThan(90);
+      expect(r.at144).toBeLessThan(75);
+      for (const who of WATCHED) {
+        const went = new Set<string>();
+        show(scene, people, { rate: 60, ...who, hands }, ({ told: { mode, hold } }) => {
+          went.add(mode);
+          if (mode !== 'stand') expect(hold).not.toBeNull();
+        });
+        expect(went).toEqual(new Set(['stand', 'path', 'ladder']));
+      }
+    }
+  });
+
   it('go from one ladder to the next with their eyes on something else, and do not turn from the wall', () => {
     const two = formOf({ ladders: [
       { id: 'low', from: [0, 0, 0], to: [0, 2.4, 0], out: [0, 0, 1], rung: 0.3, foot: [0, 0, 0.6], head: null },
@@ -310,8 +370,11 @@ describe('on a ladder', () => {
   });
 });
 
-/** Along the rail from its beginning to its end, from soles that stood at `z`. */
-const pulls: Hands = (t) => ({ moveY: t > 1.5 && t < 11 ? 1 : 0 });
+/**
+ * Along the rail from its beginning to its end, from soles that stood at `z`. They set off when they have turned to it and stand: whether
+ * a foot that is just coming down is down already in the picture they set off in says which of the two goes first.
+ */
+const pulls: Hands = (t) => ({ moveY: t > 2 && t < 11 ? 1 : 0 });
 function hauled(scene: Scene, z: number, base: number): Record30 {
   const person = aboard(tower, v3.new(0.1, 0, z), { base });
   if (scene.weightless) goAfloat(person);
@@ -368,6 +431,29 @@ describe('along a rail', () => {
     const scene = railed();
     const pole = record(scene, aboard(tower, v3.new(0.1, 0, -2.6), { base: 32768 }), 7, (t) => ({ moveY: t > 1.5 ? 1 : 0 }), { 15: (p) => onRail(p, TOWER, KEY, 'pole', 0, personRulesOf(defs)) });
     expect(roughness(scene, pole).at144).toBeLessThan(32);
+  });
+
+  it('have it in both hands at whatever attitude they took it afloat, also for whoever comes while they hold it', () => {
+    // A room with an up of its own, which is not theirs.
+    const room = formOf({ rails: TOWER.rails, zones: [{ id: 'room', pieces: [{ at: [0, 1, 0], size: [40, 10, 40] }], up: [0, 1, 0], volume: 0, sealed: false, sound: '', light: '' }] });
+    const scene: Scene = { defs, weightless: true, floor: false, props: [{ craft: 'tower', form: room }] };
+    for (const [by, hands] of [[60, (t: number) => ({ tilt: 2.5 * t })], [20, () => ({ roll: 1 })]] as [number, Hands][]) {
+      const person = aboard(tower, v3.new(0.6, 0, 0.5), { base: 32768 });
+      goAfloat(person);
+      const people = record(scene, person, 4, hands, { 15: (p) => onRail(p, room, KEY, 'r', 0.6, personRulesOf(defs)) });
+      expect(v3.angle(people[30]!.up, v3.unitY())).toBeGreaterThan(by * DEG);
+      // (Who saw them come sees them settle on it first.)
+      for (const [seenOf, from] of [[people, 1.5], [people.slice(30), 0]] as const) for (const who of [...WATCHED, { own: false, far: 400 }]) {
+        let pictures = 0;
+        show(scene, seenOf, { rate: 60, ...who, from }, (p) => {
+          pictures++;
+          expect(p.told.hold?.item).toBe('r');
+          for (const side of ['L', 'R'] as const) expect(offRail(palm(p, side), TOWER.rails[0]!.points)).toBeLessThan(0.075);
+          expect(v3.angle(quat.rotateInv(UPRIGHT, quat.rotate(p.m.place.q, v3.unitZ())), people[30]!.up)).toBeLessThan(0.05);
+        });
+        expect(pictures).toBeGreaterThan(100);
+      }
+    }
   });
 });
 

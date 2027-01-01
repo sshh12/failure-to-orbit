@@ -388,8 +388,9 @@ export function follow(person: PersonSnapshot, carrierOf: CarrierOf, m: PersonMe
     let gone = frame.kind === 'orbit' ? v3.zero() : v3.sub(p, m.p);
     if (crossed) {
       // Going over to another frame is no movement: what counts is their way in it, and the step up or down that took them there.
-      const step = v3.addScaled(gone, m.v, -dt);
-      gone = v3.addScaled(v3.len(step) < STAIR ? step : v3.zero(), v, dt);
+      const step = v3.addScaled(gone, m.v, -dt), up = quat.rotate(q, Z);
+      // (Others are told how they went in a step, and so the height of that step once more.)
+      gone = v3.len(step) < STAIR ? v3.addScaled(v3.addScaled(step, v, dt), up, v3.dot(v3.sub(m.v, v), up) * dt) : v3.scale(v, dt);
     }
     const c = Math.cos(yaw), s = Math.sin(yaw), way = quat.rotateInv(q, gone);
     i.moved = v3.new(c * i.moved.x + s * i.moved.y + way.x, c * i.moved.y - s * i.moved.x + way.y, i.moved.z + way.z);

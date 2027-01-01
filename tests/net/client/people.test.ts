@@ -737,7 +737,7 @@ describe('people about a lander on the ground', () => {
     const { q: turn } = yard.island.member('lander')!.vessel;
     const ship = yard.island.stateOf('lander')!;
     const free: FrameRef = { kind: 'orbit', body: yard.h.moon };
-    const loose = { frame: free, p: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, up: v3.normalize(v3.new(0.3, 0.8, -0.5)), timers: {} } as unknown as Person;
+    const loose = { frame: free, p: v3.zero(), base: 9000, seenTurn: 0, pitch: 0, q: null, up: v3.normalize(v3.new(0.3, 0.8, -0.5)), timers: {} } as unknown as Person;
     goAfloat(loose);
     const { q, up, base } = loose;
     const from = { p: quat.rotate(turn, v3.new(215, 6, 1.6)), v: quat.rotate(turn, v3.new(-3, 0.2, 0)) };
@@ -801,6 +801,44 @@ describe('people about a lander on the ground', () => {
         expect(v3.dist(last, seat), page.name).toBeLessThan(1e-3);
         // No leap on the way, which is 1.6 m long. (Whoever is only told of their own body hears of it once a second while it moves.)
         if (page === eve || foresees) expect(most, page.name).toBeLessThan(0.1);
+      }
+    }, 60_000);
+  }
+
+  // (A press is stamped as far ahead as the line of whoever presses is long, and by that their word and the step after it meet or do not.)
+  for (const ahead of [0, 4, 8]) {
+    it(`whoever takes the ladder from the ground, pressed ${ahead} ticks ahead, has hold of it all the way there for who is near and who is far`, async () => {
+      const yard = await Yard.begin();
+      const key = { craft: 'lander', part: 'sc-frame' }, ground: FrameRef = { kind: 'body', body: yard.h.moon };
+      const ladder = yard.h.defs.parts['straddle-lander']!.form!.ladders[0]!;
+      const [ship, moon] = [frameIn(yard.island, CABIN)!, frameIn(yard.island, ground)!];
+      const before = v3.add(ship.o, quat.rotate(ship.r, v3.add(v3.fromTuple(ladder.foot!), v3.new(0.3, 0, 0.5))));
+      const up = v3.normalize(quat.rotateInv(moon.r, v3.sub(before, moon.o)));
+      yard.comes('cat', ground, v3.scale(up, yard.h.system.body(yard.h.moon).radius + 0.02), up);
+      const off = yard.ground(-100, 0);
+      yard.comes('dan', ground, off, v3.normalize(off));
+      const pages = ['eve', 'dan'].map((name) => ({ page: yard.look(name), modes: new Set<string>(), last: null as Vec3 | null, most: 0 }));
+      yard.moves('cat', () => ({}));
+      await yard.run(2);
+      const action = controlProfiles(yard.h.defs).get('body')!.def.actions.findIndex((x) => x.id === 'use');
+      const press = { kind: 'act' as const, vesselId: '', station: 0, action, arg: { kind: 'use' as const, key, verb: 'climb' as const, item: ladder.id } };
+      expect(yard.h.host.input('cat', press, yard.h.u.tickOf(yard.clock) + ahead)).toMatchObject({ acceptance: { accepted: true } });
+      const each = (): void => {
+        for (const x of pages) {
+          const { mode, hold, poseRoot } = x.page.of('cat')!;
+          x.modes.add(mode);
+          if (mode !== 'stand') expect(hold?.item, x.page.name).toBe(ladder.id);
+          const v = x.page.last.vessels[0]!, p = quat.rotateInv(v.q, v3.sub(poseRoot.p, v.rRoot));
+          if (x.last !== null) x.most = Math.max(x.most, v3.dist(x.last, p));
+          x.last = p;
+        }
+      };
+      await yard.run(2, { each });
+      yard.moves('cat', () => ({ moveY: 1 }));
+      await yard.run(2, { each });
+      for (const { page, modes, most } of pages) {
+        expect(modes, page.name).toEqual(new Set(['stand', 'path', 'ladder']));
+        expect(most, page.name).toBeLessThan(0.1);
       }
     }, 60_000);
   }

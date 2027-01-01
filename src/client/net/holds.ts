@@ -108,23 +108,23 @@ function foundAt(at: number, marks: readonly Seen[], on: On): Way | null {
   while (i > 0 && marks[i - 1]!.mode === 'path') i--;
   const [before, first] = [marks[i - 1], marks[i]];
   if (before === undefined || first?.mode !== 'path') return null;
-  const hold = before.mode === 'down' ? gettingUp() : byLadder(before, first.ref, on);
+  const hold = before.mode === 'down' ? gettingUp() : byLadder(before, first, on);
   return hold && { from: first.presence - 1, hold };
 }
 
-/** Off the ladder they were on or from it to the next, else onto the nearest end of one. */
-function byLadder(before: Seen, ref: FrameRef, { form, rules }: On): PersonHold | null {
-  if (ref.kind !== 'part' || form === null || !sameFrame(before.ref, ref)) return null;
+/** Off the ladder they were on or from it to the next, else onto the nearest end of one. `p`: the first place told on the way, which begins so slowly that it is where they set off from. */
+function byLadder(before: Seen, { ref, p }: Seen, { form, rules }: On): PersonHold | null {
+  if (ref.kind !== 'part' || form === null) return null;
   const key = keyOf(ref);
-  if (before.mode === 'ladder') {
+  if (before.mode === 'ladder' && sameFrame(before.ref, ref)) {
     const was = ladderAt(form, ref.joint, before.p, rules);
     return was && wayBeyond(form, was.l, key, was.s > lengthOfLadder(was.l) / 2 ? 1 : 0, before.p, rules);
   }
   let best: { hold: PersonHold; far: number } | null = null;
   for (const l of form.ladders) {
     if ((l.on ?? '') !== (ref.joint ?? '')) continue;
-    const hold = wayOnto(l, key, before.p, rules);
-    const far = v3.dist(before.p, placeOn(l, hold.then!.number === 0 ? 0 : lengthOfLadder(l), rules));
+    const hold = wayOnto(l, key, p, rules);
+    const far = v3.dist(p, placeOn(l, hold.then!.number === 0 ? 0 : lengthOfLadder(l), rules));
     if (best === null || far < best.far) best = { hold, far };
   }
   return best?.hold ?? null;
