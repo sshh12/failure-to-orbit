@@ -678,6 +678,20 @@ export function canTurnCoasting(vessel: Vessel): boolean {
 /** What the vessel's modules add to the cost of a step of it, in thousandths of the rules' unit of work: a whole number, so that sums do not depend on their order. */
 export function moduleWork(vessel: Vessel): number {
   let thousandths = 0;
-  if (having.weighed) for (const p of vessel.parts) for (let m = 0; m < p.modules.length; m++) thousandths += Math.round(1000 * (kindOf(p.modules[m]!.type).work?.(p.def.modules[m], p.modules[m]) ?? 0));
+  if (!having.weighed) return thousandths;
+  for (const [part, m] of weighedOf(vessel)) {
+    const p = vessel.parts[part]!;
+    thousandths += Math.round(1000 * kindOf(p.modules[m]!.type).work!(p.def.modules[m], p.modules[m]));
+  }
   return thousandths;
+}
+
+const weighed = new WeakMap<object, readonly (readonly [part: number, mod: number])[]>();
+/** The modules of a vessel that cost anything of their own. Kept by its structure: it has another as soon as a part is not where it was. */
+function weighedOf({ struct, parts }: Vessel): readonly (readonly [part: number, mod: number])[] {
+  const known = struct === null ? undefined : weighed.get(struct as object);
+  if (known !== undefined) return known;
+  const list = parts.flatMap((p, part) => p.modules.flatMap((s, m) => (kindOf(s.type).work === undefined ? [] : [[part, m] as const])));
+  if (struct !== null) weighed.set(struct as object, list);
+  return list;
 }

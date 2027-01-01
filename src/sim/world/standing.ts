@@ -11,7 +11,7 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Pose } from '@/core/contracts/frames';
 import type { BodySnapshot, PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import type { RosterSlot } from '@/core/contracts/things';
+import type { RosterEntry, RosterSlot } from '@/core/contracts/things';
 import type { StandingSnapshot } from '@/core/contracts/viewer';
 import { thingsOf } from '@/core/defs/world';
 import { quat } from '@/core/math/quat';
@@ -60,16 +60,98 @@ interface Placed extends Pose {
   body: string;
 }
 
-/** One look at the world: the bodies with the eye in the axes that turn with each, and every craft known so far that something may stand on. */
-interface Look {
-  tick: number;
-  bodies: ReadonlyMap<string, { b: BodySnapshot; eye: Vec3 }>;
-  crafts: Map<string, (Placed & { parts: readonly PartSnapshot[] }) | null>;
+/** A body with the eye in the axes that turn with it. */
+interface Seen {
+  b: BodySnapshot;
+  eye: Vec3;
+}
+
+/** One look at the world. Most looks ask for one body and no craft, so each is made ready when it is first asked for. */
+class Look {
+  private readonly seen = new Map<string, Seen | null>();
+  private under: string | null = null;
+  private known: Map<string, (Placed & { parts: readonly PartSnapshot[] }) | null> | null = null;
+
+  constructor(
+    private readonly s: SimSnapshot,
+    readonly eye: Vec3,
+    readonly tick: number,
+  ) {}
+
+  body(id: string): Seen | null {
+    let seen = this.seen.get(id);
+    if (seen === undefined) {
+      const b = this.s.bodies.find((x) => x.id === id);
+      this.seen.set(id, (seen = b ? { b, eye: this.eyeBy(b) } : null));
+    }
+    return seen;
+  }
+
+  /** The body whose ground is nearest to the eye. */
+  nearest(defs: DefLibrary): string {
+    if (this.under === null) {
+      this.under = '';
+      let least = Infinity;
+      for (const b of this.s.bodies) {
+        const height = v3.len(this.eyeBy(b)) - (defs.bodies[b.id]?.radius ?? -Infinity);
+        if (height < least) [this.under, least] = [b.id, height];
+      }
+    }
+    return this.under;
+  }
+
+  /** Every craft known so far that something may stand on. */
+  get crafts(): Map<string, (Placed & { parts: readonly PartSnapshot[] }) | null> {
+    return (this.known ??= new Map(this.s.vessels.flatMap((v) => v.crafts.map((c) => [c.id, { body: v.bodyId, p: v.rRoot, q: v.q, parts: v.parts }]))));
+  }
+
+  private eyeBy(b: BodySnapshot): Vec3 {
+    return quat.rotateInv(b.qFixedToRoot, v3.sub(this.eye, b.rRoot));
+  }
+}
+
+/** A thing of the roster, and what the server said of it at the last look. */
+interface Thing {
+  readonly entry: RosterEntry;
+  readonly k: number;
+  readonly key: string;
+  n: number;
+  state: RosterSlot['state'];
+}
+
+/**
+ * What a look at everything found: these are looked at again and again, none of the others can be seen. That holds from the tick it was
+ * made at until `until`, while the eye stays within `rooms` of where it was by each body, while the server says of every thing what it
+ * said, and while the same of them are vessels.
+ */
+interface Overview {
+  near: readonly Thing[];
+  from: number;
+  until: number;
+  rooms: ReadonlyMap<string, { eye: Vec3; room: number }>;
+  vessels: readonly string[];
 }
 
 type Way = NonNullable<StandingSnapshot['sails']>['came'];
 
 const NOTHING: readonly StandingSnapshot[] = [];
+
+/** The world's own things among the crafts of a snapshot: no other craft has such a name. */
+const vesselsOf = (s: SimSnapshot): string[] => s.vessels.flatMap((v) => v.crafts.flatMap(({ id }) => (id.includes('#') ? [id] : [])));
+
+function sameVessels(s: SimSnapshot, known: readonly string[]): boolean {
+  let n = 0;
+  for (const v of s.vessels) for (const { id } of v.crafts) if (id.includes('#') && id !== known[n++]) return false;
+  return n === known.length;
+}
+
+function within(look: Look, rooms: Overview['rooms']): boolean {
+  for (const [id, { eye, room }] of rooms) {
+    const body = look.body(id);
+    if (!body || v3.dist(body.eye, eye) >= room) return false;
+  }
+  return true;
+}
 
 const lately = (then: number | undefined, now: number, seconds: number): boolean => then !== undefined && Math.abs(now - then) < seconds * TICKS_PER_SECOND;
 
@@ -79,8 +161,9 @@ export class Standing {
   private readonly ways = new Map<string, { tick: number; came: Way }>();
   private readonly kinds = new Map<string, Kind>();
   private readonly outOfSight = new Map<string, OutOfSight>();
-  /** The body whose ground is nearest to the eye: what stands on the ground of another cannot be seen, and its ground may not be there to be asked. */
-  private under = '';
+  private readonly things: readonly Thing[];
+  private overview: Overview | null = null;
+  private looking: Look | null = null;
   /** The ground under one thing is on its way, held under this name. */
   private asking: string | null = null;
   /** When the ground under a thing could not be had. */
@@ -99,9 +182,11 @@ export class Standing {
     const { terrain } = deps;
     this.roster = new WorldRoster(deps.defs, {
       slot: deps.slot,
-      ground: (body, dir) => (body === this.under && terrain.residency(body, dir).complete ? terrain.heightAt(body, dir) : null),
+      // (What stands on the ground of another body than the nearest cannot be seen, and its ground may not be there to be asked.)
+      ground: (body, dir) => (body === this.looking?.nearest(deps.defs) && terrain.residency(body, dir).complete ? terrain.heightAt(body, dir) : null),
       settlement: () => null,
     });
+    this.things = this.roster.entries.flatMap((entry) => Array.from({ length: thingsOf(entry) }, (_, k) => ({ entry, k, key: `${entry.id}/${k}`, n: k, state: 'home' as const })));
   }
 
   /** What stands about at the time of a snapshot. */
@@ -135,46 +220,61 @@ export class Standing {
 
   private look(s: SimSnapshot, tick: number): readonly StandingSnapshot[] {
     const eye = s.viewer?.eyeRoot.p ?? s.vessels.find((v) => v.id === s.followedVesselId)?.rRoot;
-    if (!eye || this.roster.entries.length === 0) return NOTHING;
+    if (!eye || this.things.length === 0) return NOTHING;
+    const look = (this.looking = new Look(s, eye, tick));
+    const known = this.overview;
+    const same = this.toldTheSame();
+    const holds = same && known !== null && tick >= known.from && tick < known.until && sameVessels(s, known.vessels) && within(look, known.rooms);
+    if (holds && known.near.length === 0) return NOTHING;
+    const vessels = holds ? known.vessels : vesselsOf(s);
+    const near: Thing[] = [];
+    const rooms = new Map<string, { eye: Vec3; room: number }>();
+    let until = Infinity;
+    const far = (body: Seen, room: number, since: number): void => {
+      if (room < (rooms.get(body.b.id)?.room ?? Infinity)) rooms.set(body.b.id, { eye: body.eye, room });
+      until = Math.min(until, since + AGAIN * TICKS_PER_SECOND);
+    };
     const out: StandingSnapshot[] = [];
-    const bodies: Look['bodies'] = new Map(s.bodies.map((b) => [b.id, { b, eye: quat.rotateInv(b.qFixedToRoot, v3.sub(eye, b.rRoot)) }]));
-    let nearest = Infinity;
-    for (const [id, body] of bodies) {
-      const height = v3.len(body.eye) - (this.deps.defs.bodies[id]?.radius ?? -Infinity);
-      if (height < nearest) [this.under, nearest] = [id, height];
-    }
-    const crafts: Look['crafts'] = new Map(s.vessels.flatMap((v) => v.crafts.map((c) => [c.id, { body: v.bodyId, p: v.rRoot, q: v.q, parts: v.parts }])));
-    const vessels = new Set(crafts.keys());
-    const look: Look = { tick, bodies, crafts };
     let due: { entry: string; k: number; body: string; dir: Vec3; distance: number } | null = null;
-    for (const e of this.roster.entries) {
-      const count = thingsOf(e);
-      for (let k = 0; k < count; k++) {
-        const slot = this.roster.slot(e.id, k);
-        const key = `${e.id}/${k}`;
-        const craft = craftIdOf(e.id, slot.n);
-        // (Two messages may tell of one thing: what is there as a vessel does not stand there too.)
-        if (vessels.has(craft)) for (const since of [this.home, this.taken]) since.delete(key);
-        if (vessels.has(craft) || !this.inPlace(slot, tick)) continue;
-        const before = this.outOfSight.get(key);
-        if (before && lately(before.tick, tick, AGAIN) && v3.dist(bodies.get(before.body)?.eye ?? before.eye, before.eye) < before.room) continue;
-        const at = this.placeOf(e.id, k, look);
-        const ground = at ? null : this.roster.groundDue(e.id, k);
-        const body = bodies.get(at?.body ?? ground?.body ?? '');
-        // (What would carry it is lost, or its body is no part of this snapshot.)
-        if (!body) continue;
-        const kind = this.kindOf(e.vehicle);
-        const distance = at ? v3.dist(at.p, eye) : v3.dist(v3.scale(ground!.dir, this.deps.defs.bodies[body.b.id]!.radius), body.eye);
-        const room = distance - SEEN_FROM * kind.radius;
-        if (room > 0) {
-          this.outOfSight.set(key, { body: body.b.id, eye: body.eye, room: room * 0.9, tick });
+    for (const thing of holds ? known.near : this.things) {
+      const { entry: e, k, key } = thing;
+      const slot = this.roster.slot(e.id, k);
+      const craft = craftIdOf(e.id, slot.n);
+      // (Two messages may tell of one thing: what is there as a vessel does not stand there too.)
+      if (vessels.includes(craft)) for (const since of [this.home, this.taken]) since.delete(key);
+      if (vessels.includes(craft) || !this.inPlace(slot, tick)) continue;
+      const before = this.outOfSight.get(key);
+      if (before && lately(before.tick, tick, AGAIN)) {
+        const by = look.body(before.body);
+        const moved = by ? v3.dist(by.eye, before.eye) : 0;
+        if (moved < before.room) {
+          if (by) far(by, before.room - moved, before.tick);
+          else near.push(thing);
           continue;
         }
-        this.outOfSight.delete(key);
-        if (at) out.push({ craft, settlement: null, vehicleId: e.vehicle, body: at.body, poseRoot: { p: at.p, q: at.q }, radius: kind.radius, parts: kind.parts, channels: {}, revision: 0, ...('route' in e.home ? { sails: { ut: tick / TICKS_PER_SECOND, came: this.wayOf(e.id, k, tick) } } : {}) });
-        else if (!lately(this.noGround.get(key), tick, AGAIN) && (!due || distance < due.distance)) due = { entry: e.id, k, body: ground!.body, dir: ground!.dir, distance };
       }
+      const at = this.placeOf(e.id, k, look);
+      const ground = at ? null : this.roster.groundDue(e.id, k);
+      const body = look.body(at?.body ?? ground?.body ?? '');
+      // (What would carry it is lost, or its body is no part of this snapshot.)
+      if (!body) {
+        near.push(thing);
+        continue;
+      }
+      const kind = this.kindOf(e.vehicle);
+      const distance = at ? v3.dist(at.p, eye) : v3.dist(v3.scale(ground!.dir, this.deps.defs.bodies[body.b.id]!.radius), body.eye);
+      const room = (distance - SEEN_FROM * kind.radius) * 0.9;
+      if (room > 0) {
+        this.outOfSight.set(key, { body: body.b.id, eye: body.eye, room, tick });
+        far(body, room, tick);
+        continue;
+      }
+      near.push(thing);
+      this.outOfSight.delete(key);
+      if (at) out.push({ craft, settlement: null, vehicleId: e.vehicle, body: at.body, poseRoot: { p: at.p, q: at.q }, radius: kind.radius, parts: kind.parts, channels: {}, revision: 0, ...('route' in e.home ? { sails: { ut: tick / TICKS_PER_SECOND, came: this.wayOf(e.id, k, tick) } } : {}) });
+      else if (!lately(this.noGround.get(key), tick, AGAIN) && (!due || distance < due.distance)) due = { entry: e.id, k, body: ground!.body, dir: ground!.dir, distance };
     }
+    if (!holds) this.overview = { near, from: tick, until, rooms, vessels };
     if (due && !this.asking) this.ask(due.entry, due.k, due.body, due.dir, tick);
     return out;
   }
@@ -210,12 +310,27 @@ export class Standing {
     return state === 'out' && lately(this.taken.get(key), tick, TAKEN);
   }
 
+  /** Whether the server says of every thing what it said at the last look. */
+  private toldTheSame(): boolean {
+    let same = true;
+    for (const thing of this.things) {
+      const slot = this.deps.slot(thing.entry.id, thing.k);
+      const n = slot === null ? thing.k : slot.n;
+      const state = slot === null ? 'home' : slot.state;
+      if (n === thing.n && state === thing.state) continue;
+      thing.n = n;
+      thing.state = state;
+      same = false;
+    }
+    return same;
+  }
+
   /** Where a thing at home is; null: nobody can say. */
   private placeOf(entry: string, k: number, look: Look): Placed | null {
     const home = this.roster.homePose(entry, k, look.tick);
     if (!home) return null;
     if (home.frame.kind === 'body') {
-      const b = look.bodies.get(home.frame.body)?.b;
+      const b = look.body(home.frame.body)?.b;
       return b ? { body: b.id, p: v3.add(b.rRoot, quat.rotate(b.qFixedToRoot, home.p)), q: quat.mul(b.qFixedToRoot, home.q) } : null;
     }
     if (home.frame.kind !== 'part') return null;

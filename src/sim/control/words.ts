@@ -55,10 +55,22 @@ export function handOf(profile: ControlProfile, levers: ControlInputs, hold: Vec
   });
 }
 
+const places = new WeakMap<ControlProfile, Readonly<Record<Lever, number>>>();
+/** Which channel of a profile is which lever; -1: none. */
+function placesIn(profile: ControlProfile): Readonly<Record<Lever, number>> {
+  let known = places.get(profile);
+  if (known === undefined) {
+    const at = (lever: Lever): number => profile.channels.findIndex((c) => c.id === lever);
+    places.set(profile, (known = { throttle: at('throttle'), pitch: at('pitch'), yaw: at('yaw'), roll: at('roll'), slideX: at('slideX'), slideY: at('slideY'), slideZ: at('slideZ') }));
+  }
+  return known;
+}
+
 /** The levers a station's numbers stand for. */
 export function leversOf(profile: ControlProfile, values: readonly number[]): ControlInputs {
+  const place = placesIn(profile);
   const at = (lever: Lever): number => {
-    const i = profile.channels.findIndex((c) => c.id === lever);
+    const i = place[lever];
     return i < 0 ? 0 : valueOf(profile.channels[i]!, values[i]!);
   };
   return { pitch: at('pitch'), yaw: at('yaw'), roll: at('roll'), translate: { x: at('slideX'), y: at('slideY'), z: at('slideZ') }, throttle: at('throttle') };

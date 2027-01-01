@@ -105,9 +105,29 @@ interface Under {
   way: Way;
 }
 
+/** The body as the tick under way began. How it was turned is worked out when something is asked for that stands on it: a craft in flight by itself asks for nothing. */
+class Beginning {
+  private turned: Quat | null = null;
+
+  constructor(
+    private readonly island: IslandImpl,
+    private readonly bodyId: string,
+    readonly tick: number,
+    private readonly ut: number,
+  ) {}
+
+  get q(): Quat {
+    return (this.turned ??= this.island.frames.orientAt(this.bodyId, this.ut));
+  }
+
+  get spin(): Vec3 {
+    return this.island.frames.base(this.bodyId).info.spin;
+  }
+}
+
 /** What an island knows of its carriers in the tick under way. Not state. */
 export interface Carrying {
-  now: { tick: number; q: Quat; spin: Vec3 };
+  now: { readonly tick: number; readonly q: Quat; readonly spin: Vec3 };
   bodyId: string;
   movers: readonly Rec[];
   frames: Carriers<Rec>;
@@ -241,19 +261,21 @@ export function deckContacts(island: IslandImpl): PairMemory[] {
 
 /** The pairs that are solved together in this tick (`pairGroups`). */
 export function solveBoth(island: IslandImpl, pairs: Iterable<readonly [Rec, Rec]>): void {
-  island.carrying.both.clear();
-  for (const [a, b] of pairs) island.carrying.both.add(keyOf(a, b));
+  const { both } = island.carrying;
+  if (both.size > 0) both.clear();
+  for (const [a, b] of pairs) both.add(keyOf(a, b));
 }
 
 /** Before anybody is stepped: where the frames that no member's step decides are through this tick, and where each member begins it. */
 export function layTracks(island: IslandImpl): void {
   const c = island.carrying;
-  c.now = { tick: island.tick, q: island.frames.orientAt(island.bodyId, island.ut), spin: island.frames.base(island.bodyId).info.spin };
+  c.now = new Beginning(island, island.bodyId, island.tick, island.ut);
   c.bodyId = island.reference === null ? island.bodyId : '';
   c.most = 0;
-  c.burdens.clear();
-  c.laid.clear();
-  c.pushes.length = 0;
+  // (To empty what is empty is no small thing at every tick of every island.)
+  if (c.burdens.size > 0) c.burdens.clear();
+  if (c.laid.size > 0) c.laid.clear();
+  if (c.pushes.length > 0) c.pushes.length = 0;
   // (Alone it carries nobody.)
   if (island.active.length < 2) return;
   for (const rec of island.active) {
@@ -282,9 +304,12 @@ export function layTracks(island: IslandImpl): void {
 /** As the step begins: what is held, and who of two that took one thing in the last tick has it. */
 export function settleHolds(island: IslandImpl): void {
   const { carrying } = island;
-  for (const state of carrying.pulled) pulled.delete(state);
-  carrying.pulled.length = 0;
+  if (carrying.pulled.length > 0) {
+    for (const state of carrying.pulled) pulled.delete(state);
+    carrying.pulled.length = 0;
+  }
   carrying.taken = takenBy(island.active, true);
+  if (carrying.taken.size === 0) return;
   for (const { part, module, by, state } of carrying.taken.values()) {
     for (const { vessel: on } of island.active) {
       const p = on.parts[findPartByKey(on, part)];
@@ -441,6 +466,7 @@ const NONE: Under[] = [];
 
 /** The members in the order they are stepped: whoever carries another before it, a group that is solved together as one, and else as they stood. */
 export function carriersFirst(island: IslandImpl, members: Rec[], groups: ReadonlyMap<Rec, Rec[]> | null): Rec[] {
+  if (members.length < 2) return members;
   const under = new Map<Rec, Rec[]>();
   for (const rec of members) {
     const on = carrierOf(island, rec.vessel);
@@ -678,6 +704,8 @@ function jointGap(v: Vessel, turn: ReturnType<typeof mat3.fromQuat>, stand: Stan
 
 /** What a craft may touch in the step that begins, of what was built and of the members that bear it. `as`: see `meet`. */
 export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): Near | null {
+  // (Alone, with nothing built about it and no wheel that could come down on the ground.)
+  if (island.active.length < 2 && island.fixtures.length === 0 && structureOf(rec.vessel).runs.contact.length === 0) return null;
   const n = overDecks(meet(island, rec, env, as), island, rec.vessel, env.origin === undefined ? decksBeneath(island, rec) : []);
   if (env.origin !== undefined || rec.vessel.hold !== null) return n;
   const near = decksNear(island, rec, as !== '');
@@ -824,9 +852,11 @@ function placeOn(island: IslandImpl, v: Vessel, carrier: Rec, tick: number): { p
   return null;
 }
 
+const UNBURDENED: Partial<StepOptions> = Object.freeze({});
 /** What a member's step is told of what is tied down on it, and of what stands on it, as far as it is heavy enough for it to feel. */
 export function burdenOf(island: IslandImpl, rec: Rec): Partial<StepOptions> {
   const { burdens, laid: all } = island.carrying;
+  if (burdens.size === 0 && all.size === 0) return UNBURDENED;
   const burden = burdens.get(rec);
   const laid = all.get(rec);
   return { ...(burden && { burden }), ...(laid && { laid }) };

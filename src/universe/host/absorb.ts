@@ -45,6 +45,7 @@ export function absorb(host: HostImpl, h: HostedIsland, report: AdvanceReport): 
     host.takenAfterOps = null;
   }
   deedsDone(host, h, report, taken);
+  if (taken.length === 0 && uneventful(report)) return;
   for (const c of report.commands) host.tell('pressed', c);
   if (report.orders) host.tell('ordered', report.orders);
   const breaks = breaksOf(host, h, report);
@@ -141,6 +142,10 @@ export function absorb(host: HostImpl, h: HostedIsland, report: AdvanceReport): 
     for (const m of island.members) h.replan.add(m.vessel.id);
   }
 }
+
+/** Nothing of it changes a row or is told to anybody, as at most ticks. (What is under way in the island the directory asks for at the control tick.) */
+const uneventful = ({ events, ops, commands, orders, arrivals, departures, merged, replan, frameChange }: AdvanceReport): boolean =>
+  events.length === 0 && ops.length === 0 && commands.length === 0 && orders === undefined && arrivals.length === 0 && departures.length === 0 && merged === undefined && replan.length === 0 && frameChange === null;
 
 /**
  * THE FIRST TOUCH COMMITS A RESERVED COPY (U4: the first force, contact, capture, transfer or command on it makes it the island's).

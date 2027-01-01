@@ -40,6 +40,8 @@ export interface Profile {
   readonly groups: readonly string[];
   /** By channel: its group. */
   readonly groupOf: readonly number[];
+  /** The channel that is the way its instruments hold to; -1: none. */
+  readonly direction: number;
 }
 export type Profiles = ReadonlyMap<string, Profile>;
 
@@ -54,7 +56,7 @@ export function controlProfiles(defs: DefLibrary): Profiles {
     known = new Map(
       numberedProfiles(defs).map((def, number) => {
         const groups = [...new Set(def.channels.map((c) => c.group))];
-        return [def.id, { def, number, groups, groupOf: def.channels.map((c) => groups.indexOf(c.group)) }];
+        return [def.id, { def, number, groups, groupOf: def.channels.map((c) => groups.indexOf(c.group)), direction: def.channels.findIndex((c) => c.range === 'dir') }];
       }),
     );
     profilesOf.set(defs.controls, known);
@@ -398,7 +400,7 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
 }
 
 /** Its law flies the craft by itself: it remembers, and the station has no direction for the vessel's own attitude hold, which would add to it else. */
-const answersItself = ({ def }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && !def.channels.some((c) => c.range === 'dir');
+const answersItself = ({ def, direction }: Profile): boolean => def.assist !== null && lawOf(def.assist.law).memory.length > 0 && direction < 0;
 
 /** Where a channel of a craft stands at whose stations nobody is. */
 function restOf(vessel: Vessel, profiles: Profiles, craft: number, channel: string): number {

@@ -6,7 +6,7 @@ import { bears, comStateOf, type FarObject, FarSet, type Island, type IslandMemb
 import { anyEngineBurning } from '@/sim/modules/engine';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { landed, standsAt } from '@/sim/support/hold';
-import { isControllable, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
+import { isControllable, type PartRuntime, stagingInfo, structureOf, type Vessel } from '@/sim/vessel';
 import type { NewVessel } from '../core';
 import { type Footing, footprintOf, standing } from '../footprint';
 import type { HostImpl } from '../host';
@@ -45,24 +45,45 @@ export function rowRadius(vessel: Vessel): number {
   // coasting vessel is answered from what was computed for it last: the same number, not a recomputed one.)
   const known = extents.get(st);
   if (known !== undefined && known.x === com.x && known.y === com.y && known.z === com.z) return known.radius;
-  let radius = 0;
-  for (const p of vessel.parts) {
-    // (The centre of mass in the part's own frame; the farthest point of a cylinder about the frame's Y axis is on the rim of one of its two ends, on the side away from the point.)
-    const b = p.def.bounds;
-    const at = quat.rotateInv(p.rot, v3.sub(com, p.pos));
-    radius = Math.max(radius, Math.hypot(Math.hypot(at.x, at.z) + b.radius, Math.max(Math.abs(at.y - b.yMin), Math.abs(at.y - b.yMax))));
+  const { parts } = vessel;
+  // (The part that reached farthest last time first: while a stage burns most of the others need no more than a look.)
+  let farthest = known?.farthest ?? 0;
+  let radius = parts.length > 0 ? reachFrom(com, parts[farthest]!) : 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    if (i === farthest || cannotReach(com, p, radius)) continue;
+    const reach = reachFrom(com, p);
+    if (reach <= radius) continue;
+    radius = reach;
+    farthest = i;
   }
   if (known !== undefined) {
     known.x = com.x;
     known.y = com.y;
     known.z = com.z;
     known.radius = radius;
-  } else extents.set(st, { x: com.x, y: com.y, z: com.z, radius });
+    known.farthest = farthest;
+  } else extents.set(st, { x: com.x, y: com.y, z: com.z, radius, farthest });
   return radius;
 }
 
+/** The farthest point of a part from the centre of mass, m: in the part's own frame, that of a cylinder about the frame's Y axis is on the rim of one of its two ends, on the side away from the point. */
+function reachFrom(com: Vec3, { def: { bounds: b }, pos, rot }: PartRuntime): number {
+  const at = quat.rotateInv(rot, v3.sub(com, pos));
+  return Math.hypot(Math.hypot(at.x, at.z) + b.radius, Math.max(Math.abs(at.y - b.yMin), Math.abs(at.y - b.yMax)));
+}
+
+/** No point of a part is farther than its origin is and the farthest point of it from that. (A hair more, for the rounding of both.) */
+function cannotReach(com: Vec3, { def: { bounds: b }, pos }: PartRuntime, radius: number): boolean {
+  const x = com.x - pos.x;
+  const y = com.y - pos.y;
+  const z = com.z - pos.z;
+  const high = Math.max(Math.abs(b.yMin), Math.abs(b.yMax));
+  return Math.sqrt(x * x + y * y + z * z) + Math.sqrt(b.radius * b.radius + high * high) < radius * (1 - 1e-9);
+}
+
 /** The extent last computed for a structure, with the centre of mass it was computed about (`rowRadius`). */
-export const extents = new WeakMap<object, { x: number; y: number; z: number; radius: number }>();
+export const extents = new WeakMap<object, { x: number; y: number; z: number; radius: number; farthest: number }>();
 
 /** The seats taken in a vessel, and the delta-v its stages have left (in vacuum: the same wherever it is). */
 export function figuresOf(vessel: Vessel, env: VesselEnvironment): Figures {

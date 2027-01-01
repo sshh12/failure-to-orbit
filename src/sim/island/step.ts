@@ -80,10 +80,9 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.mode === 'authoritative' && island.hook === island.pass) dockingHead(island);
   // An Armed member whose conic has an event in this step is on rails from here, and is stepped as such.
   if (island.armedTier.count > 0) island.armedTier.wakeDue(island.tick, utNew);
-  if (island.tick % CONTROL_TICKS === 0) terrainWork(island);
   if (island.tick % CONTROL_TICKS === 0) {
-    let at: Surroundings | null = null;
-    for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profilesOf(island), (ref, ahead) => (at ??= around(island)).later(ref, ahead), CONTROL_TICKS * dt);
+    terrainWork(island);
+    askStations(island, ut0);
   }
   // The hold direction is the helm's: the seat of the member's pilot, members in slot order (never the order seats were made in).
   for (const rec of island.active) {
@@ -123,7 +122,7 @@ export function step(island: IslandImpl): AdvanceReport {
   // The explosions of the step reach the other members now that each of them is at the new tick.
   for (let k = 0; k < island.blasts.length; k++) blast(island, island.blasts[k]!.source, island.blasts[k]!.events, island.blasts[k]!.pieces, true);
   island.blasts.length = 0;
-  island.late.clear();
+  if (island.late.size > 0) island.late.clear();
   if (island.shadows.size > 0) stepShadows(island, ut0, dt);
   island.midStep = false;
   island.pass.settle(island.tick);
@@ -148,7 +147,7 @@ export function step(island: IslandImpl): AdvanceReport {
   if (island.anchorLeft && island.reference !== null && island.recs.length > 0) rebase(island, island.ut, 'anchor');
   island.anchorLeft = false;
   // Docking, on the states of the new tick: the items' timers, the hard dock, the strength of docked links (./docking.ts).
-  if (island.captures.length > 0) dockingTail(island, (a, b) => island.hook === island.pass && island.pass.softClamped(a, b));
+  if (island.captures.length > 0) dockingTail(island, softClampsOf(island));
   for (const rec of island.active.slice()) if (!rec.removed && rec.vessel.links.length > 0) strainOf(island, rec);
   if (island.tick % CONTROL_TICKS === 0) {
     upkeep(island);
@@ -197,7 +196,7 @@ export function step(island: IslandImpl): AdvanceReport {
     // replica would step for up to three ticks a member the server had changed.
     tellAtTick(island, touched, follow);
   }
-  island.toldAtTick.clear();
+  if (island.toldAtTick.size > 0) island.toldAtTick.clear();
   // UNDER THE THRESHOLD WATCH a member is followed before anything breaks (`following`): what a replica holds of it
   // is the member as it stands (nothing is due of it), stepped alone from here; the step that breaks it then has a
   // twin to cut, and its pieces are told in the state form.
@@ -208,6 +207,17 @@ export function step(island: IslandImpl): AdvanceReport {
   }
   countWork(island);
   return end(island);
+}
+
+// (Apart from the step, which every craft in flight takes at every tick: a function in it that takes hold of what it works with has all of that kept elsewhere, and looked up there.)
+const softClampsOf = (island: IslandImpl) => (a: string, b: string): boolean => island.hook === island.pass && island.pass.softClamped(a, b);
+
+/** What the hands at the stations ask, and the laws between them and the craft, for the control interval that begins. */
+function askStations(island: IslandImpl, ut0: number): void {
+  const profiles = profilesOf(island);
+  let at: Surroundings | null = null;
+  const later: Parameters<typeof stepStations>[3] = (ref, ahead) => (at ??= around(island)).later(ref, ahead);
+  for (const rec of island.active) stepStations(rec.vessel, () => envAt(island, rec, ut0), profiles, later, CONTROL_TICKS * PHYSICS_DT);
 }
 
 /** The outcomes that are told at their own tick (`TOLD_AT_TICK`), written where the island stands. */
@@ -293,12 +303,13 @@ function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt
   // (What is held meets nothing.)
   const near = rec.mode === 'rails' || pre.hold !== null ? null : meetAll(island, rec, pre.env);
   const { floor, options } = lone(island, rec, near);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, pre.hold !== null ? undefined : { ...asCarrier(island, rec), ...options })));
+  const carrying = pre.hold !== null ? undefined : asCarrier(island, rec);
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, withChannels(island, rec, carrying === undefined || options === undefined ? carrying : { ...carrying, ...options })));
   rec.track?.end(island.tick, rec.vessel);
   carryAlong(island, rec);
   if (pre.hold === null) stood(island, rec, floor?.(0) ?? null);
   if (floor !== null && island.mode === 'authoritative') restGroup(island, [rec], [pre], [near], floor);
-  const struck = [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)];
+  const struck = near === null ? [] : [blows(island, rec, near, res, utNew), blowsOnDecks(island, rec, near, res, utNew)];
   const incomplete = postStep(island, rec, pre, res, ut0, utNew, dt, born);
   if (rec.mode === 'rails') rec.track?.end(island.tick, rec.vessel);
   for (const s of struck) if (s !== null) afterCollisions(island, s);
