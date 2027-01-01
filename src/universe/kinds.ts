@@ -4,6 +4,7 @@
  * command part or crew is lost.
  */
 import type { VehicleDef, VehicleKind } from '@/core/contracts/defs';
+import { placesOf } from '@/sim/control/stations';
 import { launchedCraftId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
 import type { Craft, VesselRec } from './records';
@@ -20,6 +21,10 @@ function commandless(u: Defs, vehicleId: string): boolean {
 export function isCraft(u: Defs, c: Pick<Craft, 'command' | 'craftId' | 'vehicleId'>): boolean {
   return c.command || (launchedCraftId(c.craftId) === c.craftId && commandless(u, c.vehicleId));
 }
+
+/** Whether somebody can sit at the controls of a craft: a car and a boat have a place for that and no command part. */
+export const hasControls = (u: Defs, c: Pick<Craft, 'command' | 'craftId' | 'vehicleId'>): boolean =>
+  c.command || (isCraft(u, c) && u.defs.vehicles[c.vehicleId]!.parts.some((p) => placesOf(u.defs.parts[p.def]!).some((x) => x.helm && x.profile !== null)));
 
 /** True when a vessel is, or carries, a craft. */
 export const hasCraft = (u: Defs, rec: Pick<VesselRec, 'crafts'>): boolean => rec.crafts.some((c) => isCraft(u, c));
