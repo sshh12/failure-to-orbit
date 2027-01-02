@@ -322,7 +322,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   // (Another subject is read from its top.)
   const first = ship !== null || ready !== null;
   const waits = ctx.spawn.pending();
-  const body = scrollBox(`start-${ctx.practice ? 'practice' : (friend ?? 'own')}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, callsign ? naming : null, choice ? el('p', 'sh-body sh-dim', PILOT_LIVES) : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
+  const body = scrollBox(`start-${ctx.practice ? 'practice' : (friend ?? 'own')}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, choice ? el('p', 'sh-body sh-dim', PILOT_LIVES) : null, callsign ? naming : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
   const view = craftInView(ctx);
   /** The page was made for this ship, or for none. */
   const madeFor = own?.vesselId;
