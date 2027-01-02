@@ -140,7 +140,12 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   await settle(bob.page, 90);
   await picture(bob, 'lend-bob-flies');
   await bob.page.reload();
-  await bob.page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: BOOT_MS });
+  await bob.page.waitForFunction(() => window.__test?.stores?.()?.link.state === 'online', undefined, { timeout: BOOT_MS });
+  await bob.page.keyboard.press('Enter');
+  await waitState(bob.page, 'hub/play');
+  await expect(bob.page.locator('[data-shell]')).toContainText('You are still aboard', { timeout: 30_000 });
+  await picture(bob, 'lend-bob-still-aboard');
+  await tap(bob, 'return');
   await inFlight(bob);
   expect(bob.vesselId).toBe(vesselId);
   await picture(bob, 'lend-bob-flies-on');
