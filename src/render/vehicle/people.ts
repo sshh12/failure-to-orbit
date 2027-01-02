@@ -63,7 +63,7 @@ export interface PeopleHost {
   rideOf(craft: string): Ride | null;
   /** Metres from the middle of a body to its ground; null: not known. */
   ground?: (bodyId: string, dir: Vec3) => number | null;
-  /** Where every room has a light of its own: the number of the one that a place, against the eye, is in. Null: nobody looks into it. */
+  /** Where every room has a light of its own: the number of the one that a place, against the eye, is in, 0 in the open. Null: nobody looks into it. */
   roomOf?: (at: Vec3) => number | null;
   /** For no more than this many there is room in a picture, but always for oneself. */
   most: number;
@@ -465,13 +465,14 @@ export function createPeople(host: PeopleHost): People {
       const seen = cull.visible(at, REACH, light, 0);
       const casts = px > LEAST_CASTER && v3.len(v3.reject(at, light)) < castReach && (seen || cull.visible(at, SHADOW_NEAR, away, Infinity));
       if (!seen && !casts) continue;
+      const heights = hips ? OVER_HIPS : mode === 'path' ? ON_THE_WAY : OVER_SOLES;
       let inRoom = false;
       let rank = own ? 2 : seen ? 1 : 0;
       if (on.kind === 'part') {
         const ride = rideOf(on.craft);
         if (!ride) continue;
         let room: ReturnType<typeof roomAt> = null;
-        for (const height of hips ? OVER_HIPS : mode === 'path' ? ON_THE_WAY : OVER_SOLES) room ??= roomAt(ride, v3.addScaled(p, up, height), mode === 'station' ? on.part : null);
+        for (const height of heights) room ??= roomAt(ride, v3.addScaled(p, up, height), mode === 'station' ? on.part : null);
         if (room === 'room' && !ride.roomsShown) continue;
         if (room === 'cabin') {
           // (Whoever goes in has faded on the way; who was set down in a seat of it is just not there.)
@@ -480,7 +481,8 @@ export function createPeople(host: PeopleHost): People {
         }
         inRoom = room !== null || tunnelAt(v3.addScaled(p, up, CHEST));
       }
-      const litIn = host.roomOf?.(v3.addScaled(v3.sub(p, eye), up, hips ? CHEST_OVER_HIPS : CHEST));
+      let litIn: number | null | undefined = host.roomOf ? 0 : undefined;
+      for (const height of heights) if (litIn === 0) litIn = host.roomOf!(v3.addScaled(v3.sub(p, eye), up, height));
       if (litIn === null) continue;
       found.push({ person, px, rank, near: wasDrawn(person.id) ? px * STAYS : px, room: true, seen, casts, inRoom, litIn });
     }

@@ -44,9 +44,13 @@ test('people stand, walk, sit and float where they are, inside a frame\'s cost',
     await page.evaluate(() => (window as unknown as { stage: { empty(): Promise<void> } }).stage.empty());
     const gone = PNG.sync.read((await saveScreenshot(page, 'lite', `people-${name}-gone`)).buffer);
     const { width, height } = there;
-    for (const { id, x, y, metre } of drawn.at) {
+    const inside = (s: { x: number; y: number } | null): boolean => s !== null && s.x > 0.02 && s.x < 0.98 && s.y > 0 && s.y < 0.97;
+    if (name === 'on-foot') expect(drawn.at.filter((a) => inside(a.shade)).length, 'somebody\'s shadow is in the picture').toBeGreaterThan(0);
+    for (const { id, x, y, metre, shade } of drawn.at) {
       const [w, h] = [(WIDE * metre * height) / width, HIGH * metre];
       expect.soft(unlike(there, gone, [x - w, y - h], [x + w, y + h]), `${name}: ${id}`).toBeGreaterThan(0.5);
+      // (The ground lies flat before the eye.)
+      if (shade && inside(shade)) expect.soft(unlike(there, gone, [shade.x - w, shade.y - h / 8], [shade.x + w, shade.y + h / 8]), `${name}: the shadow of ${id}`).toBeGreaterThan(0.5);
     }
     // One's own boots and hands.
     if (name === 'deck-eyes') expect.soft(unlike(there, gone, [0.3, 0.2], [0.7, 1]), name).toBeGreaterThan(0.1);

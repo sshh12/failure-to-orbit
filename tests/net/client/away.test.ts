@@ -8,7 +8,7 @@ import { createUniverseLink, type UniverseLink } from '@/app/universeLink';
 import type { NetSession } from '@/client/net';
 import { stepsOf } from '@/core/controls/bind';
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
-import type { DefLibrary } from '@/core/contracts/defs';
+import { type DefLibrary, WARP_LEVELS } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
@@ -73,6 +73,8 @@ class Page {
   readonly link: UniverseLink;
   readonly ends: FlightEnd[] = [];
   readonly down = new Meter();
+  /** When it was told how what moves around its player moves on, ms. */
+  readonly moved: number[] = [];
   hidden = false;
   last: SimSnapshot | null = null;
   /** The throttle in the player's hand, which the game states with every frame; null: they hold none. */
@@ -101,6 +103,7 @@ class Page {
               frame: (bytes) => {
                 const read = decodeFrame(bytes, { source: 'server', handles });
                 this.down.put(world.scheduler.now(), bytes.length, read.ok ? read.messages.reduce((n, m) => (m.type === 'islandEnter' ? n + sizeOf(m) : n), 0) : 0);
+                if (read.ok && read.messages.some((m) => m.type === 'islandDelta' || m.type === 'islandKey')) this.moved.push(world.scheduler.now());
                 h.frame(bytes);
               },
             });
@@ -351,6 +354,25 @@ describe('a page that is put away and taken out again', () => {
     expect(page.ends).toEqual([]);
   });
 
+  it('in a warp: whoever looks something up for a moment asks the server for nothing when they are back, and has their ship when the warp ends', async () => {
+    const { world, page, who } = await begin();
+    const vesselId = await atTheHelm(page, who);
+    const rate = (): number => page.last!.warp.factor;
+    expect(page.net.commands.setWarpLevel(WARP_LEVELS.indexOf(100)).ok).toBe(true);
+    await page.runs(10, () => rate() === 100);
+    await sleeps(page, 5);
+    const before = page.net.netStats().resyncsAsked;
+    await page.runs(40);
+    expect(rate()).toBe(100);
+    expect(page.net.netStats().resyncsAsked).toBe(before);
+    expect(page.net.commands.setWarpLevel(0).ok).toBe(true);
+    await page.runs(10, () => rate() === 1);
+    page.lever = 0.5;
+    page.net.commands.stage();
+    await page.runs(3);
+    expect(flown(world, vesselId)!.throttle).toBeCloseTo(0.5, 2);
+  });
+
   it.each([40, 90, 300])('after %i s: whoever lost their ship meanwhile is told so, and sees the world go on', async (away) => {
     const { world, page, who } = await begin();
     // (The crew dies of it, and what is left of her flies on.)
@@ -460,26 +482,69 @@ describe('the line of a hidden page', () => {
     expect(opened()).toBe(1);
   });
 
+  /** For how many of so many seconds its line stands. */
+  const online = (c: ClientSession, from: number, seconds: number): number => {
+    for (let t = from; t < from + seconds; t++) {
+      c.tick(t * 1000);
+      if (c.phase !== 'online') return t - from;
+      c.messages([{ type: 'pong', seq: t }]);
+    }
+    return seconds;
+  };
+
+  it('whoever waits for a place on a full server has it when their turn comes, looked at or not, and a minute to come back to it', () => {
+    const c = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', random: () => 0.5 });
+    const knocks = (): void => {
+      c.transportOpen();
+      c.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
+      c.signed(new Uint8Array(2));
+    };
+    c.tick(0);
+    c.connect();
+    c.away(true);
+    for (let t = 0; t < 300; t += 5) {
+      c.tick(t * 1000);
+      expect(c.phase, `after ${t} s`).toBe('connecting');
+      knocks();
+      c.messages([{ type: 'refused', reason: 'full', text: 'The server is full.', retryAfterMs: 5000, queue: { position: 1, etaSeconds: 300 } }]);
+    }
+    c.tick(300_000);
+    knocks();
+    c.messages([{ type: 'welcome', session: 'tok', callsign: 'A', rates: PHONE_RATES, liveTick: 0, serverMs: 0, upMs: 0, resumed: null }]);
+    expect(online(c, 301, 300)).toBe(59);
+  });
+
   it('whoever waits for a launch keeps their place, looked at or not, and has a minute to come back to their ship', () => {
     const { c } = signedIn();
     const reqId = c.enter({ kind: 'craft', vehicle: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'n' });
     c.messages([{ type: 'enterQueued', reqId, position: 1, etaSeconds: 300, serverMs: 0, padClass: 'heavy', reason: null }]);
     expect(c.launchQueue).not.toBeNull();
     c.away(true);
-    /** For how many seconds its line stands. */
-    const online = (from: number, seconds: number): number => {
-      for (let t = from; t < from + seconds; t++) {
-        c.tick(t * 1000);
-        if (c.phase !== 'online') return t - from;
-        c.messages([{ type: 'pong', seq: t }]);
-      }
-      return seconds;
-    };
-    expect(online(1, 300)).toBe(300);
+    expect(online(c, 1, 300)).toBe(300);
     c.messages([{ type: 'entered', reqId, result: { ok: true, clockId: 'live', person: 0, station: 0, profile: 'rocket', craft: 'c', say: null } }]);
-    expect(online(301, 300)).toBe(59);
+    expect(online(c, 301, 300)).toBe(59);
   });
 });
+
+/** A phone whose player sits in one of 31 ships that fly side by side, each with its pilot; the ships. */
+async function inACrowd(): Promise<{ world: World<ShardRig>; page: Page; ships: string[] }> {
+  const { world, page, who } = await begin();
+  const body = world.defs.bodies['earth']!;
+  const ALTITUDE = 400e3;
+  const apart = (i: number): number => ((i * 150) / (body.radius + ALTITUDE)) * (180 / Math.PI);
+  const { made } = await world.server.seed(...Array.from({ length: 31 }, (_, i) => ({ form: 'vehicles' as const, orbit: { bodyId: 'earth', periapsisAltitude: ALTITUDE, apoapsisAltitude: ALTITUDE, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 180 + apart(i - 15) }, crafts: [{ ...SHIP, ownerId: i === 15 ? who : `pilot-${i}`, name: `S${i}` }] })));
+  const ships = made.map((m) => (m.ok ? m.vesselId : expect.unreachable(m.error)));
+  const { u, host } = world.server;
+  for (const [i, vesselId] of ships.entries()) {
+    if (i === 15) continue;
+    u.connect(`pilot-${i}`, `PILOT-${i}`);
+    expect(u.attach(`pilot-${i}`, vesselId, null)).toMatchObject({ ok: true });
+  }
+  host.settle();
+  void page.link.universe.attach(ships[15]!);
+  await page.runs(10, () => page.net.seatState.kind === 'seated');
+  return { world, page, ships };
+}
 
 describe('what a device asked for is the most that it gets', () => {
   it('a page that is hidden and shown in turn pays for the islands it is sent, one that was away for long does not', async () => {
@@ -506,25 +571,29 @@ describe('what a device asked for is the most that it gets', () => {
   const SPAN_S = 10;
 
   it('a phone with thirty flown ships around its own gets no more in any ten seconds, and shows them all', async () => {
-    const { world, page, who } = await begin();
-    const body = world.defs.bodies['earth']!;
-    const ALTITUDE = 400e3;
-    const apart = (i: number): number => ((i * 150) / (body.radius + ALTITUDE)) * (180 / Math.PI);
-    const { made } = await world.server.seed(...Array.from({ length: 31 }, (_, i) => ({ form: 'vehicles' as const, orbit: { bodyId: 'earth', periapsisAltitude: ALTITUDE, apoapsisAltitude: ALTITUDE, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 180 + apart(i - 15) }, crafts: [{ ...SHIP, ownerId: i === 15 ? who : `pilot-${i}`, name: `S${i}` }] })));
-    const ships = made.map((m) => (m.ok ? m.vesselId : expect.unreachable(m.error)));
-    const { u, host } = world.server;
-    for (const [i, vesselId] of ships.entries()) {
-      if (i === 15) continue;
-      u.connect(`pilot-${i}`, `PILOT-${i}`);
-      expect(u.attach(`pilot-${i}`, vesselId, null)).toMatchObject({ ok: true });
-    }
-    host.settle();
-    void page.link.universe.attach(ships[15]!);
-    await page.runs(10, () => page.net.seatState.kind === 'seated');
+    const { page, ships } = await inACrowd();
     await page.runs(25);
     expect(page.last!.vessels.filter((v) => ships.includes(v.id))).toHaveLength(ships.length);
     console.log(`the worst ten seconds: ${(page.down.worst(SPAN_S) / 1000).toFixed(1)} kB/s`);
     expect(page.down.worst(SPAN_S)).toBeLessThan(PHONE_RATES.budget);
+  });
+
+  it.each([1, 8])('a phone among as many that is not looked at for %i s sees its own ship move at once when it is, ten times a second, and again after the next glance', async (away) => {
+    const { world, page } = await inACrowd();
+    await page.runs(15);
+    for (let glance = 0; glance < 3; glance++) {
+      page.puts(true);
+      await page.runs(away);
+      page.puts(false);
+      const shown = world.scheduler.now();
+      await page.runs(3);
+      const told = [shown, ...page.moved.filter((at) => at > shown), world.scheduler.now()];
+      const longest = Math.max(...told.slice(1).map((at, i) => at - told[i]!));
+      console.log(`glance ${glance}: the longest silence ${longest.toFixed(0)} ms, ${((told.length - 2) / 3).toFixed(1)} a second`);
+      // (The way there and back, and one that came a little late.)
+      expect(longest).toBeLessThan(350);
+      expect(told.length - 2).toBeGreaterThanOrEqual(28);
+    }
   });
 
   it('nor does it while ships break up around it, one after the other, and a whole town is still on its way', async () => {

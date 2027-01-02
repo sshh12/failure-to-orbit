@@ -10,13 +10,19 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { View } from '@/core/contracts/view';
 import { createFreeRig, createOrbitRig, padFrameFixed, sightOf, sightsIn, viewForward, type Aim, type Sight, type ViewManager } from '@/camera';
 import { padLocationOf } from '@/core/defs/sites';
-import { DEG } from '@/core/math/scalar';
-import { v3 } from '@/core/math/vec3';
+import { clamp, DEG } from '@/core/math/scalar';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import type { HandsFrame } from '@/input/hands';
 import type { WatchedFrom } from '@/shell';
 
 /** What is so near to the middle of the picture is meant. */
 const MEANT = 12 * DEG;
+/** What is not in the middle of the picture is only gone along with from so near, m: further off it is no company, and flies away with the camera. */
+const BESIDE = 20_000;
+/** A line of sight that goes this much of its radius below the surface of a body ends at it. */
+const DEPTH = 0.01;
+/** A push that grows by so much, of 1, is a new one. */
+const ANEW = 0.3;
 /** Something that was sent for is given up after this long, s. */
 const SOUGHT = 8;
 /** Where the lever stands at first, 0..1: at a few hundred metres a second. */
@@ -62,6 +68,17 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   let sought: { craft: string; name: string; for: number; back?: boolean; again?: boolean } | null = null;
   /** What is gone round once the camera is there. */
   let after: Aim | null = null;
+  /** The camera goes round something, as of the last picture: it stands still beside that, and outside. */
+  let rounds = false;
+  /** What the hands still pushed when a word sent the camera off, the least of it since: that does not call it back, nor does a stick on its way to rest. */
+  let still: Vec3 | null = null;
+  const pushes = (push: Vec3): Vec3 => {
+    if (!still) return push;
+    const less = (now: number, was: number): number => (now * was <= 0 ? 0 : Math.sign(was) * Math.min(Math.abs(now), Math.abs(was)));
+    const least = { x: less(push.x, still.x), y: less(push.y, still.y), z: less(push.z, still.z) };
+    still = v3.dist(push, least) > ANEW || v3.len(push) === 0 ? null : least;
+    return still ? v3.zero() : push;
+  };
 
   const aimOf = (to: WatchedFrom, name: string): Aim => {
     if ('craft' in to) return { kind: 'craft', craft: to.craft };
@@ -72,8 +89,18 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     return { kind: 'place', body: site.bodyId, dir: u, height: typeof at.padElevation === 'number' ? at.padElevation : ground(), name };
   };
   const called = (x: Sight): string => x.name || 'this';
-  /** The thing in the middle of the picture, else the nearest; else the body below. */
-  const meant = (s: SimSnapshot, { positionRoot: eye, qViewToRoot }: CameraState): Sight | null => {
+  /** Whether a body stands between two places. */
+  const hidden = (s: SimSnapshot, a: Vec3, b: Vec3): boolean => {
+    const way = v3.sub(b, a);
+    const length2 = v3.dot(way, way);
+    return s.bodies.some(({ id, rRoot }) => {
+      const to = v3.sub(rRoot, a);
+      const t = length2 > 0 ? clamp(v3.dot(to, way) / length2, 0, 1) : 0;
+      return v3.dist(to, v3.scale(way, t)) < (1 - DEPTH) * (defs.bodies[id]?.radius ?? 0);
+    });
+  };
+  /** The thing in the middle of the picture, else the nearest that is no further off than `most`; else the body below. */
+  const meant = (s: SimSnapshot, { positionRoot: eye, qViewToRoot }: CameraState, most = Infinity): Sight | null => {
     const ahead = viewForward(qViewToRoot);
     const all = sightsIn(s).map((x) => {
       const way = v3.sub(x.centre, eye);
@@ -81,8 +108,8 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
       return { x, far, off: far <= x.radius ? 0 : v3.angle(way, ahead) - Math.asin(x.radius / far) };
     });
     const near = (a: (typeof all)[number], b: (typeof all)[number]): number => a.far - b.far;
-    const seen = all.filter(({ off }) => off < MEANT);
-    const through = seen.filter(({ off }) => off <= 0).sort(near)[0] ?? seen.sort((a, b) => a.off - b.off)[0] ?? all.sort(near)[0];
+    const seen = all.filter(({ x, off }) => off < MEANT && !hidden(s, eye, x.centre));
+    const through = seen.filter(({ off }) => off <= 0).sort(near)[0] ?? seen.sort((a, b) => a.off - b.off)[0] ?? all.filter(({ far }) => far <= most).sort(near)[0];
     return through?.x ?? sightOf(defs, s, { kind: 'body', body: s.frame.origin.bodyId });
   };
   const go = (aim: Aim, name: string, s: SimSnapshot, views: ViewManager, round: boolean): void => {
@@ -100,11 +127,11 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
   return {
     rigs: [free, orbit],
     get reading() {
-      return { speed: free.speed, height: free.height, zone: free.zone };
+      return rounds ? { speed: 0, height: orbit.height, zone: null } : { speed: free.speed, height: free.height, zone: free.zone };
     },
     begin(from, to, name, s, views) {
       been.clear();
-      sought = after = null;
+      sought = after = still = null;
       orbit.round(null);
       views.setMode('free', s);
       free.put({ p: from.positionRoot, q: from.qViewToRoot }, s);
@@ -112,7 +139,9 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
     },
     choose: (aim, name, s, views) => go(aim, name, s, views, false),
     hands({ view, page }, picture, s, views) {
-      const [x, y, z] = [view['x'] ?? 0, view['y'] ?? 0, view['z'] ?? 0];
+      const push = { x: view['x'] ?? 0, y: view['y'] ?? 0, z: view['z'] ?? 0 };
+      if (page.some((word) => word === 'view.focus' || word === 'view.follow' || word === 'view.target' || word === 'view.back')) still = push;
+      const { x, y, z } = pushes(push);
       const pushed = x !== 0 || y !== 0 || z !== 0;
       const onMap = picture?.kind === 'map';
       if (pushed && !onMap) {
@@ -124,6 +153,7 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
       for (const word of page) {
         if (word === 'view.focus' || word === 'view.follow') {
           if (word === 'view.follow' && views.mode === 'orbit') {
+            still = null;
             views.setMode('free', s);
             continue;
           }
@@ -138,9 +168,14 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
             next = near(all);
           }
           if (next) go(next.aim, next.name, s, views, false);
-          else notify('There is nothing else near.', 'info');
+          else {
+            still = null;
+            notify('There is nothing else near.', 'info');
+          }
+        } else if (word === 'view.keep' && views.mode !== 'free') {
+          notify('The view goes round it already. Follow lets go of it.', 'info');
         } else if (word === 'view.keep') {
-          const on = free.keeping || views.mode !== 'free' ? null : meant(s, picture);
+          const on = free.keeping ? null : meant(s, picture, BESIDE);
           free.keep(on?.aim ?? null, s);
           notify(on ? `You go with ${called(on)} now.` : 'You go with what is near again.', 'info');
         } else if (word === 'view.back') {
@@ -149,12 +184,16 @@ export function createLookingOn(o: LookingOnOptions): LookingOn {
           if (free.back(s)) continue;
           const beside = free.behind(s);
           if (beside) sought = { ...beside, for: 0, back: true };
-          else notify('There is nowhere to go back to yet.', 'info');
+          else {
+            still = null;
+            notify('There is nowhere to go back to yet.', 'info');
+          }
         }
       }
     },
     tell(s, views, realDt) {
       for (const rig of [free, orbit]) rig.saw(s);
+      rounds = views.mode === 'orbit';
       // (Also in the picture in which it is found: from the next one on the camera says where it goes.)
       const seeks: View | null = sought && { mode: 'follow', craft: sought.craft };
       if (sought) {

@@ -1,5 +1,5 @@
 /** The glass of any scheme on an empty page, for the seats no flight of the game has yet, and the cards of a flight for what is hard to come by in one. */
-import { calledIn, cardForThumbs, dockingForThumbs, type Called } from '@/app/thumbWords';
+import { calledIn, cardForThumbs, dockingForThumbs, useWord, type Called } from '@/app/thumbWords';
 import { definitionsAhead } from '@/app/defsAhead';
 import { profileOf } from '@/core/defs/controls';
 import { loadDefs } from '@/core/defs/loader';
@@ -17,7 +17,7 @@ export async function mount(id: string, mode: string): Promise<void> {
   await glassOn(id, mode, true);
 }
 
-async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host: HTMLElement; holding: ReturnType<typeof createHolding>; called: Called }> {
+async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host: HTMLElement; holding: ReturnType<typeof createHolding>; called: Called; glass: ReturnType<typeof createGlass>; items: ReturnType<typeof glassOf> }> {
   const defs = await loadDefs(definitionsAhead('/defs'));
   const scheme = joinScheme(defs.schemes![profileOf(defs, id).scheme]!, defs.schemes!['common']!);
   document.body.replaceChildren();
@@ -27,11 +27,12 @@ async function glassOn(id: string, mode: string, bare: boolean): Promise<{ host:
   holding.look();
   const glass = createGlass();
   host.append(glass.root);
-  glass.lay(glassOf(scheme.modes.find((m) => m.id === mode)!, new Set(CONDITIONS)), holding.now!.screen, null);
+  const items = glassOf(scheme.modes.find((m) => m.id === mode)!, new Set(CONDITIONS));
+  glass.lay(items, holding.now!.screen, null);
   glass.setVisible(true);
   glass.setBare(bare);
   glass.draw({ grips: [], pushes: {}, levers: {}, on: new Set(), lead: null, way: 0, aim: null, holding: null, ring: null });
-  return { host, holding, called: calledIn(scheme) };
+  return { host, holding, called: calledIn(scheme), glass, items };
 }
 
 const guide = (title: string, text: string, key: GuideCardView['key']): GuideCardView => ({ tone: 'do', heading: 'Launch', stages: ['1', '2', '3', '4', '5'], stage: 1, title, text, key, progress: null, goals: [] });
@@ -50,8 +51,8 @@ const CARDS = {
 export type CardName = keyof typeof CARDS;
 
 /** Draws one card of a rocket's flight in the hands with the controls about it; tells the parts of it that cannot all be seen, and the size its text has. */
-export async function mountCard(name: CardName): Promise<{ hidden: string[]; text: number }> {
-  const { host, holding, called } = await glassOn('rocket', name.startsWith('dock') ? 'slide' : 'turn', false);
+export async function mountCard(name: CardName): Promise<{ hidden: string[]; text: number; twice: string[] }> {
+  const { host, holding, called, glass, items } = await glassOn('rocket', name.startsWith('dock') ? 'slide' : 'turn', false);
   const style = document.createElement('style');
   style.textContent = HUD_CSS + FRIENDS_CSS + DOCKING_CSS + PHONE_CSS;
   document.head.append(style);
@@ -68,6 +69,8 @@ export async function mountCard(name: CardName): Promise<{ hidden: string[]; tex
   card.root.prepend(docking.root);
   phone.arrange(holding.now!.screen, holding.now!.text);
   const view = CARDS[name](called);
+  const act = 'action' in view && view.action ? useWord(view.action.label) : null;
+  if (act !== null) glass.lay(items.map((c) => (c.act === 'use' ? { ...c, label: act } : c)), holding.now!.screen, null);
   if ('stages' in view) {
     docking.show(null);
     card.show(view);
@@ -77,5 +80,7 @@ export async function mountCard(name: CardName): Promise<{ hidden: string[]; tex
   const box = (name.startsWith('dock') ? docking.root : card.root.querySelector('[data-testid="guide"]'))!.parentElement!.parentElement!.getBoundingClientRect();
   const seen = [...hud.querySelectorAll<HTMLElement>('.gtitle, .gtext, .gkeys, .dk-scope svg, .dk-rows, .dk-do')].filter((e) => e.getClientRects().length > 0);
   const hidden = seen.filter((e) => ((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5)(e.getBoundingClientRect())).map((e) => `.${e.className.toString() || 'dot'}: ${Math.round(e.getBoundingClientRect().bottom - box.bottom)} below`);
-  return { hidden, text: Number(hud.querySelector<HTMLElement>('.ph-cards')!.style.getPropertyValue('--text')) };
+  const words = [...host.querySelectorAll<HTMLElement>('button, [data-slot]')].filter((e) => e.getClientRects().length > 0).map((e) => e.innerText.trim());
+  const twice = act === null ? [] : words.filter((w) => w === act || w === (view as DockingCardView).action!.label).slice(1);
+  return { hidden, twice, text: Number(hud.querySelector<HTMLElement>('.ph-cards')!.style.getPropertyValue('--text')) };
 }

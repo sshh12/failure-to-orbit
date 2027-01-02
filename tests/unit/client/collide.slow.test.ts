@@ -20,7 +20,7 @@ interface Seen {
 async function crash(speed: number, ships: { ann: ShipKind; bob: ShipKind }) {
   const m = await meet(defs, ships, { crossing: { speed, seconds: 45 } });
   const see = (f: Friend): Seen => {
-    const seen: Seen = { collisions: [], watch: new FlightLossWatch(defs.bodies) };
+    const seen: Seen = { collisions: [], watch: new FlightLossWatch(defs) };
     f.bot.pilot = () => STILL;
     f.bot.onFrame = (s) => {
       seen.watch.update(s);
