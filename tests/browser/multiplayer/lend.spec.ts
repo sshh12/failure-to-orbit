@@ -12,6 +12,8 @@ import { arrive, choosesCallsign, flight, inFlight, leave, openShips, ops, press
 const SCREEN = { width: 390, height: 844 };
 const PHONE = { userAgent: devices['iPhone 14 Pro'].userAgent, viewport: SCREEN, screen: SCREEN, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const CRAFT = 'solstice-kestrel';
+/** The other site keeps a lander of its own ready, and has no second pad of its size to spare. */
+const SITE = 'site-madrakah';
 
 const picture = async ({ page }: Player, name: string): Promise<void> => {
   await page.bringToFront();
@@ -47,6 +49,8 @@ async function standsReady(p: Player): Promise<string> {
   await heroSettled(page);
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/pad');
+  await press(page, SITE);
+  await expect(page.locator(`[data-focus="${SITE}"]`)).toHaveClass(/is-selected/);
   const pad = (await page.locator('.sh-list .is-selected').getAttribute('data-focus'))!;
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/briefing');
@@ -87,6 +91,7 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
 
   // The one on the pad can be boarded, and whoever boards it has it.
   await tap(bob, 'pad-change');
+  await tap(bob, SITE);
   await expect(bob.page.locator(`[data-focus="${pad}"]`)).toContainText('stands ready');
   await picture(bob, 'lend-bob-pads');
   await tap(bob, pad);
