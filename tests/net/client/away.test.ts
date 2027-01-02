@@ -188,13 +188,12 @@ async function afoot(page: Page): Promise<Feet> {
   return new Feet(page.world.defs, page.net);
 }
 
-/** Where the nearest car is at home. */
-const carOf = ({ world }: Page): Vec3 => new WorldRoster(world.defs, { slot: () => null, ground: () => LEVEL, settlement: () => null }).homeInBody('cars', 0, 0)!.p;
+/** Where a car is at home; the first is the nearest. */
+const carOf = ({ world }: Page, n = 0): Vec3 => new WorldRoster(world.defs, { slot: () => null, ground: () => LEVEL, settlement: () => null }).homeInBody('cars', n, 0)!.p;
 
 /** At its wheel. */
-async function takesTheWheel(page: Page, feet: Feet): Promise<void> {
-  const car = carOf(page);
-  await page.runs(10, () => {
+async function takesTheWheel(page: Page, feet: Feet, car = carOf(page)): Promise<void> {
+  await page.runs(20, () => {
     feet.towards(page.last!, car);
     return feet.offer(page.last!, 'sit') !== undefined;
   });
@@ -627,5 +626,107 @@ describe('what a device asked for is the most that it gets', () => {
     console.log(`the worst ten seconds: ${(offered.worst(SPAN_S) / 1000).toFixed(1)} kB/s to be told, ${(sent.worst(SPAN_S) / 1000).toFixed(1)} told`);
     expect(offered.worst(SPAN_S)).toBeGreaterThan(budget);
     expect(sent.worst(SPAN_S)).toBeLessThan(budget);
+  });
+});
+
+describe('whoever has lost their ship beside a friend', () => {
+  const ORBIT = { bodyId: 'earth', periapsisAltitude: 400e3, apoapsisAltitude: 400e3, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0 };
+
+  async function two(): Promise<{ world: World<ShardRig>; page: Page; who: string; friend: Page; friendIs: string }> {
+    const { world, page, who } = await begin();
+    const friend = new Page(world, page.service);
+    return { world, page, who, friend, friendIs: await friend.signs('crane-2') };
+  }
+
+  /** Two ships on one orbit, a little over a hundred metres apart, each with its pilot. */
+  async function sideBySide(): Promise<{ world: World<ShardRig>; page: Page; own: string; friend: Page; theirs: string }> {
+    const { world, page, who, friend, friendIs } = await two();
+    const { made } = await world.server.seed(
+      ...[who, friendIs].map((ownerId, i) => ({ form: 'vehicles' as const, orbit: { ...ORBIT, trueAnomalyDeg: 180 + i * 0.001 }, crafts: [{ ...SHIP, ownerId, name: 'Heron' }] })),
+    );
+    const [own, theirs] = made.map((m) => (m.ok ? m.vesselId : expect.unreachable(m.error)));
+    for (const [p, vesselId] of [[page, own!], [friend, theirs!]] as const) {
+      void p.link.universe.attach(vesselId);
+      await p.runs(10, () => p.net.seatState.kind === 'seated');
+      p.link.fly({ vesselId, name: 'Heron' });
+    }
+    await page.runs(2);
+    return { world, page, own: own!, friend, theirs: theirs! };
+  }
+
+  /** It is blown to pieces, and nothing of it is left. */
+  function ends(w: World<ShardRig>, vesselId: string): void {
+    const [islandId, { island }] = [...w.server.host.islands].find(([, h]) => h.island.member(vesselId) !== null)!;
+    w.server.u.effect({ kind: 'islandInput', islandId, input: { kind: 'destruct', vesselId, tick: island.tick, accountId: '', seq: 0 } });
+  }
+
+  const seen = (page: Page, vesselId: string) => page.last!.vessels.find((v) => v.id === vesselId && v.parts.length > 0);
+  /** Time passes, and it is in every picture. */
+  async function keepsInSight(page: Page, vesselId: string, seconds: number): Promise<void> {
+    for (let t = 0; t < seconds; t += STEP) {
+      await page.runs(STEP);
+      expect(seen(page, vesselId), `${t.toFixed(2)} s`).toBeDefined();
+    }
+  }
+
+  it('sees the friend\'s ship all the time it coasts, when nothing is sent of it for seconds, and what it does after that', async () => {
+    const { world, page, own, friend, theirs } = await sideBySide();
+    ends(world, own);
+    await keepsInSight(page, theirs, 20);
+    expect(page.net.seatState).toEqual({ kind: 'gone', vesselId: own });
+    const whole = seen(page, theirs)!.parts.length;
+    friend.net.commands.stage();
+    await keepsInSight(page, theirs, 2);
+    expect(seen(page, theirs)!.parts.length).toBe(flown(world, theirs)!.parts.length);
+    expect(seen(page, theirs)!.parts.length).toBeLessThan(whole);
+  });
+
+  it('sees the friend\'s car all the time it stands, and how it drives off', async () => {
+    const { world, page, friend } = await two();
+    await takesTheWheel(friend, await afoot(friend));
+    const theirs = friend.last!.activeVesselId!;
+    // (Out of the way to the next one.)
+    friend.net.setHands(road(world.defs, 1));
+    await friend.runs(4);
+    friend.net.setHands(road(world.defs, 0));
+    await friend.runs(6);
+    await takesTheWheel(page, await afoot(page), carOf(page, 1));
+    ends(world, page.last!.activeVesselId!);
+    await keepsInSight(page, theirs, 20);
+    expect(page.net.seatState.kind).toBe('gone');
+    const place = (p: Page): Vec3 => {
+      const body = p.last!.bodies.find((b) => b.id === world.defs.sites['yard']!.bodyId)!;
+      return quat.rotateInv(body.qFixedToRoot, v3.sub(seen(p, theirs)!.rRoot, body.rRoot));
+    };
+    const stood = place(page);
+    friend.net.setHands(road(world.defs, 1));
+    await keepsInSight(page, theirs, 3);
+    expect(v3.dist(place(page), stood)).toBeGreaterThan(3);
+    expect(v3.dist(place(page), place(friend))).toBeLessThan(1);
+  });
+
+  it.each([40, 90])('and was away for %i s meanwhile: sees the friend where they are now, from the first picture on', async (away) => {
+    const { world, page, own, theirs } = await sideBySide();
+    page.puts(true);
+    await page.runs(3);
+    ends(world, own);
+    await page.runs(away);
+    page.puts(false);
+    await page.runs(10, () => page.online);
+    await keepsInSight(page, theirs, 5);
+    expect(page.net.seatState).toEqual({ kind: 'gone', vesselId: own });
+    expect(Math.abs(world.server.u.liveTick() / TICKS_PER_SECOND - page.last!.simUt)).toBeLessThan(0.5);
+  });
+
+  it('and has the friend out of the picture by a mistake about the island: has them back as soon as anything is heard of them', async () => {
+    const { world, page, own, friend, theirs } = await sideBySide();
+    ends(world, own);
+    await keepsInSight(page, theirs, 1);
+    page.net.replica.closed();
+    await page.runs(3);
+    expect(seen(page, theirs)).toBeUndefined();
+    friend.net.commands.stage();
+    await page.runs(1);
+    await keepsInSight(page, theirs, 3);
   });
 });

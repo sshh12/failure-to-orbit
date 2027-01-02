@@ -1116,6 +1116,9 @@ export class PredictingReplica {
     this.close(Infinity);
   }
 
+  /** The island held was taken for closed (`closed`), and none was sent since. */
+  shut = false;
+
   /**
    * The server has closed the island. What was left in it goes on there without one, so it is not flown on here either: only the
    * clock runs, from where the replica stands (`emptyAt`).
@@ -1123,6 +1126,7 @@ export class PredictingReplica {
   closed(): void {
     const { island } = this;
     if (island === null) return;
+    this.shut = true;
     for (const { vessel } of [...island.members]) island.remove(vessel.id);
     for (const { person } of [...island.persons]) island.applyInput({ kind: 'exit', tick: island.tick, accountId: person.account, seq: 0, account: person.account });
     // (Nothing comes for a tick of it any more, and nothing goes back to one.)
@@ -1411,6 +1415,7 @@ export class PredictingReplica {
     this.epoch = message.epoch;
     this.enteredTick = message.tick;
     this.needsResync = null;
+    this.shut = false;
     this.stats.enters++;
     this.dropAll();
     this.poses.clear();
