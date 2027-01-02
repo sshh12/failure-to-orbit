@@ -59,16 +59,14 @@ export interface PlanView {
   sure: boolean;
   /** Auto is to fly it, and works out the way from where the ship is by now: there is nothing more to press. */
   asked: boolean;
-  /** The player can be shown how to fly it. */
-  guide: boolean;
 }
 
 export type AskView = SheetView | PlanView;
 
-export type StepAct = 'takeOver' | 'auto' | 'skip' | 'alone' | 'other' | 'drop' | 'never' | 'callOff';
+export type StepAct = 'takeOver' | 'auto' | 'other' | 'drop' | 'never' | 'callOff';
 
 export interface StepView {
-  tone: 'flies' | 'led' | 'yours' | 'done' | 'failed';
+  tone: 'flies' | 'yours' | 'done' | 'failed';
   /** Who has the ship: one word. */
   mode: string;
   title: string;
@@ -79,12 +77,4 @@ export interface StepView {
   note: string | null;
   legs: readonly LegView[];
   acts: readonly StepAct[];
-}
-
-/** What a player who is shown the way is to bring where. */
-export interface MarksView {
-  /** Where the nose belongs, in the axes of the ship (+y: the nose, +x: right, +z: up). */
-  nose: { x: number; y: number; z: number } | null;
-  /** 0..1. */
-  lever: number | null;
 }

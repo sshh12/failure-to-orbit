@@ -1,23 +1,21 @@
 /**
  * WHERE TO, AND WHO FLIES THERE. What the player may pick, the plan for what they picked with its odds, and the card of the step under way
- * while Auto flies it, while they are led along it, or once they have taken the ship. The goals themselves are kept elsewhere (goalPorts.ts):
- * this asks for them and shows what comes back, and never says that something flies before it was told so.
+ * while Auto flies it, or once they have taken the ship. The goals themselves are kept elsewhere (goalPorts.ts): this asks for them and
+ * shows what comes back, and never says that something flies before it was told so.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
-import type { CraftId, GoalId, PartKey } from '@/core/contracts/ids';
+import type { CraftId, GoalId } from '@/core/contracts/ids';
 import type { FlightPlan, Goal, GoalRecord } from '@/core/contracts/plan';
 import { floorOf, lowOf } from '@/plan/body';
 import { NO_RETURN } from '@/plan/flyer';
 import { oddsText, span, speed } from '@/plan/say';
 import type { Planner } from '@/session/practiceGoal';
 import { utOfTick } from '@/sim/clock';
-import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
-import { type AskView, createGoalPanel, createGuideMarks, createStepCard, type GoalView, type LegView, type StepAct, type StepView } from '@/ui/goal';
-import { keysOfAct } from './assist';
+import { formatDuration, type GuideAutopilotView } from '@/ui';
+import { type AskView, createGoalPanel, createStepCard, type GoalView, type LegView, type StepAct, type StepView } from '@/ui/goal';
 import type { GameFrame, GameScene } from './gamePart';
 import { type GoalPort, isOver, type NoWay, practicePort, serverPort, type TakeBack, type Way } from './goalPorts';
 import { goalText, onPicture, placeBelow, pointedAt, type Spot, spotUnder } from './goalTargets';
-import { Guide } from './guide';
 
 export interface GoalPicker {
   /** The one button of all this; null: nothing here could be flown. */
@@ -26,22 +24,18 @@ export interface GoalPicker {
   readonly open: boolean;
   /** Auto was pressed, and the way is still being worked out. */
   readonly busy: boolean;
-  /** The guide's card while the player is led; null while Auto flies; undefined: neither. */
-  readonly card: GuideCardView | null | undefined;
+  /** A goal flies the ship. */
+  readonly flies: boolean;
   readonly onControlTick: (() => void) | undefined;
   /** `byKey`: the keys go into what it opens. */
   press(byKey?: boolean): void;
-  /** Where the lever belongs while the player is led, 0..1; null: it may stand as it does. */
-  readonly lever: number | null;
-  /** The docking port the card says to open now. */
-  readonly port: PartKey | null;
-  /** The guide's card is put away: its lead ends. */
-  putAway(): void;
   /** Another pilot has taken the ship: nothing is flown or shown any more. */
   giveWay(): void;
   input(f: GameFrame): void;
   hands(controls: ControlInputs): ControlInputs;
   frame(f: GameFrame): void;
+  /** Once the frame has its camera: seen from the one before, the ground has turned some metres on with its world. */
+  view(): void;
   stop(): void;
 }
 
@@ -81,7 +75,6 @@ function stepOf(km: number): number {
 
 export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | null {
   const { defs, canvas, uiRoot } = g.deps;
-  const names = g.hud?.names ?? g.input.names;
   let frames = 0;
   let now = 0;
 
@@ -103,9 +96,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   let choice: Choice | null = null;
   /** A way is looked for, and this is how it is let go. */
   let asked: TakeBack | null = null;
-  let guide: Guide | null = null;
-  let guideAsks: TakeBack | null = null;
-  let guideTitle = '';
   /** What Auto was pressed for while its way is being worked out: the ship is still whose it was. */
   let wanted: { title: string; takeBack: TakeBack } | null = null;
   /** Heights the player has set, km, by row. */
@@ -183,20 +173,22 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   };
   const planView = ({ title, answer, sure }: Choice): AskView => {
     const asked = wanted !== null;
-    const guide = port.view !== null;
-    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked, guide };
+    if (answer === null) return { kind: 'plan', state: 'working', title, lead: WORKING, legs: [], lines: [], instead: null, sure: false, asked };
     if (!answer.ok) {
       const { reason, missing, instead, open } = answer;
-      return { kind: 'plan', state: 'refused', title, lead: words(open ? reason : `Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked, guide };
+      return { kind: 'plan', state: 'refused', title, lead: words(open ? reason : `Not possible. ${reason}`), legs: [], lines: missing.filter((x) => x !== reason).map(words), instead: instead && goalText(instead, g.snapshot(), defs), sure: false, asked };
     }
     const { plan } = answer;
     const { dv, reserve, time } = plan.total;
     const uses = dv > 0 ? [`Uses ${speed(dv)} of ${speed(dv + reserve)}, there in ${span(time)}.`] : time > 0 ? [`There in ${span(time)}.`] : [];
-    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : words(oddsText(plan.odds)), legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked, guide };
+    return { kind: 'plan', state: 'ready', title, lead: asked ? WORKING : words(oddsText(plan.odds)), legs: legsOf(plan, -1), lines: [...uses, ...plan.warnings, ...(sure && !asked ? ['This will hardly go well. Press again if you mean it.'] : [])].map(words), instead: null, sure, asked };
   };
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
     panel.show(!open || !shows ? null : choice === null ? sheet : planView(choice));
+  };
+  /** The flag on the place that was pointed at. */
+  const mark = (): void => {
     const camera = g.view?.camera;
     panel.flag(open && shows && spot !== null && camera ? onPicture(g.snapshot(), defs, g.terrain, camera, spot, canvas.clientWidth, canvas.clientHeight) : null);
   };
@@ -238,41 +230,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     draw();
   };
 
-  const endGuide = (): void => {
-    guideAsks?.();
-    guide = guideAsks = null;
-  };
-  const lead = (goal: Goal): void => {
-    const { view } = port;
-    if (view === null) return;
-    alone();
-    endGuide();
-    const by: Guide = new Guide({
-      goal,
-      look: view,
-      plan: (to, take) => {
-        guideAsks?.();
-        guideAsks = port.look(to, (answer) => {
-          guideAsks = null;
-          if (guide === by) take(answer);
-        });
-      },
-      keyOf: (act) => keysOfAct(names, act),
-      buttonOf: (action) => {
-        const cap = names.key(action);
-        return cap === null ? null : { verb: 'Press', caps: [cap] };
-      },
-      pushOf: (axis, way) => {
-        const cap = names.axis(axis, way);
-        return cap === null ? null : { verb: 'Hold', caps: [cap] };
-      },
-    });
-    guide = by;
-    guideTitle = goalText(goal, g.snapshot(), defs);
-    readOf = record()?.id ?? null;
-    show(false);
-  };
-
   // ---------------------------------------------------------------------------------------------- who flies
   /** The lever of the page while a goal flies: where it stands for the ship, and where it was put to show the throttle; null: it is the player's. */
   let sent = 0;
@@ -304,7 +261,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const title = goalText(goal, g.snapshot(), defs);
     want(title, (done) => port.set(goal, done), (no) => {
       if (no === null) {
-        endGuide();
         show(false);
         return;
       }
@@ -352,7 +308,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       // (Where it only asked whether that is meant, the next press is the answer.)
       if (!takeOver()) pressedAt = -Infinity;
     } else if (wanted !== null) return;
-    else if (guide !== null) fly(guide.goal);
     else if (!open && at?.state === 'held') resume(at);
     else show(!open);
     if (byKey && open) panel.focus();
@@ -361,17 +316,16 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const at = current();
     if (what === 'takeOver') takeOver();
     else if (what === 'never') callOff();
-    else if (what === 'skip' && guide !== null && guide.skip !== null) g.sim.commands.warpTo?.(guide.skip);
-    else if (what === 'auto' && guide === null && at?.state === 'failed') pick(at.tasks[at.task]!.goal);
-    // (The card takes the ship back also while the list is open, which the round button only shuts.)
-    else if (what === 'auto' && guide === null && at?.state === 'held') {
-      show(false);
-      resume(at);
-    } else if (what === 'auto') press();
-    else {
-      if (guide !== null) endGuide();
+    else if (what === 'auto') {
+      if (at?.state === 'failed') pick(at.tasks[at.task]!.goal);
+      // (The card takes the ship back also while the list is open, which the round button only shuts.)
+      else if (at?.state === 'held') {
+        show(false);
+        resume(at);
+      }
+    } else {
       // (Auto keeps what it is at until there is a way to somewhere else.)
-      else if (at !== null && !(what === 'other' && (at.state === 'flying' || at.state === 'waiting' || (at.state === 'held' && port.all !== null)))) {
+      if (at !== null && !(what === 'other' && (at.state === 'flying' || at.state === 'waiting' || (at.state === 'held' && port.all !== null)))) {
         // (A journey the server has in hand is called off by that name only: put away it stands in the list.)
         if (!isOver(at) && (port.all === null || what === 'callOff')) port.cancel(at.id);
         readOf = at.id;
@@ -408,7 +362,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
         draw();
       } else fly(choice.goal);
     },
-    onGuide: () => choice !== null && lead(choice.goal),
     onGoal(id) {
       const at = port.all?.goals().find((r) => r.id === id);
       if (at === undefined) return;
@@ -426,7 +379,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   uiRoot.append(panel.root);
   const step = createStepCard(act);
   g.hud?.card(step.root);
-  const marks = g.hud ? createGuideMarks(g.hud.hud.root) : null;
 
   const stepView = (): StepView | null => {
     const v = goalView();
@@ -440,12 +392,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       const left = endsAt == null ? 0 : utOfTick(endsAt) - s.simUt;
       return left > 0 ? formatDuration(left) : null;
     };
-    if (guide !== null) {
-      const { plan, leg, over, skip } = guide;
-      const at = plan === null ? -1 : Math.max(0, plan.legs.findIndex((l) => l.kind === leg?.kind));
-      const acts: StepAct[] = [...(skip === null || over ? [] : (['skip'] as const)), ...(over?.kind === 'done' ? (['drop'] as const) : (['auto', 'alone'] as const))];
-      return { tone: 'led', mode: 'GUIDE', title: guideTitle, now: guideTitle, left: over ? null : leftTo(leg?.endsAt), next: plan?.legs[at + 1]?.say.next ?? null, note: null, legs: plan ? legsOf(plan, over?.kind === 'done' ? plan.legs.length : at) : [], acts };
-    }
     const at = current();
     if (at === null) return null;
     const title = goalText(at.tasks[at.task]!.goal, s, defs);
@@ -475,7 +421,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (pointer.pressed) down = pointer.overUi ? null : { x: pointer.x, y: pointer.y, at: now };
     if (pointer.released && down !== null && camera && !camera.insideVesselId) {
       const tap = Math.hypot(pointer.x - down.x, pointer.y - down.y) < TAP.px && now - down.at < TAP.ms;
-      const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
+      const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, g.terrain, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
       down = null;
       if (at !== null && (open || !flies())) tapped = { spot: at, at: now };
     }
@@ -493,10 +439,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     }
   };
   const aim = (at: Spot): void => {
+    const was = open;
     show(true);
     spot = at;
     look();
-    draw();
+    // (Whoever sits at no controls has nothing to send there: they have only touched the map.)
+    if (!was && rows.size === 0) show(false);
+    else draw();
   };
 
   /** Another session flies: what was open and wanted was for the one before. */
@@ -504,7 +453,6 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     const next = keeper();
     if (next === null || next === port) return;
     show(false);
-    endGuide();
     port = next;
     ship = flown = letGo = put = null;
   };
@@ -514,7 +462,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       if (g.snapshot().activeVesselId === null) return null;
       if (flies()) return { on: true, label: 'Take over', title: 'Auto flies: take the ship back' };
       if (wanted !== null) return { on: false, label: WORKING, title: 'Auto takes the ship once it has found one' };
-      return { on: false, label: 'Auto', title: guide ? 'Auto flies on from here' : 'Say where to go, and Auto flies there' };
+      return { on: false, label: 'Auto', title: 'Say where to go, and Auto flies there' };
     },
     get open() {
       return open;
@@ -522,24 +470,14 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     get busy() {
       return wanted !== null;
     },
-    get card() {
-      return flies() ? null : guide?.card ?? undefined;
+    get flies() {
+      return flies();
     },
     get onControlTick() {
-      const { tick } = port;
-      if (flies()) return tick ?? undefined;
-      return guide === null ? undefined : () => guide?.tick();
-    },
-    get lever() {
-      return guide?.lever ?? null;
-    },
-    get port() {
-      return flies() ? null : (guide?.port ?? null);
+      return (flies() ? port.tick : null) ?? undefined;
     },
     press,
-    putAway: endGuide,
     giveWay() {
-      endGuide();
       const at = record();
       if (at !== null && !isOver(at)) port.cancel(at.id);
       show(false);
@@ -589,11 +527,8 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       const s = g.snapshot();
       const mine = keeper() === port ? port.ship(s) : null;
       if (mine !== ship) {
-        // Another craft, or none: what was pointed at and who was led are of the last one.
-        if (ship !== null) {
-          show(false);
-          endGuide();
-        }
+        // Another craft, or none: what was pointed at is of the last one.
+        if (ship !== null) show(false);
         ship = mine;
         heights.clear();
       }
@@ -610,7 +545,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       const at = record();
       const plan = at === null ? null : port.plan(at.id);
       // (Whoever put it away did so while it did not fly.)
-      if (at?.state === 'flying' && guide === null && readOf === at.id) readOf = null;
+      if (at?.state === 'flying' && readOf === at.id) readOf = null;
       if (choice?.unheard && (at?.state === 'flying' || at?.state === 'waiting') && goalText(at.tasks[at.task]!.goal, s, defs) === choice.title) show(false);
       if (at !== null && plan !== null && flown?.plan !== plan) flown = { id: at.id, plan, leg: 0 };
       if (at?.state === 'flying' && flown?.id === at.id && at.leg !== null) {
@@ -619,13 +554,12 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       }
       if (at?.state !== 'done') endedAt = null;
       else if ((endedAt ??= now) + DONE_MS < now) readOf = at.id;
-      guide?.look(s);
       draw();
       step.show(shows ? stepView() : null);
-      marks?.show(shows && guide !== null ? { nose: guide.nose, lever: guide.lever } : null);
       if (doubted !== null && doubted.until < now) doubted = sheet = null;
       port.frame(wanted === null);
     },
+    view: mark,
     stop() {
       wanted = null;
       practice?.stop();
