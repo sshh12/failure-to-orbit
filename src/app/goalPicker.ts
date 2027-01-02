@@ -42,6 +42,8 @@ export interface GoalPicker {
   input(f: GameFrame): void;
   hands(controls: ControlInputs): ControlInputs;
   frame(f: GameFrame): void;
+  /** Once the frame has its camera: seen from the one before, the ground has turned some metres on with its world. */
+  view(): void;
   stop(): void;
 }
 
@@ -197,6 +199,9 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
   const draw = (): void => {
     if (open && choice === null && (sheet === null || frames % LOOKS === 0)) look();
     panel.show(!open || !shows ? null : choice === null ? sheet : planView(choice));
+  };
+  /** The flag on the place that was pointed at. */
+  const mark = (): void => {
     const camera = g.view?.camera;
     panel.flag(open && shows && spot !== null && camera ? onPicture(g.snapshot(), defs, g.terrain, camera, spot, canvas.clientWidth, canvas.clientHeight) : null);
   };
@@ -475,7 +480,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     if (pointer.pressed) down = pointer.overUi ? null : { x: pointer.x, y: pointer.y, at: now };
     if (pointer.released && down !== null && camera && !camera.insideVesselId) {
       const tap = Math.hypot(pointer.x - down.x, pointer.y - down.y) < TAP.px && now - down.at < TAP.ms;
-      const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
+      const at = tap && (open || camera.kind === 'map') ? spotUnder(g.snapshot(), defs, g.terrain, camera, pointer.x, pointer.y, canvas.clientWidth, canvas.clientHeight) : null;
       down = null;
       if (at !== null && (open || !flies())) tapped = { spot: at, at: now };
     }
@@ -493,10 +498,13 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
     }
   };
   const aim = (at: Spot): void => {
+    const was = open;
     show(true);
     spot = at;
     look();
-    draw();
+    // (Whoever sits at no controls has nothing to send there: they have only touched the map.)
+    if (!was && rows.size === 0) show(false);
+    else draw();
   };
 
   /** Another session flies: what was open and wanted was for the one before. */
@@ -626,6 +634,7 @@ export function createGoalPicker(g: GameScene, planner?: Planner): GoalPicker | 
       if (doubted !== null && doubted.until < now) doubted = sheet = null;
       port.frame(wanted === null);
     },
+    view: mark,
     stop() {
       wanted = null;
       practice?.stop();

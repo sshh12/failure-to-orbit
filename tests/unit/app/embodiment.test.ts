@@ -5,8 +5,10 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createEmbodiment, type Embodiment } from '@/app/embodiment';
 import type { GameFrame, GameScene } from '@/app/gamePart';
+import { createGoalDesk, type GoalDesk } from '@/app/goalDesk';
 import { createHandPlaces } from '@/app/handPlace';
 import { createThumbs, type Thumbs } from '@/app/thumbs';
+import type { Aboard } from '@/app/universeLink';
 import type { Controls } from '@/core/contracts/control';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
@@ -16,6 +18,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createInputSystem } from '@/input';
 import { WATCH_RATES } from '@/client/net';
+import { MapController } from '@/map';
 import type { WatchedFrom } from '@/shell';
 import type { DockingCardView } from '@/ui';
 import { WorldRoster } from '@/sim/world/roster';
@@ -53,6 +56,8 @@ class AtTheKeys {
   told: Partial<SimSnapshot['readouts']> = {};
   /** Somebody takes them by the hand: the page hears nothing of it. */
   led = false;
+  /** Their goals, which the server keeps. */
+  readonly goals: GoalDesk | null;
   shown!: SimSnapshot;
   private frames = 0;
   private readonly input;
@@ -60,7 +65,7 @@ class AtTheKeys {
   constructor(
     readonly world: World<ShardRig>,
     readonly bot: Bot,
-    { defs: known = defs, callsign = null, led = null, byHand = false, watches }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean; watches?: WatchedFrom } = {},
+    { defs: known = defs, callsign = null, led = null, byHand = false, goals = false, watches }: { defs?: DefLibrary; callsign?: string | null; led?: PartKey | null; byHand?: boolean; goals?: boolean; watches?: WatchedFrom } = {},
   ) {
     const { session } = bot;
     this.shown = bot.last!;
@@ -68,7 +73,7 @@ class AtTheKeys {
     const places = createHandPlaces(known);
     const canvas = this.page.canvas as unknown as HTMLCanvasElement;
     this.input = createInputSystem(canvas, { scheme: places.craft });
-    const link = callsign === null ? null : new Proxy(session, { get: (at, name) => (name === 'identity' ? { callsign: () => callsign } : name === 'session' ? at : ((it: unknown) => (typeof it === 'function' ? it.bind(at) : it))(Reflect.get(at, name, at))) });
+    const link = goals ? this.orders() : callsign === null ? null : new Proxy(session, { get: (at, name) => (name === 'identity' ? { callsign: () => callsign } : name === 'session' ? at : ((it: unknown) => (typeof it === 'function' ? it.bind(at) : it))(Reflect.get(at, name, at))) });
     const sim = new Proxy(session, {
       get: (at, name) => {
         if (name === 'active') return at;
@@ -78,31 +83,83 @@ class AtTheKeys {
       },
     });
     const scene = {
-      deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false } },
-      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: null, view: null, paused: false, deterministic: false, frames: 0,
+      deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false, pilot: null, pilotWarp: true }, reportError: (m: string) => expect.unreachable(m) },
+      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: { features: { map: new MapController(known, { now: () => (this.frames * 1000) / 60 }), cockpitControls: {} } }, view: null, paused: false, deterministic: false, frames: 0,
       seat: watches ? { vesselId: null, name: 'the pad', watches } : null,
       timings: { mark: () => undefined },
       notify: (m: string) => void this.notes.push(m),
       snapshot: () => this.shown,
     } as unknown as GameScene;
     const glass = (this.glass = byHand ? createThumbs(scene, true) : null);
-    if (glass) Object.assign(scene, { hud: { names: glass.names, words: glass.words, hud: { freeArea: () => null }, obstacles: () => [] } });
+    if (glass) Object.assign(scene, { hud: { names: glass.names, words: glass.words, card: () => undefined, hud: { freeArea: () => null, root: this.page.uiRoot, phone: { boxes: null } }, obstacles: () => [] } });
+    const desk = (this.goals = goals ? createGoalDesk(scene) : null);
+    if (desk) Object.assign(scene, { goalDesk: desk });
     const person = (this.person = createEmbodiment(scene));
     Object.assign(scene, { embodiment: person });
+    let begun: GameFrame | null = null;
     bot.onFrame = (snapshot) => {
-      const s = (this.shown = { ...snapshot, readouts: { ...snapshot.readouts, ...this.told } });
+      this.shown = { ...snapshot, readouts: { ...snapshot.readouts, ...this.told } };
+      // (As in the game: the hands of a frame go by the picture before it, then the world moves, then the frame is drawn.)
+      if (begun) {
+        begun.shown = this.shown;
+        desk?.frame(begun);
+        person.view(begun);
+        desk?.view();
+        person.frame(begun);
+        this.card = glass ? glass.docking(person.docking.card) : person.docking.card;
+        glass?.frame();
+      }
+      begun = null;
       if (this.led) return;
       const now = (++this.frames * 1000) / 60;
       const seat = person.take(now);
-      const f = { now, realDt: 1 / 60, displayMs: 1000 / 60, held: false, inMenu: false, input: this.input.sample(now / 1000, seat), flightMenuPressed: false, advancing: true, shown: s, menuCamera: null } as GameFrame;
+      const f = { now, realDt: 1 / 60, displayMs: 1000 / 60, held: false, inMenu: false, input: this.input.sample(now / 1000, seat), flightMenuPressed: false, advancing: true, shown: this.shown, menuCamera: null } as GameFrame;
       person.input(f);
       glass?.input(f);
+      desk?.input(f);
       person.steer(f);
-      person.view(f);
-      person.frame(f);
-      this.card = glass ? glass.docking(person.docking.card) : person.docking.card;
-      glass?.frame();
+      begun = f;
     };
+  }
+
+  /** What of the link the goals of the page go by, as the game's own has it. */
+  private orders(): unknown {
+    const { session, line } = this.bot;
+    const aboard = (): Aboard | null => {
+      const { island } = session;
+      const seat = session.seatState.kind === 'seated' ? island.seatOf(line.accountId) : null;
+      const vessel = seat && island.member(seat.vesselId)?.vessel;
+      const env = seat && island.environmentOf(seat.vesselId);
+      return vessel && env && seat.craftId !== null && seat.profile !== null ? { vessel, craft: seat.craftId, env, tick: island.tick } : null;
+    };
+    return { orders: line.orders, stores: line.stores, universe: line.universe, identity: { callsign: () => null }, session, aboard };
+  }
+
+  /** What stands on the sheet of goals; empty: it is not there. */
+  get sheet(): string {
+    const panel = this.page.uiRoot.querySelector('.goal-panel');
+    return panel === null || panel.hidden ? '' : panel.written();
+  }
+  /** Where the flag of the place that was pointed at stands on the picture, px; null: there is none. */
+  get flag(): { x: number; y: number } | null {
+    const flag = this.page.uiRoot.querySelector('.goal-flag') as unknown as HTMLElement | null;
+    const at = flag === null || flag.hidden ? null : /translate\((\S+)px, (\S+)px\)/.exec(flag.style.transform);
+    return at && { x: Number(at[1]), y: Number(at[2]) };
+  }
+  /** One of its buttons. */
+  async pick(what: string): Promise<void> {
+    this.page.uiRoot.querySelector(`[data-focus="goal-${what}"]`)!.click();
+    await this.world.run(0.1);
+  }
+  /** A click on the picture, at so much of its width and height. */
+  async click(x: number, y: number): Promise<void> {
+    const at = { pointerType: 'mouse', pointerId: 1, button: 0, clientX: x * 852, clientY: y * 393, movementX: 0, movementY: 0 };
+    this.page.send(this.page.canvas, 'pointermove', { ...at, buttons: 0 });
+    await this.world.run(0.05);
+    this.page.send(this.page.canvas, 'pointerdown', { ...at, buttons: 1 });
+    await this.world.run(0.05);
+    this.page.send(this.page.canvas, 'pointerup', { ...at, buttons: 0 });
+    await this.world.run(0.05);
   }
 
   /** A tap on the glass, as long as a thumb takes. */
@@ -171,6 +228,7 @@ class AtTheKeys {
 let open: AtTheKeys | null = null;
 const others: Bot[] = [];
 function close(): void {
+  open?.goals?.stop?.();
   open?.glass?.stop();
   open?.person.stop?.();
   open?.bot.session.dispose();
@@ -180,12 +238,12 @@ function close(): void {
 }
 afterEach(close);
 
-async function come(byHand = false): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
-  const world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
+async function come(byHand = false, goals = false, known = defs): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
+  const world = await World.on({ scenario: 'qa-leo', defs: known, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
   await world.server.start();
   const bot = world.addBot('ann', lineOf('rtt150'));
   await stand(world, bot);
-  const g = (open = new AtTheKeys(world, bot, { byHand }));
+  const g = (open = new AtTheKeys(world, bot, { defs: known, byHand, goals }));
   await world.run(0.5);
   return { g, world };
 }
@@ -574,3 +632,154 @@ it('by thumb: whoever only looks on flies a camera from the pad, and has no hand
   expect([world.server.u.pilots.size, world.server.host.islands.size]).toEqual([0, 0]);
   expect(g.notes).toEqual([]);
 }, 120_000);
+
+/** Their goals are on the page: the part that shows them comes by itself, on the clock of the machine. */
+const loaded = async (g: AtTheKeys): Promise<void> => {
+  await g.world.run(1);
+  await vi.waitFor(() => expect(g.goals!.goals).not.toBeNull());
+  await g.world.run(0.2);
+};
+/** Where a car has come to, over the ground. */
+const placed = (g: AtTheKeys, car: string): Vec3 => {
+  const v = g.shown.vessels.find((x) => x.id === car)!;
+  const body = g.shown.bodies.find((b) => b.id === v.bodyId)!;
+  return quat.rotateInv(body.qFixedToRoot, v3.sub(v.rRoot, body.rRoot));
+};
+
+it('at the wheel of a car Auto asks where to, drives there while the hands rest, and gives the wheel back to whoever turns it', async () => {
+  const { g, world } = await come(false, true);
+  await g.walkTo(0);
+  await g.tap('KeyF');
+  await g.until('station');
+  await loaded(g);
+  const car = g.shown.activeVesselId!;
+  const from = placed(g, car);
+  await g.tap('F4');
+  expect(g.notes).toEqual([]);
+  expect(g.sheet).toContain('tap the ground');
+  await g.click(0.3, 0.4);
+  expect(g.sheet).toContain('Drive here');
+  await g.pick('row spot reach');
+  await world.run(5, () => g.sheet.includes('there in'));
+  await g.pick('auto');
+  await world.run(6);
+  expect(g.sheet).toBe('');
+  expect(g.person.auto).toMatchObject({ on: true, label: 'Take over' });
+  expect(v3.dist(placed(g, car), from)).toBeGreaterThan(3);
+
+  await g.tap('F4');
+  await world.run(4);
+  expect(g.person.auto).toMatchObject({ on: false, label: 'Auto' });
+  const stood = placed(g, car);
+  await world.run(2);
+  expect(v3.dist(placed(g, car), stood)).toBeLessThan(0.1);
+
+  await g.tap('F4');
+  await world.run(2);
+  expect(g.person.auto).toMatchObject({ on: true });
+  g.page.hold('KeyS', true);
+  g.page.hold('KeyA', true);
+  await world.run(1);
+  expect(g.person.auto).toMatchObject({ on: false });
+  g.page.hold('KeyS', false);
+  g.page.hold('KeyA', false);
+  expect(g.notes).toEqual([]);
+}, 180_000);
+
+it('at the wheel of a car whose goals are still on their way Auto says so, and asks where to once they are here', async () => {
+  let arrive = (): void => undefined;
+  const file = new Promise<void>((done) => void (arrive = done));
+  vi.doMock('@/app/goalPicker', async (real) => {
+    await file;
+    return real();
+  });
+  try {
+    const { g } = await come(false, true);
+    await g.walkTo(0);
+    await g.tap('KeyF');
+    await g.until('station');
+    await g.tap('F4');
+    expect(g.notes.splice(0)).toEqual(['Auto is still loading. Try again in a moment.']);
+    arrive();
+    await loaded(g);
+    await g.tap('F4');
+    expect(g.notes).toEqual([]);
+    expect(g.sheet).toContain('tap the ground');
+  } finally {
+    arrive();
+    vi.doUnmock('@/app/goalPicker');
+  }
+}, 180_000);
+
+it('in the seat of an aircraft Auto asks where to as well', async () => {
+  const { roster } = defs.world!;
+  const { g, world } = await come(false, true, { ...defs, world: { ...defs.world!, roster: { ...roster, cars: { ...roster['cars']!, vehicle: 'utility-plane' } } } });
+  void g.bot.session.universe.enter({ kind: 'station', craft: 'cars#0' });
+  await g.until('station');
+  await loaded(g);
+  await g.tap('F4');
+  await world.run(1);
+  expect(g.notes).toEqual([]);
+  expect(g.sheet).toContain('tap the ground');
+  await g.click(0.3, 0.4);
+  expect(g.sheet).toContain('Fly over it');
+}, 180_000);
+
+it('at the wheel of a car the flag stands on the ground that was clicked', async () => {
+  const { g, world } = await come(false, true);
+  await g.walkTo(0);
+  await g.tap('KeyF');
+  await g.until('station');
+  await loaded(g);
+  await g.tap('F4');
+  await world.run(1);
+  for (const [x, y] of [[0.5, 0.58], [0.7, 0.5], [0.3, 0.4], [0.8, 0.8]] as const) {
+    await g.click(x, y);
+    expect(g.flag, `${x}, ${y}`).not.toBeNull();
+    expect(Math.hypot(g.flag!.x - x * 852, g.flag!.y - y * 393), `${x}, ${y}`).toBeLessThan(3);
+  }
+}, 180_000);
+
+it('by thumb: Auto is on the glass at a wheel and asks where to, and on their feet nobody has it', async () => {
+  const { g, world } = await come(true, true);
+  expect(g.says('auto')).toBeNull();
+  await g.tap('F4');
+  expect(g.notes.splice(0)).toEqual(['There is no autopilot for this yet.']);
+  await g.walkTo(0);
+  await g.touch('use');
+  await g.until('station');
+  await loaded(g);
+  expect(g.says('auto')).toBe('Auto');
+  await g.touch('auto');
+  // (Two taps at once are one.)
+  await g.touch('auto');
+  await world.run(0.5);
+  expect(g.sheet).toContain('tap the ground');
+  expect(g.notes).toEqual([]);
+}, 180_000);
+
+it('whoever is on foot and taps the ground on the map is asked nothing: they sit at no controls', async () => {
+  const { g, world } = await come(false, true);
+  // (The goals are on the page of whoever has sat somewhere.)
+  await g.walkTo(0);
+  await g.tap('KeyF');
+  await g.until('station');
+  await loaded(g);
+  const click = async (): Promise<void> => {
+    await g.tap('KeyM');
+    await world.run(2);
+    expect(g.person.views.mode).toBe('map');
+    await g.click(0.5, 0.65);
+    await world.run(1.5);
+  };
+  await click();
+  expect(g.sheet).toContain('where you pointed');
+  await g.tap('F4');
+  await g.tap('KeyM');
+  await world.run(1);
+  await g.tap('KeyF');
+  await g.until('stand');
+  await world.run(1);
+  await click();
+  expect(g.sheet).toBe('');
+}, 180_000);
