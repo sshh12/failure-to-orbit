@@ -19,7 +19,7 @@
  */
 import { presentableVehicles } from '@/core/access/presentable';
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
-import type { PadClass, UniverseRules } from '@/core/contracts/net';
+import type { PadClass } from '@/core/contracts/net';
 import type { CameraState } from '@/core/contracts/render';
 import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { BodySnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -63,8 +63,6 @@ import { writeScrimRects } from '@/render/core/post/scrim';
 import type { PictureRenderer } from './picture';
 import { presentationVessel } from '@/session';
 import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type ComesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession, type WatchedFrom } from '@/shell';
-import { deltaVToOrbit } from '@/sim/nav/reach';
-import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
@@ -232,15 +230,12 @@ export interface MenuHost {
    */
   present(snapshot: SimSnapshot, realDt: number): SimSnapshot;
   /**
-   * What the menu's own analysis says of a vehicle under the rules in force (the cards made it: fleet-data's
-   * `analyzeVehicle`), for the session's launch (`SessionOptions.vehicleFacts`: a launch then makes no analysis
-   * of its own, 20 to 30 ms of one task); null when the menu has not analysed that vehicle.
+   * What the menu's cards say of a vehicle, for the session's launch (`SessionOptions.vehicleFacts`: a launch then makes no
+   * analysis of its own, 20 to 30 ms of one task); null for one the menu does not show.
    */
   vehicleFacts(vehicle: VehicleDef): { massWet: number; diameter: number; height: number } | null;
   /** True while a player waits for a ship: a transit, or a seat being taken again. */
   readonly joining: boolean;
-  /** True while a player is on the way to stand at a place. */
-  readonly landing: boolean;
   /** True from the launch key to the hand-over (a transit's camera flight, or the wait for the scene before it). */
   readonly inTransit: boolean;
   /** Where the craft of a running transit will stand (ROOT), until it is in the picture itself: its ground is due before it is. Else null. */
@@ -387,53 +382,11 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** A first estimate of a pad's exposure: sunny 16 of the light on its level ground (menuRigs.ts `padSunlitEv`), a flood-lit prior below the horizon. */
   const sunEvAt = (s: LaunchSiteDef, padId: string): number => padSunlitEv(sunElevation(s, padId));
 
-  // fleet-data's analysis of a vehicle under the rules in force, once per vehicle and rules document; the reach
-  // ladder's costs are solar-system-sim's deltaVToOrbit from the launch body's parking orbit.
-  const analyses = new WeakMap<UniverseRules, Map<string, VehicleCapabilities>>();
-  const reachCosts = new Map<string, { flyby: number; orbit: number } | null>();
-  const reachCost = (bodyId: string, refuelled: boolean): { flyby: number; orbit: number } | null => {
-    if (refuelled) return null;
-    if (!reachCosts.has(bodyId)) {
-      const r = deltaVToOrbit(defs, bodyId);
-      const capture = r.legs[r.legs.length - 1]?.deltaV ?? 0;
-      reachCosts.set(bodyId, Number.isFinite(r.total) ? { flyby: Math.max(0, r.total - capture), orbit: r.total } : null);
-    }
-    return reachCosts.get(bodyId)!;
-  };
-  /** The height of every vehicle the menu has analysed, by id (the transit ends at the chase pose of a stack of this height). */
-  const stackHeights = new Map<string, number>();
-  const capabilities = ({ id }: Pick<VehicleDef, 'id'>, rules: UniverseRules): VehicleCapabilities => {
-    let byVehicle = analyses.get(rules);
-    if (!byVehicle) analyses.set(rules, (byVehicle = new Map()));
-    let caps = byVehicle.get(id);
-    if (!caps) byVehicle.set(id, (caps = analyzeVehicle(defs, defs.vehicles[id]!, { rules, reachCost })));
-    stackHeights.set(id, caps.height);
-    return caps;
-  };
+  /** What a vehicle does, as the build worked it out (src/shell/facts.ts): the sums take a small phone more than a second. */
+  const capabilities = (vehicleId: string): VehicleCapabilities | undefined => facts.capabilities[vehicleId];
   /** The vehicles the menu can show (src/core/access/presentable.ts), by id. */
   const shown = new Map(presentableVehicles(defs).map((v) => [v.id, v]));
   const presentable = new Set(shown.keys());
-  /**
-   * THE ANALYSES MADE AHEAD, A PIECE A FRAME: the hub's first screen asks for the
-   * craft's capabilities in the title's own key handler, and the first analysis is the reach ladder over every
-   * body (222 ms in Node for the lunar stack, 187 of them `deltaVToOrbit` for 31 bodies; 238 to 269 ms of one
-   * task in Chrome at the title's key). So the reach cost of each body, then the analysis of each vehicle the menu
-   * shows under the rules in force, are made here one a frame while the boot's status line is on the title: the
-   * key then finds them. (A key that comes before the last piece makes what is left itself, as before.)
-   */
-  const warmUnder = (session: ShellSession): (() => void)[] => presentableVehicles(defs).map((vehicle) => (): void => void capabilities(vehicle, session.stores.rules.get()));
-  const warmAnalyses: (() => void)[] = [
-    ...Object.keys(defs.bodies)
-      .sort()
-      .map((bodyId) => (): void => {
-        try {
-          reachCost(bodyId, false);
-        } catch {
-          // A body the ladder has no route to (the analysis does not ask for it, or says so itself when it does).
-        }
-      }),
-    ...warmUnder(lobby),
-  ];
   /**
    * The mission a launch carries: the first mission scenario of the definitions in id order (a pad start with
    * milestone rules: settings.ts `isMissionScenario`) that flies the request's vehicle from the request's site;
@@ -473,11 +426,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     };
   };
   /**
-   * The height of the stack a request launches, m: the menu analysed the vehicle when it listed it (the Hangar,
-   * "Choose a craft"), so the height is known by then; a request for a vehicle the menu never showed takes the
+   * The height of the stack a request launches, m; a request for a vehicle the menu does not show takes the
    * briefing's own stand-in (the blend into the chase rig covers the difference).
    */
-  const stackHeightOf = (vehicleId: string): number => Math.max(1, stackHeights.get(vehicleId) ?? BRIEFING_STACK_HEIGHT);
+  const stackHeightOf = (vehicleId: string): number => Math.max(1, capabilities(vehicleId)?.height ?? BRIEFING_STACK_HEIGHT);
 
   const freeShare = (f: Hero['free']): { cx: number; cy: number; w: number; h: number } => ({ cx: (f.x0 + f.x1) / 2 / window.innerWidth, cy: (f.y0 + f.y1) / 2 / window.innerHeight, w: (f.x1 - f.x0) / window.innerWidth, h: (f.y1 - f.y0) / window.innerHeight });
   /** The lens shift that puts the view axis at the centre of the free area (x right, y up, fractions of the half viewport). */
@@ -508,17 +460,13 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /**
    * THE PAD OF THE HOME SITE THE DISPLAY CRAFT STANDS ON, OF THE CRAFT'S OWN CLASS (the
    * lead's rule of 2026-12-15): a pad's mount - its deck, its opening, its clamp seats - is built to its class, so the
-   * craft stands on the first pad of ITS CLASS - the class the menu's own analysis states of it (`capabilities`:
-   * fleet-data's `padClass`, the cards' "Light pads"; made ahead behind the title, `warmAnalyses`) - that no craft of
+   * craft stands on the first pad of ITS CLASS - the class the cards state of it (`padClass`, "Light pads") - that no craft of
    * the universe stands on or is bound for (the pads store's word); when every pad of its class is taken, on the first
    * pad of its class all the same (the craft that stands there is not drawn while the display craft does: `present`);
    * never on a pad of another class. Null for a craft the menu does not show, or when the site has no pad of its class
    * (the vehicle is then listed over the planet).
    */
-  const classOf = (vehicleId: string): PadClass | null => {
-    const vehicle = shown.get(vehicleId);
-    return vehicle ? capabilities(vehicle, chosen().stores.rules.get()).padClass : null;
-  };
+  const classOf = (vehicleId: string): PadClass | null => (shown.has(vehicleId) ? (capabilities(vehicleId)?.padClass ?? null) : null);
   const displayPad = (vehicleId: string): string | null => {
     const cls = classOf(vehicleId);
     if (cls === null) return null;
@@ -1013,7 +961,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     watch: (from, name) => deps.watch(from, name),
     goingTo: (place) => deps.goingTo?.(place),
     leaveSeat: () => deps.leaveSeat(),
-    capabilities,
   });
   /** The scene's first frame: the stage is this host's, and what the player has chosen meanwhile is done. */
   const takeOver = (snapshot: SimSnapshot): void => {
@@ -1045,9 +992,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   };
 
   const leftTitle = (): boolean => !['boot', 'gate', 'title'].includes(shell.machine.state().main);
-
-  // (The server's rules arrive with the session: the crafts are judged under them a piece a frame, not in a key's handler.)
-  const offRules = lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(lobby)));
 
   const transitFrame = (tr: TransitRun, dt: number, frameMs: number): void => {
     if (tr.vesselId !== null) {
@@ -1254,7 +1198,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (opening.phase === 'warm') opening.phase = 'settle';
     },
     vehicleFacts(vehicle) {
-      const caps = [entry.practice, lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
+      const caps = capabilities(vehicle.id);
       return caps ? { massWet: caps.massWet, diameter: caps.diameter, height: caps.height } : null;
     },
     get awaitedAt() {
@@ -1266,9 +1210,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
     get joining() {
       return transit !== null || resuming !== null || entry.waiting !== null;
-    },
-    get landing() {
-      return resuming !== null && resuming.vesselId === null && resuming.place !== null;
     },
     stageMayChange() {
       return owns && transit === null && glide === null && lastStage !== '' && lastStage !== askedKey();
@@ -1294,10 +1235,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
     openingChoice() {
       const vehicle = offeredVehicles(facts.library)[0];
-      if (!vehicle) return null;
+      const caps = vehicle && capabilities(vehicle.id);
+      if (!caps) return null;
       const { stores } = chosen();
       const rules = stores.rules.get();
-      const caps = capabilities(vehicle, rules);
       // (The pads' states are stated against the lobby's live tick, else the snapshot's: as the shell reads them.)
       const liveTick = stores.presence.get().lobbies[0]?.liveTick ?? snap?.time.liveTick ?? 0;
       const fit = { massWet: caps.massWet, diameter: caps.diameter, rules, tolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE } };
@@ -1377,8 +1318,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     update(realDt, flightMenuPressed) {
       // The flight table's `flightMenu` (Esc, P) opens the menu over the flight; in the menu and the transit the keys are the shell's.
       if (flightMenuPressed && shell.hooks().main === 'flight') shell.openFlightMenu();
-      // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
-      warmAnalyses.shift()?.();
       // (The look along the first dive's bearing is the title's: a player who has left it is shown the menu's own framing.)
       if (opening.phase === 'warm' && snap && leftTitle()) opening.phase = 'settle';
       entry.update(realDt);
@@ -1418,7 +1357,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       context: input.context,
     }),
     dispose() {
-      offRules();
       entry.dispose();
       scrimBuffer?.buffer.destroy();
     },

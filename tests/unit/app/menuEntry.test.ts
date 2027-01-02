@@ -266,7 +266,7 @@ async function toThePad(): Promise<void> {
 
 describe('the menu while the game is still loading', { timeout: 60_000 }, () => {
   /** A program that keeps what it is told, and a scene. */
-  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), watch: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
+  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), watch: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn() }) satisfies MenuProgram;
   const scene = () => ({ snapshot: () => null, heroShown: () => ({ subject: 'earth', vehicleId: null, siteId: null, padId: null, arriving: null }) as const, project: () => null, projectGeo: () => null, publishScrim: vi.fn(), intent: vi.fn() }) satisfies MenuStage;
 
   it('holds the pad of a launch at once, and hands the scene the craft that stands on it', async () => {

@@ -7,10 +7,8 @@
  * taken up again its seat at once, over the link; the camera's part of either is handed to the scene then (`enter`). In
  * between the program has arrived (`join`): it is told which ship and pad to load, and has the keys.
  */
-import type { UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
-import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { flyableShips } from '@/core/crews';
 import type { ControlScheme } from '@/core/contracts/control';
 import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
@@ -83,7 +81,6 @@ export interface MenuProgram {
   /** The ground of this place is asked for now. */
   goingTo(place: string): void;
   leaveSeat(): void;
-  capabilities: ShellDeps['capabilities'];
 }
 
 /** The scene, from its first frame. */
@@ -370,7 +367,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble: trouble ?? o.waiting() }),
     snapshot: () => stage?.snapshot() ?? null,
     padLimitTolerance: facts.padLimitTolerance,
-    capabilities: (vehicle, rules: UniverseRules): VehicleCapabilities => program?.capabilities(vehicle, rules) ?? capabilities[vehicle.id]!,
+    capabilities: (vehicle) => capabilities[vehicle.id]!,
     settings,
     identity: link?.identity ?? null,
     takeBack: () => link?.takeBack(),

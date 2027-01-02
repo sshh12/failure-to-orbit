@@ -6,9 +6,8 @@
  * else loads behind it, with its progress on the title's status line. The features the title's picture is drawn
  * with - terrain, ocean, sky, atmosphere - start before the first frame, side by side, and that frame waits for the
  * pipelines it draws with alone; the craft, the pads, the effects, the cabin and the map start behind it, one at a time with
- * a frame between two, and a ship waits for all of them; somebody on the way to stand at a place stands there first. THE DIRECT
- * PATH starts every feature before its first frame, one after the other, behind the loading screen (firstPicture.ts), and flies
- * its scenario when that has gone.
+ * a frame between two, and a ship waits for all of them. THE DIRECT PATH starts every feature before its first frame, one
+ * after the other, behind the loading screen (firstPicture.ts), and flies its scenario when that has gone.
  *
  * Without this part the features start one after the other and the scenario is flown as it is, with nothing held for it.
  */
@@ -34,8 +33,6 @@ import { menuDeps } from './menuDeps';
 
 /** So long the scene is held back for its picture from somebody who is on their way into it, ms. */
 const PICTURE_PATIENCE_MS = 1500;
-/** So long the craft and the buildings are held back for somebody on the way to stand there, who on a slow processor would wait for their making, ms. */
-const LANDING_FIRST_MS = 3000;
 
 export interface Begin extends GamePart {
   /** The height authority exists (menu path): what waits for it is asked for. */
@@ -170,14 +167,12 @@ export function createBegin(g: GameCore): Begin {
     pipelinesPhase = 'shader modules compiled';
   };
 
-  let behindBegun = false;
   /**
    * BEHIND THE FIRST FRAME (menu path): the features the title's picture does not show, then the ballast of a page that asked
    * for one. A ship and the turntable's craft wait for them (`drawable`). A start that fails stops the game with its word, as
    * a start before the first frame fails the boot.
    */
   const startBehind = (): void => {
-    behindBegun = true;
     if (!starts || starts.complete) return;
     const from = performance.now();
     starts
@@ -367,8 +362,10 @@ export function createBegin(g: GameCore): Begin {
         // scripted pilot takes the craft where the transit hands it over).
         if (!loading.active && !g.menu) g.goalDesk?.takeOver();
       }
-      if (g.frames === 0) timeline.firstFrame = performance.now();
-      if (!behindBegun && (!g.menu?.landing || performance.now() - timeline.firstFrame! > LANDING_FIRST_MS)) startBehind();
+      if (g.frames === 0) {
+        timeline.firstFrame = performance.now();
+        startBehind();
+      }
     },
     ended: (functionMs) => log.frameEnded(functionMs),
     spare(functionMs) {
