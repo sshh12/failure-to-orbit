@@ -124,7 +124,7 @@ test('Auto, land there: three taps, and the ship back with one', async ({ browse
   await saveScreenshot(page, SHOTS, 'steps');
   await tap(page, '.gstep-line');
 
-  await tap(page, AUTO);
+  await tapCalmly(page, AUTO);
   await expect(step).toContainText('You have the ship.');
   expect(await faults(page)).toEqual([]);
   await saveScreenshot(page, SHOTS, 'yours');
