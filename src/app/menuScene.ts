@@ -29,6 +29,7 @@ import { homeBodyId } from '@/core/defs/home';
 import { padLocationOf, padOf, padsOf } from '@/core/defs/sites';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { shipsToFly } from '@/core/ships';
 import {
   belowHoldExposure,
   fixedToRoot,
@@ -874,7 +875,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     );
   };
   const resume = (vesselId: string): void => {
-    const name = [...lobby.stores.ships.get(), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...shipsToFly(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
   };
   const comeIn = ({ place, name }: ComesIn): void => {

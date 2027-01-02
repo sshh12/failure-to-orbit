@@ -14,6 +14,7 @@ import type { EnterRequest } from '@/core/contracts/things';
 import type { PlanAnswer } from '@/core/contracts/plan';
 import type { SessionRates, View } from '@/core/contracts/view';
 import type { EnteredMessage, ManageMessage, NearSetMessage, ServerMessage, WelcomeMessage } from '@/core/contracts/wire';
+import { shipsToFly } from '@/core/ships';
 import { ClientDriver, ClientSession, RateWindow, type Scheduler, type TimerHandle, type Transport } from '@/net';
 import { ClientCensus } from './census';
 import { launchOf, seatOf, spawnOf } from './enter';
@@ -413,15 +414,15 @@ export class ClientLink {
   vesselOf(craftId: string): string {
     const flown = this.sink?.vesselOf(craftId) ?? null;
     if (flown !== null) return flown;
-    const own = this.stores.ships.get().find((x) => x.craftId === craftId);
+    const own = shipsToFly(this.stores).find((x) => x.craftId === craftId);
     if (own) return own.vesselId;
     for (const e of this.stores.census.get().values()) if (e.craftIds.includes(craftId)) return e.vesselId;
     return craftId;
   }
 
-  /** The craft a player means by a vessel: the one they own in it, else the one that bears its id. */
+  /** The craft a player means by a vessel: the one they own or fly in it, else the one that bears its id. */
   craftOf(vesselId: string): string {
-    const own = this.stores.ships.get().find((x) => x.vesselId === vesselId);
+    const own = shipsToFly(this.stores).find((x) => x.vesselId === vesselId);
     if (own) return own.craftId;
     const crafts = this.sink?.craftsOf(vesselId) ?? this.stores.census.get().get(vesselId)?.craftIds ?? [];
     return crafts.includes(vesselId) ? vesselId : (crafts[0] ?? vesselId);

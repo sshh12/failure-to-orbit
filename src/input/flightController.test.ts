@@ -71,7 +71,7 @@ describe('flight controller', () => {
     expect(said).toEqual([0, 0]);
   });
 
-  it('does not act on view, HUD, flight menu, roster, prompt, comms or cockpit actions', () => {
+  it('does not act on view, HUD, flight menu, roster, prompt or cockpit actions', () => {
     const sim = createFakeSim(defs, { scene: 'pad' });
     const c = createFlightController();
     const snap = sim.snapshot();

@@ -214,21 +214,24 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
   return least === null ? null : { tick: Math.min(least, guardTick(u)), vesselIds: vesselIds.sort(), accountIds: accountIds.sort() };
 }
 
-/** The crafts of `rec` whose owner is among `accountIds`, as another pilot is told of them. */
-const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && ownersBehind(c.ownerId).some((a) => accountIds.includes(a)) && c.parent === null).map((c) => craftText(u, c));
+/** The crafts of `rec` whose owner is among `accountIds`. */
+const craftsOf = (rec: VesselRec | undefined, accountIds: readonly string[]): Craft[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && ownersBehind(c.ownerId).some((a) => accountIds.includes(a)) && c.parent === null);
 
 /**
  * Why a clock goes no further ahead with what it carries, and what helps: whose craft it is, and that she lets go of it first.
+ * (Who flies a ship by leave of its owner cannot let go of it: the leave is to fly it, not to take it out of its owner's time.)
  * `limit`: the vessels that hold it, and the accounts that have not agreed.
  */
 export function carryText(u: UniverseCore, limit: { vesselIds: readonly string[]; accountIds: readonly string[] }): string {
   const recs = limit.vesselIds.map((id) => u.vessels.get(id));
   const thing = limit.accountIds.length === 0 ? recs.find((rec) => rec !== undefined && staysInThePresent(rec) !== null) : undefined;
   if (thing) return staysInThePresent(thing)!;
-  const names = recs.flatMap((rec) => craftsOf(u, rec, limit.accountIds));
-  const docked = recs.some((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
+  const names = recs.flatMap((rec) => craftsOf(rec, limit.accountIds).map((c) => craftText(u, c)));
+  const flown = recs.filter((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
+  const docked = flown.some((rec) => craftsOf(rec, limit.accountIds).length < rec!.crafts.filter((c) => c.parent === null).length);
   const what = names.length > 0 ? names.join(' and ') : 'Another ship';
   const many = names.length > 1;
+  if (flown.length > 0 && !docked) return `${what} ${many ? 'stay' : 'stays'} in the present, whoever flies ${many ? 'them' : 'it'}, unless the owner${many ? 's agree' : ' agrees'}`;
   return docked ? `${what} ${many ? 'are' : 'is'} docked to you and stay${many ? '' : 's'} in the present unless the owner${many ? 's agree' : ' agrees'}: undock first` : `${what} ${many ? 'stay' : 'stays'} in the present unless the owner${many ? 's agree' : ' agrees'}: move away from ${many ? 'them' : 'it'} first`;
 }
 

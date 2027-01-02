@@ -315,4 +315,22 @@ describe('the carry limit', () => {
     expect(clock.rate).toBe(1);
     expect(pick(rg.effects(), 'clock').length).toBeGreaterThan(0);
   });
+
+  it('keeps a ship that anyone may fly in the present, and tells its pilot so: nothing is docked to them', async () => {
+    const rg = await rig();
+    ship(rg, 'a', 'ann', circular(rg.mu, 8_000_000));
+    rg.u.connect('ann', 'ANN');
+    rg.u.connect('bob', 'BOB');
+    const { craftId } = rg.u.vessel('a')!.crafts[0]!;
+    expect(rg.u.manage('ann', { kind: 'thing', craft: craftId, access: { use: 'anyone', take: 'anyone', edit: 'owner' } })).toEqual({ ok: true });
+    rg.u.vessels.get('a')!.crafts[0]!.advanceLimit = 0;
+    fly(rg, 'bob', 'a');
+    const words = /^ANN's .+ stays in the present, whoever flies it, unless the owner agrees$/;
+    const now = rg.u.liveTick();
+    expect(rg.u.timeRequest('bob', now, { kind: 'jumpToTick', tick: now + 600 * TPS })).toMatchObject({ ok: false, reason: expect.stringMatching(words) });
+    rg.u.timeRequest('bob', now, { kind: 'setRate', warpIndex: level(10) });
+    const clock = rg.u.clocks.get(rg.u.pilots.get('bob')!.clockId!)!;
+    rg.wait(10);
+    expect(clock).toMatchObject({ rate: 1, limitedBy: { kind: 'carryLimit', text: expect.stringMatching(words) } });
+  });
 });

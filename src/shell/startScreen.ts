@@ -6,6 +6,7 @@
  */
 import type { ShipRecord } from '@/core/contracts/net';
 import type { ClientStores, SpawnRequest } from '@/core/contracts/session';
+import { shipsToFly } from '@/core/ships';
 import { clipText, el, playerText, scrollBox, setText } from './dom/kit';
 import { callsignChoice, callsignField, callsignReady, needsIdentity, type IdentityFlow } from './identity';
 import type { MenuVehicle } from './library';
@@ -114,7 +115,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   /** The ship to go back to: the one she still sits in, else the one she flew last. A line that is lost for a moment takes nothing of what is known. */
   const shipNow = (): ShipRecord | null => {
     if (ctx.practice || isUnnamed() || (closed() !== null && !connecting())) return null;
-    const all = deps.lobby.stores.ships.get().filter((s) => offered.has(s.vehicleId));
+    const all = shipsToFly(deps.lobby.stores).filter((s) => offered.has(s.vehicleId));
     const last = (s: ShipRecord): number => (s.vesselId === memory.flown ? Infinity : s.lastFlownWallMs);
     return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
   };

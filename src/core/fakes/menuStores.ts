@@ -256,6 +256,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
     census: new MenuStore<ReadonlyMap<string, CensusEntry>>(new Map<string, CensusEntry>()),
     pads: new MenuStore<readonly PadState[]>(padStates()),
     ships: new MenuStore<readonly ShipRecord[]>(opts.ships ?? []),
+    borrowed: new MenuStore<ShipRecord | null>(null),
     removedShips,
     movedShips,
     shipSlots: new MenuStore<number>(opts.ships?.length ?? 0),

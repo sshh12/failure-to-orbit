@@ -927,7 +927,7 @@ export function createShell(deps: ShellDeps): Shell {
   // Store changes mark the text as stale; nothing is rebuilt by them (the text clock patches, the key decides).
   const storeOffs: (() => void)[] = [];
   const watchStores = (s: ShellSession): void => {
-    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.shipSlots])
+    for (const store of [s.stores.pads, s.stores.ships, s.stores.borrowed, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.shipSlots])
       if (store) storeOffs.push(
         store.subscribe(() => {
           stale = true;

@@ -43,6 +43,7 @@ export interface NetStores extends ClientStores {
   census: MutableStore<ReadonlyMap<string, CensusEntry>>;
   pads: MutableStore<readonly PadState[]>;
   ships: MutableStore<readonly ShipRecord[]>;
+  borrowed: MutableStore<ShipRecord | null>;
   removedShips: MutableStore<readonly RemovedShip[]>;
   movedShips: MutableStore<readonly MovedShip[]>;
   shipSlots: MutableStore<number>;
@@ -65,6 +66,7 @@ export function createNetStores(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, p
     census: new MutableStore<ReadonlyMap<string, CensusEntry>>(new Map()),
     pads: new MutableStore<readonly PadState[]>([]),
     ships: new MutableStore<readonly ShipRecord[]>([]),
+    borrowed: new MutableStore<ShipRecord | null>(null),
     removedShips: new MutableStore<readonly RemovedShip[]>([]),
     movedShips: new MutableStore<readonly MovedShip[]>([]),
     shipSlots: new MutableStore<number>(0),
@@ -92,6 +94,7 @@ export function applyStoreMessage(stores: NetStores, m: ServerMessage): boolean 
       stores.pads.set(m.pads);
       return true;
     case 'ships':
+      stores.borrowed.set(m.borrowed ?? null);
       stores.ships.set(m.ships);
       stores.shipSlots.set(m.slots);
       if (m.removed) stores.removedShips.set(m.removed);

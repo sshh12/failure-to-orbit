@@ -11,7 +11,6 @@
  * never an overlap).
  */
 import type { AccountId, OwnerId, PrincipalId } from '@/core/contracts/ids';
-import type { BoardAccess } from '@/core/contracts/net';
 
 export interface PadInterval {
   fromTick: number;
@@ -49,13 +48,13 @@ export interface PadInterval {
   hotTick: number | null;
   /**
    * A VEHICLE THAT STANDS READY (null: it was never prepared).
-   *   access      who may take its seat, and has it then; null: it stays its owner's, and its own access says who may;
    *   ownerId     whose it is while nobody has flown it; null: the site's;
-   *   by          'order': asked for by its owner; 'site': the site keeps one there; 'pilot': its pilot stepped out;
+   *   by          'order': asked for by its owner; 'site': the site keeps one there; 'pilot': its pilot stepped out. Whoever
+   *               takes the seat of one of the first two has it from then on; one that was left stays its owner's;
    *   sinceUpMs   up-time it has stood ready since;
    *   yieldUpMs   up-time it goes back to the hangar at because a launch waits for the pad; null while nobody does.
    */
-  ready: { access: BoardAccess | null; ownerId: OwnerId | null; by: 'order' | 'site' | 'pilot'; sinceUpMs: number; yieldUpMs: number | null } | null;
+  ready: { ownerId: OwnerId | null; by: 'order' | 'site' | 'pilot'; sinceUpMs: number; yieldUpMs: number | null } | null;
 }
 
 /**

@@ -16,6 +16,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
+import { shipsToFly } from '@/core/ships';
 import { spanText } from '@/core/spans';
 import { byHand, hasKeys } from './dom/hands';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
@@ -497,7 +498,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const offered = new Set(deps.defs.shown);
   const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
   /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
-  const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
+  const aboard = () => shipsToFly(deps.lobby.stores).find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
   const mine = closed === null ? aboard() : null;
   const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;

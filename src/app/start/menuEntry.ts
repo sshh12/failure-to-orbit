@@ -12,6 +12,7 @@ import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import type { ControlScheme } from '@/core/contracts/control';
+import { shipsToFly } from '@/core/ships';
 import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
 import { MENU_BINDINGS, TRANSIT_BINDINGS, type InputContextName } from '@/input/contexts';
 import { keyCap } from '@/input/labels';
@@ -250,7 +251,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     );
   };
   const takeUp = (vesselId: string): void => {
-    const name = [...lobby.stores.ships.get(), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...shipsToFly(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
   };
   const comeIn = ({ place, name }: ComesIn): void => {
@@ -393,7 +394,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
       soughtFor += realDt;
       if (flight.vesselId === null) {
         if (shell.comeIn({ place: null, name: flight.name })) o.comeBack.taken();
-      } else if (lobby.stores.ships.get().some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
+      } else if (shipsToFly(lobby.stores).some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) o.comeBack.taken();
     }
   };
   const update = (realDt: number): void => {

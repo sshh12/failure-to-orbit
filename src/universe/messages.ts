@@ -103,7 +103,7 @@ import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { launchedCraftId, legsDeployed, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
-import { accessOf, lentBy, partyOf, thingOf } from './access';
+import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
@@ -1018,7 +1018,7 @@ export interface ShipFacts {
   presence?: ShipRecord['presence'];
 }
 
-/** ONE OF AN ACCOUNT'S SHIPS (My Ships) from its row and what the holder of the vessel knows: the one place a `ShipRecord` is assembled. */
+/** ONE OF AN ACCOUNT'S SHIPS (My Ships), or the one it sits in by leave of its owner, from its row and what the holder of the vessel knows: the one place a `ShipRecord` is assembled. */
 export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accountId: string, facts: ShipFacts): ShipRecord {
   const craft = rec.crafts.find((c) => c.craftId === craftId)!;
   return {
@@ -1057,9 +1057,19 @@ export interface ShipFigures {
 
 const ownedRows = (u: Universe, owner: string): VesselRec[] => [...(u.owned.get(owner) ?? [])].sort().map((id) => u.vessels.get(id)).filter((rec) => rec !== undefined && rec.status !== 'tombstone') as VesselRec[];
 
-/** The rows of the ships `shipsOf` states to an account, by id, sorted: what it wants the figures of (`shipFiguresOf`). */
+/** The craft an account sits in and may fly in a vessel where nothing is its own, or null. */
+function borrowedBy(u: Universe, accountId: string): { rec: VesselRec; craft: Craft } | null {
+  const sits = u.pilots.get(accountId)?.vesselId ?? null;
+  const rec = sits === null ? undefined : u.vessels.get(sits);
+  if (!rec || rec.crafts.some((c) => c.ownerId === accountId)) return null;
+  const craft = craftToFly(u, rec, accountId);
+  return craft && { rec, craft };
+}
+
+/** The rows of the ships `shipsOf` states to an account, by id: what it wants the figures of (`shipFiguresOf`). */
 export function shipIdsOf(u: Universe, accountId: string): string[] {
-  return ownedRows(u, accountId).map((rec) => rec.id);
+  const borrowed = borrowedBy(u, accountId);
+  return [...ownedRows(u, accountId).map((rec) => rec.id), ...(borrowed ? [borrowed.rec.id] : [])];
 }
 
 /**
@@ -1077,7 +1087,7 @@ export function shipFiguresOf(host: UniverseHost, vesselIds: readonly string[]):
 }
 
 /**
- * `ships`: the account's ships (My Ships), each with the row's facts and the vessel's own figures where the host
+ * `ships`: the account's ships (My Ships) and the one of another owner it sits in, each with the row's facts and the vessel's own figures where the host
  * holds the vessel. `shipsOf(host, accountId)`: for a host with its directory in its isolate (it takes the
  * figures itself). `shipsOf(u, accountId, figures)`: WHERE THE DIRECTORY STANDS, with the figures the holder of
  * the vessels made where it stands (`shipFiguresOf`); a ship that is not named among them has no crew and no
@@ -1127,13 +1137,15 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     );
   };
   const ships = ownedRows(u, accountId).flatMap((rec) => recordsOf(rec, rec.crafts.filter((c) => c.ownerId === accountId && isCraft(u, c))));
+  const lent = borrowedBy(u, accountId);
+  const [borrowed] = lent ? recordsOf(lent.rec, [lent.craft]) : [];
   // What was removed while the owner had no session (15.5; review 1, finding 17), newest first: the gateway's session bounds and orders what travels.
   // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2), as the wire states it: oldest first, none older than the account retention on the wall
   // clock (an account away that long is itself removed), at most the directory's `removedShipsMax` (it keeps no
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
   const moved = u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
-  return { type: 'ships', ships, slots: slotsUsed(u, accountId), removed: u.removedWhileAway(accountId), moved };
+  return { type: 'ships', ships, slots: slotsUsed(u, accountId), ...(borrowed ? { borrowed } : {}), removed: u.removedWhileAway(accountId), moved };
 }
 
 // -------------------------------------------------------------------------- the slow part state (2 Hz)

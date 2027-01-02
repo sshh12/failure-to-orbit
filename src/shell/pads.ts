@@ -166,10 +166,7 @@ export function padAgain(site: LaunchSiteDef, padId: string, states: readonly Pa
   return (open.find((r) => r.padId === padId) ?? open.find((r) => r.class === vehicleClass) ?? open[0])?.padId ?? null;
 }
 
-/**
- * The vehicle that stands ready on a pad with nobody aboard, when this pilot may board it as far as the page can tell: an
- * owner's own, one for anybody, one for its owner's linked pilots (the server knows who those are, and answers).
- */
+/** The vehicle that stands ready on a pad with nobody aboard, when this pilot may board it: their own, or one for anybody. */
 export function readyToBoard(state: PadState | null, callsign: string | null): { vesselId: string; vehicleId: string } | null {
   if (state === null || state.state !== 'prepared' || state.vesselId === null || state.vehicleId === null) return null;
   return state.access !== 'owner' || (callsign !== null && state.callsign === callsign) ? { vesselId: state.vesselId, vehicleId: state.vehicleId } : null;

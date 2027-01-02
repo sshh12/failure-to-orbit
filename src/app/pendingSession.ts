@@ -74,6 +74,7 @@ export function createPendingSession(defs: Pick<DefLibrary, 'rules'>): PendingSe
     census: followingStore<ReturnType<ClientStores['census']['get']>>(new Map()),
     pads: followingStore<ReturnType<ClientStores['pads']['get']>>([]),
     ships: followingStore<ReturnType<ClientStores['ships']['get']>>([]),
+    borrowed: followingStore<ReturnType<NonNullable<ClientStores['borrowed']>['get']>>(null),
     removedShips: followingStore<ReturnType<NonNullable<ClientStores['removedShips']>['get']>>([]),
     movedShips: followingStore<ReturnType<NonNullable<ClientStores['movedShips']>['get']>>([]),
     shipSlots: followingStore<number>(0),

@@ -35,6 +35,7 @@ import type { ClientMessage, EnteredMessage, InputDroppedMessage, IslandDeltaMes
 import { MAX_CONTROLS_BYTES, packControls } from '@/core/controls/pack';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { shipsToFly } from '@/core/ships';
 import { deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, type ClientDriver, type ClientSession, type LeadParams, type Scheduler, type TimerHandle } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
@@ -1090,7 +1091,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
   /** Where the mission time of the pilot's vessel counts from as its ship record states it (`ShipRecord.liftoffTick`): null until the first record after the lift-off, which the session saw itself (`liftoff`). */
   private recordedLiftoff(): number | null {
     if (this.activeId === null) return null;
-    for (const ship of this.net.ships.get()) if (ship.vesselId === this.activeId) return ship.liftoffTick != null ? utOfTick(ship.liftoffTick - this.recordsAhead) : null;
+    for (const ship of shipsToFly(this.net)) if (ship.vesselId === this.activeId) return ship.liftoffTick != null ? utOfTick(ship.liftoffTick - this.recordsAhead) : null;
     return null;
   }
 

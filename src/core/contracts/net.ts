@@ -2195,6 +2195,8 @@ export interface ShipsMessage {
   ships: ShipRecord[];
   /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged. */
   slots: number;
+  /** The craft the account sits in and may fly that is somebody else's: a page that is loaded anew finds the way back to it here. Absent: none. */
+  borrowed?: ShipRecord;
   /**
    * The ships lost since the account's last session began, oldest first; empty or absent when none was.
    * Stated in the first `ships` of a session and until that session ends (a resume states it again). BOUNDED,

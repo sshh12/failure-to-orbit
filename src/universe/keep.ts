@@ -151,14 +151,14 @@ export function anchorCraft(u: UniverseCore, rec: VesselRec): Craft | null {
 // ----------------------------------------------------------------------------------------------- whose it is
 
 /** What a craft has of its owner, and whoever it belongs to next has not. */
-type Hands = Pick<Craft, 'ownerId' | 'abandonedBy' | 'advanceLimit' | 'station'>;
+type Hands = Pick<Craft, 'ownerId' | 'access' | 'abandonedBy' | 'advanceLimit' | 'station'>;
 
-const handsOf = ({ ownerId, abandonedBy, advanceLimit, station }: Craft): Hands => ({ ownerId, abandonedBy, advanceLimit, station });
+const handsOf = ({ ownerId, access, abandonedBy, advanceLimit, station }: Craft): Hands => ({ ownerId, access, abandonedBy, advanceLimit, station });
 
-/** The index of the row, the clocks its owner let it be taken along by, and what is stored of the craft follow whoever owns it. */
+/** The index of the row, what its owner let others do with it, the clocks it was let be taken along by, and what is stored of the craft follow whoever owns it. */
 function handTo(u: UniverseCore, rec: VesselRec, craft: Craft, hands: Hands): void {
   u.unindexOwners(rec);
-  Object.assign(craft, hands);
+  Object.assign(craft, { access: undefined, ...hands });
   u.indexOwners(rec);
   u.carried(rec);
   u.writeRow(rec);

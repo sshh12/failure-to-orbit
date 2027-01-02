@@ -223,7 +223,7 @@ export function padStates(u: UniverseCore, siteId: string, facts: VehicleFacts |
       state,
       ...rangeState(u, now),
       vehicleId: there?.pad === pad.key ? (there.crafts[0]?.vehicleId ?? null) : null,
-      access: now?.phase === 'prepared' && now.ready && there ? boardAccess(u, there, now.ready) : null,
+      access: now?.phase === 'prepared' && now.ready && there ? boardAccess(u, there) : null,
       accountId: now?.accountId ?? null,
       callsign: now?.accountId ? u.callsignOf(now.accountId) : null,
       vesselId: now?.vesselId ?? null,

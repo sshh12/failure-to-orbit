@@ -46,6 +46,8 @@ export interface ClientStores {
   pads: Store<readonly PadState[]>;
   /** The account's ships (My Ships). */
   ships: Store<readonly ShipRecord[]>;
+  /** The craft of another owner the account sits in and may fly (`ShipsMessage.borrowed`); null: none. Absent: a session where everything is the player's. */
+  borrowed?: Store<ShipRecord | null>;
   /**
    * The ships of the account that ended, or stopped being its own, WHILE THE PLAYER WAS NOT ABOARD
    * (`RemovedShip` of the wire: `ShipsMessage.removed`): oldest first, at most

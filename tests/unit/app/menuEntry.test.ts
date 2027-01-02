@@ -434,6 +434,38 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     return (reload) => rigPlatform(world, service, null, keys, reload);
   }
 
+  it('leads back to a ship of somebody else the player still sits in, whether the tab remembers the flight or not', async () => {
+    const owner = await friendOnline('mira-1');
+    const { vesselId } = await world.server.addScenarioCraft('qa-leo', service.tables.account.at(-1)!.id, { seated: false });
+    await until(world, () => owner.stores.ships.get().length > 0, 60, { each: () => page.frame(33) });
+    const { craftId, name, access } = owner.stores.ships.get()[0]!;
+    const platform = await returning('heron-1');
+    const before = await open({ trouble: null, platform });
+    await until(world, () => before.link!.identity.callsign() !== null && before.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    let seated = false;
+    void owner.universe.setAccess(craftId, { ...access, take: 'anyone' }).then(() => before.lobby.universe.attach(vesselId)).then((r) => (seated = r.ok));
+    await until(world, () => seated, 15, { each: () => page.frame(33) });
+
+    const reload = async (flight: MenuOptions['comeBack']['flight']): Promise<MenuEntry> => {
+      const last = menus.pop()!;
+      last.dispose();
+      last.link!.dispose();
+      const comeBack = { flight, taken: () => void (comeBack.flight = null) };
+      return open({ trouble: null, platform, comeBack: comeBack as unknown as MenuOptions['comeBack'] });
+    };
+    const remembers = await reload({ vesselId, name } as MenuOptions['comeBack']['flight']);
+    await until(world, () => remembers.waiting === 'way', 20, { each: () => page.frame(33) });
+    expect(remembers.enter(scene()).way).toMatchObject({ vesselId });
+
+    const menu = await reload(null);
+    page.key('Enter');
+    await reads('You are still aboard', 'Return to', '0 ships waiting');
+    page.press('return');
+    await until(world, () => menu.waiting === 'way', 10, { each: () => page.frame(33) });
+    expect(menu.enter(scene()).way).toMatchObject({ vesselId, name });
+    owner.dispose();
+  });
+
   it('a link to a place: one press from the title, and the player is there', async () => {
     const platform = await returning('heron-1');
     const menu = await open({ trouble: null, opensAt: place(), platform });

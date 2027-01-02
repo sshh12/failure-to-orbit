@@ -182,6 +182,12 @@ aboard and ride along; only its owner flies, drives, tows or lifts it, until the
 place where owners are compared, on the server and on the page, and one table in `src/universe/access.ts` says which deed asks for which.
 Of two docked ships whoever is aboard may have the helm. What one makes is one's own: no message names an owner.
 
+A craft has one such word, wherever it stands: the order for a pad writes it, My Ships changes it, and the pad shows it. It goes with its
+owner: whoever owns the craft next begins with what is usual. One that was ordered for anyone is the boarder's from the moment they sit
+down, and its owner's again, word and all, if they step out without having flown it. Leave to fly a ship is not leave to take it through
+time: it stays in the present, whoever flies it, unless its owner agrees. Who sits in somebody else's ship is told of it beside their own
+(`ShipsMessage.borrowed`), so that a page loaded anew finds the way back.
+
 **World things** (carriers, jets, jeeps at their stands) are formulas until somebody touches them, are vessels while they are
 used, and go home when nobody can see either end of it (W3). They are never anybody's.
 
