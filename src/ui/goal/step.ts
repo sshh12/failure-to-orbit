@@ -11,8 +11,6 @@ export interface StepCard {
 const ACTS: Readonly<Record<StepAct, readonly [label: string, title: string, main: boolean]>> = {
   takeOver: ['Take over', 'You have the ship; Auto takes it back when you press it again', false],
   auto: ['Auto', 'Auto flies on from here', true],
-  skip: ['Skip ahead', 'Speed time up to the next step', false],
-  alone: ['No guide', 'Fly on without being shown how', false],
   other: ['Go elsewhere', 'Choose another goal', false],
   drop: ['OK', 'Put this card away', false],
   never: ['Never mind', 'The ship flies on as it does', false],

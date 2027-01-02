@@ -390,7 +390,6 @@ class Flight {
     const { pitch, yaw, roll } = free ? { pitch: 0, yaw: 0, roll: 0 } : this.stick.update(s.q, s.w, order.nose, order.dorsal, dt > 1 ? 0 : dt);
     Object.assign(out.channels, { throttle: over ? 0 : order.lever, pitch, yaw, roll });
     if (free) this.stick.reset();
-    else out.aims = { axis: v3.toTuple(NOSE), dir: v3.toTuple(order.nose) };
     if (order.rest > WORTH_SKIPPING && this.waits(order, look)) out.time = { kind: 'jump', tick: s.tick + Math.floor((order.rest - BEFORE) * TICKS_PER_SECOND) };
     this.last = t;
     if (order.end === 'lost') return 'done';

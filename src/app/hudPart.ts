@@ -193,11 +193,11 @@ export function createHudPart(g: GameScene): HudPart {
       if (hud.visible && (others || g.frames % OBSTACLE_INTERVAL === 0)) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
       friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, phone: hud.phone.boxes ?? undefined, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
       if (embodiment) {
-        const { assist, docking } = embodiment;
+        const { assist, auto, docking } = embodiment;
         dockingCard.show(thumbs.docking(docking.card));
         dockingCard.showSight(camera.mode === 'docking');
         guideCard.show(thumbs.guide(assist.card));
-        guideCard.autopilot(assist.autopilot);
+        guideCard.autopilot(auto);
       }
       thumbs.frame();
       const over = hud.phone.news ?? guideCard.root;
