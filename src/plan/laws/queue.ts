@@ -70,6 +70,9 @@ export function othersAt({ s, w, host }: Station): Other[] {
 /** How what waits at `r` goes along with another craft: two at rest behind each other on one orbit differ in speed, its direction turns on the way from one to the other. */
 export const alongWith = (other: Pick<SeenCraft, 'r' | 'v'>, r: Vec3): Vec3 => v3.add(other.v, v3.cross(v3.scale(v3.cross(other.r, other.v), 1 / v3.lenSq(other.r)), v3.sub(r, other.r)));
 
+/** Whether it is as good as at rest beside that craft, however far from it. */
+export const goesAlong = (target: Pick<SeenCraft, 'r' | 'v'>, { r, v }: Pick<SeenCraft, 'r' | 'v'>): boolean => v3.dist(v, alongWith(target, r)) <= GOES;
+
 /** Whether whoever has that craft in hand brings it onto a port of the station. */
 function fliesIn(target: SeenCraft, { r, v, q, ports }: SeenCraft): boolean {
   const faceOf = (craft: Pick<SeenCraft, 'r' | 'q'>, port: SeenPort): Vec3 => v3.add(craft.r, quat.rotate(craft.q, v3.fromTuple(port.at)));
@@ -146,7 +149,7 @@ export function nextTurn(tick: number, nth: number): number {
 }
 
 /** Whoever leaves goes by those that wait no nearer than this, m. */
-const PASSES = 150;
+export const PASSES = 150;
 /** It goes at most so fast, m/s, and is so much later for having begun slowly, s; as far as this, m, it is looked at where that leads. */
 const LEAVES = 3;
 const BEGINS = 60;

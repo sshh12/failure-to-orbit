@@ -475,6 +475,22 @@ describe('default distance', () => {
   });
 });
 
+describe('a craft that comes to its end', () => {
+  it('above the air the view looks on the way it looked, though what is left in view goes another way', () => {
+    const s = snapshot('lowOrbit');
+    const v = vesselOf(s);
+    const rig = createChaseRig({ defs });
+    rig.activate(null, s);
+    const before = rig.update(s, IDLE, DT);
+    // (Over the ground it was over, and no longer along its orbit.)
+    const speed = v3.len(v.v);
+    const aside = v3.scale(v3.normalize(v3.cross(v.r, v.v)), 0.05 * speed);
+    const wreck: VesselSnapshot = { ...v, parts: [], crafts: [], v: aside, vRoot: v3.add(v3.sub(v.vRoot, v.v), aside), mass: 0, boundingRadius: 0 };
+    const after: SimSnapshot = { ...s, vessels: s.vessels.map((x) => (x.id === v.id ? wreck : x)), activeVesselId: null };
+    for (let i = 0; i < 3; i++) expect(v3.dot(viewForward(rig.update(after, IDLE, DT).qViewToRoot), viewForward(before.qViewToRoot))).toBeGreaterThan(Math.cos(2 * DEG));
+  });
+});
+
 describe("the player's camera persists", () => {
   const place = (s: SimSnapshot, c: CameraState): Vec3 => v3.sub(c.positionRoot, vesselComRoot(vesselOf(s)));
 

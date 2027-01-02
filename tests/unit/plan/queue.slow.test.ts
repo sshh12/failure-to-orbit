@@ -215,6 +215,40 @@ it('a tug that leaves by a port that looks at whoever waits goes past them', () 
   expect(least).toBeGreaterThan(100);
 }, 900_000);
 
+/** kg its thrusters have. */
+const rcsOf = (vessel: Vessel): number => vessel.parts.reduce((sum, p) => sum + (p.def.resources ?? []).reduce((kg, r, i) => kg + (r.resource === 'RCSProp' ? p.resources[i]! : 0), 0), 0);
+
+it('a tug that leaves while a piece comes in lets that go by, and does not follow it about until its thrusters are dry', () => {
+  const [host, mine, comes] = [station(), tug(s.defs, 'mine', orbit()), comer('comes', 4800)];
+  const [there, own] = [portOf(host, ENDS[0]!), portOf(mine, 'port')];
+  // (By a port that looks back along the orbit as it lies 770 s later: it is 2 km out then, and the other one is just there.)
+  const turned = quat.fromAxisAngle(v3.normalize(v3.cross(orbit().r, orbit().v)), (770 * v3.len(orbit().v)) / v3.len(orbit().r));
+  host.q = quat.fromTo(v3.fromTuple(portsSeen(host, 0).find((p) => p.key.part === ENDS[0])!.out), v3.normalize(quat.rotate(turned, v3.sub(comes.r, host.r))));
+  const had = rcsOf(mine);
+  dockMerge(host, mine, there.part, own.part, TICK0, snapPose(host, mine, there.part, own.part));
+  const sky = new Sky(s, [host, comes], 'earth', yard(() => PORTS));
+  sky.auto('comes', goal('comes-load', 'one'));
+  const pilot = sky.auto('mine', { kind: 'dispose' });
+  let least = Infinity;
+  while (pilot.end === null && sky.island.tick < TICK0 + 4000 * TICKS_PER_SECOND) sky.run(1, () => (least = Math.min(least, away(sky, 'mine', 'comes'))));
+  expect(pilot.end, pilot.legs.join(', ')).toEqual({ kind: 'done' });
+  expect(least).toBeGreaterThan(100);
+  // (Away from a station with nobody near it takes 20.)
+  expect(had - rcsOf(sky.vessel('mine')!)).toBeLessThan(35);
+}, 900_000);
+
+it('a tug on its own gets out of the way of whoever flies at it, and waits for whoever flies past', () => {
+  const first = (beside: number): string => {
+    const other = idle(2900, v3.scale(v3.normalize(v3.cross(orbit().r, orbit().v)), beside));
+    other.v = v3.addScaled(other.v, v3.normalize(other.v), 8);
+    const sky: Sky = new Sky(s, [station(), at(tug(s.defs, 'mine', orbit()), 2500), other], 'earth', { ...yard(() => PORTS), around: () => [{ craft: 'idle', errand: { to: 'station', docks: true, since: sky.island.tick } }] });
+    const answer = sky.plan('mine', { kind: 'dispose' });
+    return answer.ok ? answer.plan.legs[0]!.kind : answer.reason;
+  };
+  expect(first(0)).toBe('clear-off');
+  expect(first(400)).toBe('wait-for');
+});
+
 it('a piece that has just left its stage behind, ahead of everybody, is asked for one way to the port and not for two', () => {
   const asks = (...others: Vessel[]): number => {
     const sky = new Sky(s, [station(), comer('mine', 5000), ...others], 'earth', yard(() => PORTS));
