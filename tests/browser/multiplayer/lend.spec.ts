@@ -27,6 +27,7 @@ const chosen = (page: Page) => page.locator('[data-testid="ship-lends"] [aria-pr
 
 /** On a phone the callsign is made with the first launch: he has flown, and is back in the menu. */
 async function flown(p: Player): Promise<void> {
+  await picture(p, 'lend-bob-first-visit');
   await tap(p, 'callsign-change');
   await p.page.locator('[data-focus="callsign"]').fill(p.callsign);
   await tap(p, 'launch-commit');
@@ -81,6 +82,7 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   const pad = await standsReady(ann);
   const bob = await arrive(browser, 'DIGBY', { device: PHONE });
   await flown(bob);
+  await picture(bob, 'lend-bob-comes-back');
 
   // A lander of hers in orbit, and hers alone: he gets no seat in it.
   const idOfAnn = (): Promise<string | null> => bob.page.evaluate(() => window.__test!.stores!()!.roster.find((e) => e.callsign === 'WANDA')?.accountId ?? null);
