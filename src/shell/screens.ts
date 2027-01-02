@@ -143,7 +143,7 @@ export interface ScreenCtx {
   state: ShellState;
   session: ShellSession;
   practice: boolean;
-  /** Whoever opened the page is on the way to a place and only passes here: no pictures are asked for. */
+  /** Whoever opened the page is on the way to a place and only passes here: the cards ask for no pictures. */
   passing: boolean;
   /** The one owner of the session's launch request. */
   spawn: SpawnFlow;
@@ -306,7 +306,7 @@ const spanOf = (ctx: ScreenCtx, s: number): string => formatSpan(s, (x, d = 0) =
 /** The analysis of a vehicle under the rules in force, its pad class (derived there) and what a pad must take. */
 export function classOfVehicle(ctx: ScreenCtx, v: MenuVehicle): { cls: PadClass; caps: VehicleCapabilities; fit: VehicleFit } {
   const rules = rulesOf(ctx);
-  const caps = ctx.deps.capabilities(v, rules);
+  const caps = ctx.deps.capabilities(v, rules)!;
   return { cls: caps.padClass, caps, fit: { massWet: caps.massWet, diameter: caps.diameter, rules, tolerance: ctx.deps.padLimitTolerance } };
 }
 

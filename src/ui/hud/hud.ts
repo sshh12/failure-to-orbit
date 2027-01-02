@@ -185,6 +185,8 @@ export interface HudFailureAction {
   /** Key cap shown on the button (the app binds the key itself). */
   key?: string;
   title?: string;
+  /** Asked while the card stands. Absent: always. */
+  offered?: () => boolean;
   run: () => void;
 }
 
@@ -824,6 +826,7 @@ export function createHud(opts: HudOptions): HudImpl {
     failAdviceEl,
     ...(failActions.length > 0 ? [el('div', 'actions', failActions)] : [el('div', 'note', ['Flight controls are off'])]),
   ]);
+  const failOffers = (opts.failureActions ?? []).flatMap(({ offered }, i) => (offered ? [{ offered, show: hiddenFlag(failActions[i]!) }] : []));
   const failedShow = hiddenFlag(failed);
   const failedClass = classFlag(root, 'failed-state');
 
@@ -1302,6 +1305,7 @@ export function createHud(opts: HudOptions): HudImpl {
       failReason.set(loss.cause);
       failAdvice.set(say(loss.advice ?? ''));
       failAdviceShow.set(loss.advice !== null);
+      for (const o of failOffers) o.show.set(o.offered());
     }
     // The g-dose line reads a dim 0 % until a dose builds up (it is always there: the tubes never move).
     doseNil.set(r.gDose <= 0);

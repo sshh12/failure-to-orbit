@@ -79,7 +79,7 @@ export function createHudPart(g: GameScene): HudPart {
     // A lost ship. Direct path: the scenario from its beginning. Menu path: the same launch again, or the menu, which
     // says what happened.
     failureActions: onMenuPath
-      ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => g.menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => g.menu?.endFlight({ cause: 'destroyed', craftName: lostCraft(), reason: g.embodiment?.loss.loss?.cause ?? null }) }]
+      ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', offered: () => g.menu?.fliesAgain === true, run: () => g.menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => g.menu?.endFlight({ cause: 'destroyed', craftName: lostCraft(), reason: g.embodiment?.loss.loss?.cause ?? null }) }]
       : [{ label: g.scenario.start.kind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
     loss: (s) => g.embodiment?.loss.update(s, link !== null && inShared() && link.stores.link.get().state !== 'online') ?? null,
     // (Its later looks are a desk's: on a phone they are never shown.)
@@ -192,7 +192,8 @@ export function createHudPart(g: GameScene): HudPart {
         const { assist, auto, docking } = embodiment;
         dockingCard.show(thumbs.docking(docking.card));
         dockingCard.showSight(camera.mode === 'docking');
-        guideCard.show(thumbs.guide(assist.card));
+        const said = thumbs.guide(assist.card);
+        guideCard.show(said?.again && !g.menu?.fliesAgain ? { ...said, again: false } : said);
         guideCard.autopilot(auto);
       }
       thumbs.frame();

@@ -18,7 +18,7 @@ export interface MenuFacts {
   library: MenuLibrary;
   /** The ground to stand on at the places anyone may come in at, by the place's id: the hash of its pack (src/app/start/firmGround.ts). */
   grounds: Readonly<Record<string, string>>;
-  /** What each vehicle that can be shown does, by the simulation's own analysis. */
+  /** What each vehicle that can be shown or stood on a pad does, by the simulation's own analysis. */
   capabilities: Record<string, VehicleCapabilities>;
   /** How far over a pad's limits a launch is still accepted: a share of the mass, and m of diameter. */
   padLimitTolerance: { massShare: number; diameter: number };

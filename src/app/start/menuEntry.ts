@@ -358,7 +358,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble: trouble ?? o.waiting() }),
     snapshot: () => stage?.snapshot() ?? null,
     padLimitTolerance: facts.padLimitTolerance,
-    capabilities: (vehicle) => capabilities[vehicle.id]!,
+    capabilities: (vehicle) => capabilities[vehicle.id],
     settings,
     identity: link?.identity ?? null,
     takeBack: () => link?.takeBack(),

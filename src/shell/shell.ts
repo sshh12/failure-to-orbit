@@ -2318,6 +2318,7 @@ export function createShell(deps: ShellDeps): Shell {
       const vehicle = deps.defs.vehicles[lost.vehicleId];
       if (!vehicle || (st.main !== 'flight' && st.main !== 'flightMenu')) return;
       const caps = deps.capabilities(vehicle, session().stores.rules.get());
+      if (!caps) return;
       const fit = { massWet: caps.massWet, diameter: caps.diameter, rules: session().stores.rules.get(), tolerance: deps.padLimitTolerance };
       const before = transitRequest?.vehicleId === lost.vehicleId ? transitRequest : null;
       const request = S.launchAgain(deps.defs, { ...lost, ...(before ? { name: before.name, site: before.site, pad: before.pad } : {}) }, session(), caps.padClass, fit);

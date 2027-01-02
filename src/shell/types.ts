@@ -313,11 +313,11 @@ export interface ShellDeps {
    */
   warmAhead?: boolean;
   /**
-   * What a vehicle can do under the rules in force (from the host: of the menu's file until the program is here,
-   * then the simulation's own analysis): the read-outs, the reach ladder and the PAD CLASS, which is derived
-   * there from the class limits of the rules and the vehicle's lift-off mass and diameter (or its pad interface).
+   * What a vehicle can do under the rules in force (the simulation's analysis, from the menu's file): the read-outs,
+   * the reach ladder and the PAD CLASS, which is derived there from the class limits of the rules and the vehicle's
+   * lift-off mass and diameter (or its pad interface). Undefined for one that is neither offered nor stands on a pad.
    */
-  capabilities(vehicle: Pick<MenuVehicle, 'id'>, rules: UniverseRules): VehicleCapabilities;
+  capabilities(vehicle: Pick<MenuVehicle, 'id'>, rules: UniverseRules): VehicleCapabilities | undefined;
   /**
    * The tolerances a pad's limits are compared with (fleet-data's `LIMIT_TOLERANCE`, a share of the mass, and
    * `DIAMETER_TOLERANCE`, m, of src/sim/vessel/validate.ts): the pad screen offers exactly the pads the spawn's

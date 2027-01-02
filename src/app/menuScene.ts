@@ -61,7 +61,7 @@ import type { InputSystem } from '@/input';
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects } from '@/render/core/post/scrim';
 import type { PictureRenderer } from './picture';
-import { presentationVessel } from '@/session';
+import { fliesFromPad, presentationVessel } from '@/session';
 import { grantedRequest, offeredVehicles, recommendedPad, sitesIn, type ComesIn, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type Shell, type ShellIntent, type ShellSession, type WatchedFrom } from '@/shell';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { startViewOf, type StartView } from './handOverView';
@@ -283,6 +283,8 @@ export interface MenuHost {
   endFlight(end: FlightEnd): void;
   /** The craft was lost: the same one is launched again and the view goes straight to its pad. */
   flyAgain(): void;
+  /** Whether it can be: a car, a boat or an aircraft stands on no pad. */
+  readonly fliesAgain: boolean;
   /** Test hooks (window.__menu): the shell's state, what is framed, the transit and the last finished transit. */
   hooks(): Record<string, unknown>;
   dispose(): void;
@@ -1329,6 +1331,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
     flyAgain() {
       if (lastFlown) shell.flyAgain(lastFlown);
+    },
+    get fliesAgain() {
+      return lastFlown !== null && fliesFromPad(defs.vehicles[lastFlown.vehicleId]);
     },
     hooks: () => ({
       ...shell.hooks(),

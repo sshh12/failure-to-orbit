@@ -11,6 +11,7 @@ import { offeredVehicles } from '../../src/shell/screens';
 import { deltaVToOrbit } from '../../src/sim/nav/reach';
 import { analyzeVehicle, idealDeltaV } from '../../src/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '../../src/sim/vessel/validate';
+import { fliesFromPad } from '../../src/universe/kinds';
 import placePacks from '../../deploy/place-packs.json';
 
 const packs: Readonly<Record<string, Pick<PackList['packs'][string], 'hash'>>> = placePacks.packs;
@@ -66,7 +67,9 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
   const limits = JSON.stringify(rules.pads.classLimits);
   for (const other of Object.values(defs.rules ?? {})) if (JSON.stringify(other.pads.classLimits) !== limits) throw new Error(`menu facts: the rules ${other.id} have other pad classes than ${rules.id}`);
   const library = menuLibraryOf(defs);
-  const capabilities = Object.fromEntries(library.shown.map((id) => [id, analyzeVehicle(defs, defs.vehicles[id]!, { rules, reachCost })]));
+  // (A lost ship is launched again whether or not the menu offers its like.)
+  const asked = Object.values(defs.vehicles).filter((v) => library.shown.includes(v.id) || fliesFromPad(v));
+  const capabilities = Object.fromEntries(asked.map((v) => [v.id, analyzeVehicle(defs, v, { rules, reachCost })]));
   const factsOf = (vehicle: VehicleDef): VehicleFacts => {
     const can = capabilities[vehicle.id]!;
     const words = (defs.sections[`visuals/vehicles/${vehicle.id}`] ?? {}) as Words;

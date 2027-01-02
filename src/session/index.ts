@@ -56,6 +56,7 @@ export type { DebrisFate, SessionStats };
  */
 export { presentationVessel, presentationVesselId, stagePieces, PRESENTATION_PIECE_GAP, type PresentationPlace, type PresentationOptions } from '@/sim/view/presentation';
 export { LocalUniverseSession, type LocalSessionOptions } from './local';
+export { fliesFromPad } from '@/universe/kinds';
 
 const diagnostics = new WeakMap<LocalSession, SessionDiagnostics>();
 
