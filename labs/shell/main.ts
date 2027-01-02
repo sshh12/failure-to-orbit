@@ -310,7 +310,7 @@ async function boot(): Promise<void> {
   };
   const app = await createLabApp({ canvas, name: 'shell', defs, sim, features: [], autoReady: false });
   const errors = (m: string): void => app.testApi.reportError(m);
-  const fonts = loadShellFonts('/assets/ui/fonts/', errors).then(() => {
+  const fonts = loadShellFonts('/assets/ui/fonts/', errors).all.then(() => {
     bootSteps[1]!.done = 1;
     bootSteps[1]!.finished = true;
   });

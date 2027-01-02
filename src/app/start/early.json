@@ -1,4 +1,4 @@
 {
-  "menu": { "chunks": ["src/app/start/menuEntry.ts", "src/app/start/linkEntry.ts"], "documents": ["fto-menu-facts"] },
+  "menu": { "chunks": ["src/app/main.ts", "src/app/start/menuEntry.ts", "src/app/start/linkEntry.ts"], "documents": ["fto-menu-facts"] },
   "fonts": { "files": ["/assets/ui/fonts/barlowcondensed-700.woff2", "/assets/ui/fonts/barlowcondensed-500.woff2"] }
 }

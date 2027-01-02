@@ -30,8 +30,8 @@
  * images, sound: compressed already), nor the data of public/assets (the build's assets/<directory>/**: the
  * build's file set is packed from it byte for byte, tools/pack/buildSet.ts).
  *
- * THE BUILD FAILS when what stands before the first screen of every player, or before their socket, outgrows its limit
- * (`LIMITS`).
+ * THE BUILD FAILS when what every player waits for before the first screen and their socket, or before they stand
+ * somewhere, outgrows its limit (`LIMITS`).
  *
  * Prints one line of JSON on success: { target, dir, hash, built, seconds, files, bytes, text } - `files` and
  * `bytes` count everything in the directory; `text` is { files, bytes, brBytes, gzBytes } of the text files
@@ -172,8 +172,11 @@ function writeCompressedForms(dir) {
   return text;
 }
 
-/** What the page loads for an entry beside its first chunk and that chunk's own imports, gzip bytes. */
-const LIMITS = { 'src/app/start/menuEntry.ts': 140_000, 'src/app/start/linkEntry.ts': 100_000 };
+/** What the page loads beside its first chunk and that chunk's own imports, for entries it asks for together, gzip bytes. */
+const LIMITS = [
+  { entries: ['src/app/start/menuEntry.ts', 'src/app/start/linkEntry.ts'], limit: 165_000 },
+  { entries: ['src/app/boot.ts', 'src/app/litePicture.ts'], limit: 1_550_000 },
+];
 
 /** What is over its limit in the build `output` written to `dir`, as sentences. */
 function overLimits(output, dir) {
@@ -192,9 +195,10 @@ function overLimits(output, dir) {
     return files;
   };
   const first = closure('src/app/main.ts');
-  return Object.entries(LIMITS).flatMap(([source, limit]) => {
-    const bytes = [...closure(source)].filter((f) => !first.has(f)).reduce((sum, f) => sum + zlib.gzipSync(fs.readFileSync(path.join(dir, f)), { level: 9 }).length, 0);
-    return bytes > limit ? [`${source} with what it imports is ${bytes} bytes (gzip); the limit is ${limit}`] : [];
+  return LIMITS.flatMap(({ entries, limit }) => {
+    const files = new Set(entries.flatMap((source) => [...closure(source)]));
+    const bytes = [...files].filter((f) => !first.has(f)).reduce((sum, f) => sum + zlib.gzipSync(fs.readFileSync(path.join(dir, f)), { level: 9 }).length, 0);
+    return bytes > limit ? [`${entries.join(' and ')} with what they import are ${bytes} bytes (gzip); the limit is ${limit}`] : [];
   });
 }
 

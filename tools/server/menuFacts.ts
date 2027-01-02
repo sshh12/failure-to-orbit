@@ -4,12 +4,16 @@ import { DEFAULT_UNIVERSE_RULES } from '../../src/core/contracts/net';
 import type { VehicleCapabilities } from '../../src/core/contracts/vehicle';
 import { hashLibrary } from '../../src/core/defs/hash';
 import { padsOf } from '../../src/core/defs/sites';
+import { firmSpotOf, groundPackOf, type PackList } from '../../src/core/packs';
 import type { MenuFacts, PictureRef, VehicleFacts } from '../../src/shell/facts';
 import { menuLibraryOf } from '../../src/shell/library';
 import { offeredVehicles } from '../../src/shell/screens';
 import { deltaVToOrbit } from '../../src/sim/nav/reach';
 import { analyzeVehicle, idealDeltaV } from '../../src/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '../../src/sim/vessel/validate';
+import placePacks from '../../deploy/place-packs.json';
+
+const packs: Readonly<Record<string, Pick<PackList['packs'][string], 'hash'>>> = placePacks.packs;
 
 /** What data/defs/visuals/vehicles says of a vehicle. */
 interface Words {
@@ -96,6 +100,13 @@ export function menuFacts(defs: DefLibrary, pictures: MenuPictures = {}): MenuFa
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((site) => ({ id: site.id, name: site.name, bodyName: defs.bodies[site.bodyId]!.name, pads: padsOf(site).map((p) => ({ id: p.id, name: p.name, padClass: p.class })), pictures: [...(pictures[`place:${site.id}`] ?? [])] })),
     library,
+    grounds: Object.fromEntries(
+      Object.keys(library.places).flatMap((place) => {
+        const spot = firmSpotOf(defs, place);
+        const pack = spot && packs[groundPackOf(spot)];
+        return pack ? [[place, pack.hash]] : [];
+      }),
+    ),
     capabilities,
     padLimitTolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE },
   };

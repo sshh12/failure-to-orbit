@@ -367,7 +367,9 @@ A page of a build the browser had before may be an old one from the edge or a re
 
 The page asks for the **menu** (`src/app/start/menuEntry.ts`), the **link** (`src/app/start/linkEntry.ts`) and a file of ships and places the
 build makes of the definitions (`src/shell/facts.ts`) together, and for the program and the definitions behind them. The first three need no GPU,
-no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way. The
+no simulation and no definitions: one signs in, sees ships, places and friends, and a launch holds its pad, while the rest is on its way.
+Modules always wanted together are one file (`tools/server/startChunks.ts`: menu, program, first picture), and a build in which they outgrow
+their limit fails (`tools/dev/build-client.mjs`). What only the full renderer or a body's far ground needs is asked for when it is used. The
 scene takes the menu over with its first frame, and a flight comes aboard the link that is there. Under the menu comes a baked picture (W1);
 behind it one renderer and one **place pack** (the ground, things and maps of where one will stand), in one strict order; a later place of a
 journey is loaded in the same way before one gets there (W5).

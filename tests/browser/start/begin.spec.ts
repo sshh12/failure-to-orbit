@@ -1,6 +1,6 @@
 /**
  * The way in, on the production build of the local stack: a link to a place, one press, and the player stands there. First with none
- * of the planet's files to be had, then over a slow line.
+ * of the planet's files to be had, then while the server is still waking up, then over a slow line.
  *
  *   npm run e2e:multiplayer -- tests/browser/start     (pictures: out/screens/start)
  */
@@ -10,7 +10,7 @@ import { v3 } from '../../../src/core/math/vec3';
 import { appUrl, assertDiscreteGpu, expect, saveScreenshot } from '../harness';
 import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 import { flight, press, test } from '../multiplayer/players';
-import { begin, firstVisit, LINK, stands, whereabouts } from './arrive';
+import { begin, comeIn, firstVisit, LINK, stands, whereabouts } from './arrive';
 import { emulate, LINES } from './line';
 
 const SHOTS = 'start';
@@ -94,6 +94,30 @@ test('with none of the planet\'s files to be had a player comes in, walks, and l
   }
 });
 
+test('a server that is still waking up does not hold the title back, and lets the player in when it is up', async ({ page }) => {
+  // (As one that slept does: it takes the socket at once, and says nothing on it before its universe stands.)
+  const WAKES_MS = 10_000;
+  const from = Date.now();
+  const awake = new Promise((resolve) => setTimeout(resolve, WAKES_MS));
+  await page.routeWebSocket(/./, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage(async (message) => {
+      await awake;
+      socket.send(message);
+    });
+  });
+  await page.goto(appUrl(LINK), { waitUntil: 'commit' });
+  await begin(page).waitFor({ state: 'visible' });
+  expect(Date.now() - from).toBeLessThan(WAKES_MS / 2);
+  const coming = comeIn(page, 'GERDA');
+  await expect(page.locator('#ui-root')).toContainText('Connecting to the universe. One moment.');
+  await saveScreenshot(page, SHOTS, 'asleep-1-waits');
+  await coming;
+  await stands(page);
+  console.log(`the player stands ${((Date.now() - from) / 1000).toFixed(1)} s after the page was opened, ${((Date.now() - from - WAKES_MS) / 1000).toFixed(1)} s after the server was up`);
+  await saveScreenshot(page, SHOTS, 'asleep-2-stands');
+});
+
 test('over a slow line the title can be pressed and the player stands at the place before the planet is here', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   try {
@@ -127,12 +151,14 @@ test('over a slow line the title can be pressed and the player stands at the pla
     await saveScreenshot(page, SHOTS, 'slow-stands');
     fs.mkdirSync('out/start', { recursive: true });
     fs.writeFileSync('out/start/begin.json', JSON.stringify({ title, control, files }, null, 2));
-    // (Just above what it is today: most of the wait for control is the program itself.)
-    expect(title.kilobytes).toBeLessThan(400);
-    expect(title.seconds).toBeLessThan(3);
-    expect(control.kilobytes).toBeLessThan(2800);
-    expect(control.requests).toBeLessThan(65);
-    expect(control.seconds).toBeLessThan(18);
+    expect(files.filter((f) => /fullPicture/.test(f.url)).map((f) => f.url), 'the renderer of later').toEqual([]);
+    // (A little over what it is today: whoever adds to the start meets these, and takes as much away or moves what they add behind it.)
+    expect(title.kilobytes).toBeLessThan(290);
+    expect(title.requests).toBeLessThan(30);
+    expect(title.seconds).toBeLessThan(2.6);
+    expect(control.kilobytes).toBeLessThan(2250);
+    expect(control.requests).toBeLessThan(50);
+    expect(control.seconds).toBeLessThan(13);
   } finally {
     await context.close();
   }

@@ -16,7 +16,7 @@ import { flatTerrain, loadLibrary } from '../session/fixtures';
 const shell = vi.hoisted(() => ({ intent: null as ((i: unknown) => void) | null, state: 'hub', takenUp: [] as string[], told: [] as string[] }));
 vi.mock('@/shell', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  loadShellFonts: () => Promise.resolve(),
+  loadShellFonts: () => ({ name: Promise.resolve(), all: Promise.resolve() }),
   createShell: (deps: { intent(i: unknown): void }) => {
     shell.intent = deps.intent;
     return { ask() {}, booted() {}, gatePassed() {}, transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };

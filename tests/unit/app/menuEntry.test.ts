@@ -445,7 +445,9 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(menu.enter(scene()).way).toMatchObject({ vesselId: null, place: place(), there: true });
   });
 
-  it('a link to a place, on a first visit: the callsign, and then there', async () => {
+  it('a link to a place, on a first visit: the callsign, and then there, with its ground on the way before the program is here', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (address: string) => (asked.push(address), Promise.resolve({ ok: false, status: 404 })));
     const menu = await open({ trouble: null, opensAt: place() });
     await until(world, () => menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
     page.key('Enter');
@@ -456,6 +458,7 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     page.press('callsign-confirm');
     await until(world, () => menu.waiting === 'way', 10, { each: () => page.frame(33) });
     await reads('On the way to', facts.library.places[place()]!);
+    expect(asked).toContain(`/pack/${facts.grounds[place()]}.pack`);
   });
 
   it.each(['a ship', 'their feet'])('a page opened by such a link that had to load anew leads back to %s, not to the place of the link', async (into) => {

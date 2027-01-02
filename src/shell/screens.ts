@@ -142,6 +142,8 @@ export interface ScreenCtx {
   state: ShellState;
   session: ShellSession;
   practice: boolean;
+  /** Whoever opened the page is on the way to a place and only passes here: no pictures are asked for. */
+  passing: boolean;
   /** The one owner of the session's launch request. */
   spawn: SpawnFlow;
   sel: Selection;
@@ -240,7 +242,7 @@ export function primary(id: string, text: string, sub: string | null, run: () =>
   return { root: b, text: t, sub: s };
 }
 
-const cardUrl = (ctx: ScreenCtx, id: string): string | null => ctx.deps.cards?.[id] ?? null;
+const cardUrl = (ctx: ScreenCtx, id: string): string | null => (ctx.passing ? null : (ctx.deps.cards?.[id] ?? null));
 
 interface CardParts {
   root: HTMLButtonElement;

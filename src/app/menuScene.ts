@@ -239,6 +239,8 @@ export interface MenuHost {
   vehicleFacts(vehicle: VehicleDef): { massWet: number; diameter: number; height: number } | null;
   /** True while a player waits for a ship: a transit, or a seat being taken again. */
   readonly joining: boolean;
+  /** True while a player is on the way to stand at a place. */
+  readonly landing: boolean;
   /** True from the launch key to the hand-over (a transit's camera flight, or the wait for the scene before it). */
   readonly inTransit: boolean;
   /** Where the craft of a running transit will stand (ROOT), until it is in the picture itself: its ground is due before it is. Else null. */
@@ -1264,6 +1266,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
     get joining() {
       return transit !== null || resuming !== null || entry.waiting !== null;
+    },
+    get landing() {
+      return resuming !== null && resuming.vesselId === null && resuming.place !== null;
     },
     stageMayChange() {
       return owns && transit === null && glide === null && lastStage !== '' && lastStage !== askedKey();

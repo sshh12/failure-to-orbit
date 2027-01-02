@@ -834,13 +834,18 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'watch', from, name });
     send({ type: 'comeIn' });
   };
+  /** They do not go to the place the page was opened for after all. */
+  const stayHere = (): void => {
+    opensAt = null;
+    dirty = true;
+  };
   /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
     if (opensAt === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
     // (A launch, a pad that waits, a ship: what the player does goes first.)
     if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
-      opensAt = null;
+      stayHere();
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
@@ -848,7 +853,7 @@ export function createShell(deps: ShellDeps): Shell {
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
-    } else if (st.overlay !== 'identity') opensAt = null;
+    } else if (st.overlay !== 'identity') stayHere();
   };
   const leaveRequest = (): void => {
     void flow()
@@ -935,6 +940,7 @@ export function createShell(deps: ShellDeps): Shell {
     state: machine.state(),
     session: session(),
     practice: practiceOn(),
+    passing: opensAt !== null,
     spawn: flow(),
     sel,
     send,

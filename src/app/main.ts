@@ -142,7 +142,9 @@ function askForGame() {
   const fixed = direct || settings.governorOff || settings.renderScale !== null || settings.deterministic;
   const choice = pictureChoice({ asked: settings.graphics, best: gate?.result === 'lite' ? 'lite' : 'full', fixed, fullFell: visits.before.fell === 'desk-full', store: kept });
   document.documentElement.dataset['graphics'] = choice.first;
-  const load = (tier: typeof choice.first): Promise<PictureModule> => (tier === 'lite' ? import('./litePicture') : import('./fullPicture'));
+  // (Each in a function of its own: of two in one expression the build asks for the files of the last, whichever is wanted.)
+  const pictures: Record<typeof choice.first, () => Promise<PictureModule>> = { lite: () => import('./litePicture'), full: () => import('./fullPicture') };
+  const load = (tier: typeof choice.first): Promise<PictureModule> => pictures[tier]();
   const first = load(choice.first);
   // (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
   first.catch(() => undefined);
