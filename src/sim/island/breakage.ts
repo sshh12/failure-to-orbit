@@ -26,7 +26,7 @@ import { OUTCOME_ORDER } from './outcomes';
 import { envAt } from './reference';
 import { pushOp, reportRecords } from './report';
 import { reseat } from './seats';
-import { following, shadowFrom } from './twins';
+import { followed, following, shadowFrom } from './twins';
 import { ownersOf } from './welds';
 
 /** A part by what does not move: another blow of the tick may have changed the list it stands in. */
@@ -45,17 +45,6 @@ export interface Collided {
   struck: { vessel: Vessel; destroy: PartName[]; cut: PartName[]; crew: PartName[] }[];
   /** The members of the destructive collisions. */
   whole: Rec[];
-}
-
-/**
- * A step's collector for what is made when the step is over (a collision's damage): the same lists of events,
- * new vessels and records, at the instant the step ends (the pieces' craft join at that tick, the events are
- * of it), as a replica that applies the operations at their stamp has them.
- */
-function atStepEnd(ctx: StepContext, ut: number): StepContext {
-  const out: StepContext = { ut, env: ctx.env, instant: false, events: ctx.events, spawned: ctx.spawned };
-  if (ctx.records) out.records = ctx.records;
-  return out;
 }
 
 /** A piece of a vessel that was held when a joint broke: asleep pieces wake, a piece without a closed clamp is no longer held by the clamps. */
@@ -148,7 +137,7 @@ export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], r
       const destroy = [...s.destroy].sort((x, y) => x - y);
       const cut = [...s.cut].filter((i) => !s.destroy.has(i) && !s.destroy.has(v.parts[i]!.parent)).sort((x, y) => x - y);
       const crew = [...s.crew].filter((i) => !s.destroy.has(i)).sort((x, y) => x - y);
-      applyPlan(island, v, atStepEnd(results[s.k] as StepContext, ut), destroy, cut, crew, out.later, made);
+      applyPlan(island, v, results[s.k] as StepContext, destroy, cut, crew, out.later, made);
     }
     keepLargest(island, made, out);
     const told = island.pass.tells(p.idA, p.idB, island.tick, p.meet);
@@ -168,7 +157,6 @@ export function collide(island: IslandImpl, group: Rec[], pairs: [Rec, Rec][], r
 /** At most `maxFragmentsPerCollision` of the vessels a collision made: the heaviest stay (ties by id), the rest become effects. */
 function keepLargest(island: IslandImpl, made: readonly Vessel[], out: Collided): void {
   const cap = island.deps.rules.contact.maxFragmentsPerCollision;
-  for (const v of made) island.late.add(v);
   if (made.length <= cap) return;
   for (const v of made) if (v.parts.length > 0 && !(v.mp.mass > 0)) computeMassProps(v);
   const order = made.slice().sort((x, y) => y.mp.mass - x.mp.mass || byId(x.id, y.id));
@@ -200,7 +188,7 @@ export function struckFixed(island: IslandImpl, rec: Rec, hits: readonly { id: s
   const vesselId = v.id;
   const made: Vessel[] = [];
   const up = (s: Set<number>): number[] => [...s].sort((x, y) => x - y);
-  applyPlan(island, v, atStepEnd(res as StepContext, ut), up(destroy), up(cut).filter((i) => !destroy.has(i) && !destroy.has(v.parts[i]!.parent)), up(crew).filter((i) => !destroy.has(i)), out.later, made);
+  applyPlan(island, v, res as StepContext, up(destroy), up(cut).filter((i) => !destroy.has(i) && !destroy.has(v.parts[i]!.parent)), up(crew).filter((i) => !destroy.has(i)), out.later, made);
   keepLargest(island, made, out);
   for (const t of told) {
     const broke = destroy.size + cut.size + crew.size > 0;
@@ -401,7 +389,7 @@ export function blast(island: IslandImpl, source: Rec, events: readonly SimEvent
         let list = island.pushedBy.get(source);
         if (!list) island.pushedBy.set(source, (list = []));
         list.push(other);
-        if (!island.shadows.has(other) && !island.outcomes.has(other) && island.shadows.get(source)?.ok === true) {
+        if (!island.shadows.has(other) && !island.outcomes.has(other) && followed(island, source)) {
           const s = shadowFrom(island, other, encodeMember(island, other));
           s.tick = island.tick + 1;
           s.moved = true;

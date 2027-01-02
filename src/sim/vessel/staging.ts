@@ -17,6 +17,7 @@ import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { springOf, undock } from './dock';
+import { disarm } from './escape';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
 import { canOperate, operateModules } from '../modules';
@@ -322,6 +323,7 @@ export function abort(vessel: Vessel, env: VesselEnvironment, craft: number = ve
   if (!stageHasParts(vessel, craft, record.vehicle.abort)) return { ok: false, reason: 'Nothing left to abort', events: [], spawned: [] };
   const ctx: StepContext = { ut: env.ut, env, instant: false, events: [], spawned: [] };
   record.stageLockout = STAGE_LOCKOUT;
+  disarm(vessel, craft);
   runSequence(vessel, record, record.vehicle.abort, -1, ctx);
   return { ok: true, events: ctx.events, spawned: ctx.spawned };
 }

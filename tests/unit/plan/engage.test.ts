@@ -40,7 +40,7 @@ describe('auto in practice', () => {
     p.hands = NEUTRAL_CONTROLS;
     await p.plays(3);
     expect(p.goal.state).toBe('flying');
-    expect(p.goal.leg!.say).toMatch(/^Press Auto, or I let go in [345] s\.$/);
+    expect(p.goal.leg!.say).toMatch(/^I let go in [345] s\.$/);
     await p.plays(8);
     expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand', reason: 'You have the ship. Auto takes it back from here.' });
     // It is theirs as it flew: the engines burn on.
@@ -82,6 +82,20 @@ describe('auto in practice', () => {
     await p.plays(8);
     expect(p.session.active!.thrust).toBe(0);
     expect(p.session.active!.crafts[0]!.nextStage).toBe(nextStage);
+    p.session.dispose();
+  });
+
+  it('keeps the ship when its escape tower fires by itself, and gives it to whoever aborts after that', async () => {
+    const p = await Player.onPad(defs, 'solstice-kestrel');
+    p.auto(LOW);
+    await p.plays(12);
+    p.loses('lv-interstage');
+    await p.plays(1);
+    expect(p.session.active!.parts.some((part) => part.modules.some((m) => m.type === 'les' && m.fired))).toBe(true);
+    expect(p.goal).toMatchObject({ state: 'flying', reason: null });
+    expect(p.session.commands.abort()).toEqual({ ok: true });
+    await p.plays(0.1);
+    expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
     p.session.dispose();
   });
 
@@ -158,7 +172,7 @@ describe('auto in practice', () => {
     }
     expect(p.goal).toMatchObject({ state: 'flying', leg: { say: 'You set the thrust, I do the rest.' } });
     await p.plays(1);
-    expect(p.goal.leg!.say).toMatch(/^Press Auto, or I let go in \d s\.$/);
+    expect(p.goal.leg!.say).toMatch(/^I let go in \d s\.$/);
     await p.plays(6);
     expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
     expect(p.session.active!.throttle).toBeCloseTo(0.5, 2);

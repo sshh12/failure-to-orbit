@@ -96,6 +96,13 @@ describe('the state machine', () => {
     expect(stateName(transition(resume, { type: 'spawnFailed' })!)).toBe('hub/ships');
   });
 
+  it('whoever boards the craft that stands ready on a pad goes to it from the list of pads', () => {
+    const pads = go([{ type: 'booted' }, { type: 'gatePassed' }, { type: 'begin' }, { type: 'launch' }, { type: 'step', step: 'pad' }]);
+    const boards = transition(pads, { type: 'resume' })!;
+    expect(stateName(boards)).toBe('transit');
+    expect(stateName(transition(boards, { type: 'seated' })!)).toBe('flight');
+  });
+
   it('a modal card locks the menu: no tab, back, launch or overlay leaves it; only its release (review blocker 1)', () => {
     const identity = go([{ type: 'booted' }, { type: 'gatePassed' }, { type: 'begin' }, { type: 'overlay', overlay: 'identity' }, { type: 'lock', name: 'identity' }]);
     expect(stateName(identity)).toBe('hub/play/identity');

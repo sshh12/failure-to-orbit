@@ -57,7 +57,6 @@ test('a launch is given to Auto, flies on while its page is loaded anew, and is 
   await tap(page, page.locator('[data-row="body earth orbit"] .pick'));
   await expect(panel).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
   await expect(panel).toContainText(/to get there.*Riskiest part/);
-  await expect(page.locator('[data-focus="goal-guide"]')).toHaveCount(0);
   await shown(page, 'plan');
 
   const ground = await height();

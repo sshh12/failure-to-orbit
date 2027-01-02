@@ -71,12 +71,12 @@ describe('flight controller', () => {
     expect(said).toEqual([0, 0]);
   });
 
-  it('does not act on view, HUD, flight menu, roster, prompt, comms or cockpit actions', () => {
+  it('does not act on view, HUD, flight menu, roster, prompt or cockpit actions', () => {
     const sim = createFakeSim(defs, { scene: 'pad' });
     const c = createFlightController();
     const snap = sim.snapshot();
     const before = sim.stateHash();
-    c.update(frame(['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'openQuickComms', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands);
+    c.update(frame(['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands);
     expect(sim.stateHash()).toBe(before);
   });
 });

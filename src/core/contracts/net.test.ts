@@ -77,7 +77,7 @@ describe('UniverseRules: the default document', () => {
     expect([r.limits.downstreamStructureBorrow, r.limits.downstreamOutcomeWait]).toEqual([6, 0.25]);
     expect([r.docking.hardDockOffset, r.docking.hardDockAngleDeg, r.docking.hardDockSpeed, r.docking.hardDockDwell]).toEqual([0.003, 0.1, 0.003, 0.5]);
     expect([r.docking.softCaptureClampTime, r.docking.linkBreakTime]).toEqual([0.5, 0.2]);
-    expect(r.docking.defaultLendPolicy).toEqual({ lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' });
+    expect(r.docking.defaultLendPolicy).toEqual({ lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'aboard' });
     expect([r.docking.maxCraftPerAssembly, r.docking.maxPartsPerAssembly, r.docking.islandVesselBudget]).toEqual([128, 600, 64]);
     expect([r.terrain.requestRadarAltitude, r.terrain.requestAltitude, r.terrain.requestSpeed]).toEqual([2000, 50_000, 200]);
     // 9.4

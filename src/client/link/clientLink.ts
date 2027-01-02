@@ -14,10 +14,9 @@ import type { EnterRequest } from '@/core/contracts/things';
 import type { PlanAnswer } from '@/core/contracts/plan';
 import type { SessionRates, View } from '@/core/contracts/view';
 import type { EnteredMessage, ManageMessage, NearSetMessage, ServerMessage, WelcomeMessage } from '@/core/contracts/wire';
-import { flyableShips } from '@/core/crews';
+import { shipsToFly } from '@/core/ships';
 import { ClientDriver, ClientSession, RateWindow, type Scheduler, type TimerHandle, type Transport } from '@/net';
 import { ClientCensus } from './census';
-import { Crews } from './crews';
 import { launchOf, seatOf, spawnOf } from './enter';
 import { FrameTable } from './frames';
 import { handOver, type Handlers } from './handlers';
@@ -87,7 +86,6 @@ export class ClientLink {
   /** The numbers poses are stated in, and who is near: the server says each once. */
   readonly frames = new FrameTable();
   readonly people: People;
-  private readonly crews: Crews;
   readonly viewing = new Viewing((view) => this.view(view));
   readonly client: ClientSession;
   readonly driver: ClientDriver;
@@ -133,13 +131,7 @@ export class ClientLink {
     this.stores = o.stores;
     this.census = o.census ?? new ClientCensus();
     this.people = new People(this.accountId);
-    this.crews = new Crews({
-      me: this.accountId,
-      callsignOf: (id) => this.census.callsignOf(id) ?? this.stores.roster.get().find((e) => e.accountId === id)?.callsign ?? null,
-      askNames: (ids) => this.driver.enter((s) => s.lookupNames([], ids)),
-      show: (crews) => this.stores.crews.set(crews),
-    });
-    this.handlers = [this.frames.handlers, this.people.handlers, this.viewing.handlers, this.crews.handlers, this.censusHandlers()];
+    this.handlers = [this.frames.handlers, this.people.handlers, this.viewing.handlers, this.censusHandlers()];
     this.seatSends = new RateWindow(rules.limits.seatRequestsPerSecond, 1000);
     this.client = new ClientSession({ build: o.build, defsHash: o.defsHash, cpuScore: o.cpuScore ?? null, accountId: this.accountId, rules, random: o.random, ...(o.rates ? { rates: o.rates } : {}) });
     this.driver = new ClientDriver({
@@ -302,7 +294,6 @@ export class ClientLink {
         this.stores.movedShips.set([]);
         this.stores.goals.set([]);
         this.stores.plans.set(new Map());
-        this.crews.clear();
         this.census.forgetRelevant();
         this.stores.census.set(this.census.get());
         return;
@@ -413,10 +404,7 @@ export class ClientLink {
         this.census.delta(m);
         shown();
       },
-      nameInfo: (m) => {
-        this.census.named(m);
-        this.crews.renamed();
-      },
+      nameInfo: (m) => this.census.named(m),
     };
   }
 
@@ -426,15 +414,15 @@ export class ClientLink {
   vesselOf(craftId: string): string {
     const flown = this.sink?.vesselOf(craftId) ?? null;
     if (flown !== null) return flown;
-    const own = flyableShips(this.stores).find((x) => x.craftId === craftId);
+    const own = shipsToFly(this.stores).find((x) => x.craftId === craftId);
     if (own) return own.vesselId;
     for (const e of this.stores.census.get().values()) if (e.craftIds.includes(craftId)) return e.vesselId;
     return craftId;
   }
 
-  /** The craft a player means by a vessel: the one they fly, own or share in it, else the one that bears its id. */
+  /** The craft a player means by a vessel: the one they own or fly in it, else the one that bears its id. */
   craftOf(vesselId: string): string {
-    const own = flyableShips(this.stores).find((x) => x.vesselId === vesselId);
+    const own = shipsToFly(this.stores).find((x) => x.vesselId === vesselId);
     if (own) return own.craftId;
     const crafts = this.sink?.craftsOf(vesselId) ?? this.stores.census.get().get(vesselId)?.craftIds ?? [];
     return crafts.includes(vesselId) ? vesselId : (crafts[0] ?? vesselId);
@@ -578,9 +566,7 @@ export class ClientLink {
       rename: (craftId, name) => manage({ kind: 'thing', craft: craftId, name }),
       abandon: (craftId) => manage({ kind: 'scrap', craft: craftId }),
       prepare: (request) => manage({ kind: 'prepare', vehicle: request.vehicleId, site: request.site, pad: request.pad === '' ? null : request.pad, name: request.name, access: request.access }),
-      crew: (ask) => manage({ kind: 'crew', ...ask }),
-      give: (craftId, owner) => manage({ kind: 'thing', craft: craftId, owner }),
-      quick: (phrase, toAccountId) => this.driver.enter((s) => s.quick(phrase, toAccountId)),
+      setAccess: (craftId, access) => manage({ kind: 'thing', craft: craftId, access }),
     };
   }
 }

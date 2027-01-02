@@ -151,6 +151,12 @@ export const HANDS_CSS = `
 .sh-root .sh-map-scale { right: calc(12px + var(--safe-right, 0px)); bottom: 10px; }
 }
 
+/* The picture is a strip or a half of the glass: the map ends with it, and of the pads only the chosen one has room for its name. */
+@media ${SMALL} {
+.sh-root[data-chrome="frame"] .sh-stage { overflow: hidden; }
+.sh-root[data-chrome="frame"] .sh-marker:not([data-on="true"]) span { display: none; }
+}
+
 @media ${UPRIGHT} {
 .sh-root { --pad-x: max(16px, calc(50vw - 320px)); }
 .sh-root[data-page="tab"] { --tabs: calc(54px + var(--safe-bottom, 0px)); --foot: 0px; }

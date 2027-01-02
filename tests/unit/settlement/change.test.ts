@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SettlementChange, SettlementDoc, SettlementModule } from '@/core/contracts/settlement';
+import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { TownPlan } from '@/core/contracts/townPlan';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
@@ -14,7 +15,7 @@ import { jacksAt, placePose, setDown, stanceOf } from '@/sim/settlement/plan';
 import type { SettlementBody } from '@/sim/settlement/types';
 import { buildVehicle } from '@/sim/vessel/assemble';
 import type { PartRuntime } from '@/sim/vessel/types';
-import { CREW, documentOf, factsFor, makersOf, moduleOfClass, MOON, random, rolling, townOf } from './kit';
+import { documentOf, factsFor, makersOf, moduleOfClass, MOON, random, rolling, townOf } from './kit';
 
 const defs = await loadDefs(fsDefSource());
 const plan = defs.plans!['first-town']!;
@@ -50,7 +51,8 @@ describe('two halves', () => {
   it('stay one town through 500 changes: every wall the page stands on is where the server has it', () => {
     const next = random(7);
     const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(next() * list.length)];
-    let server = townOf(plan);
+    // (Ben builds too: the town's owner lets anybody.)
+    let server = townOf(plan, { access: { ...DEFAULT_ACCESS, edit: 'anyone' } });
     let page: SettlementDoc = structuredClone(server);
     const pageMake = makersOf();
     const seen = new Map<string, number>();
@@ -191,7 +193,7 @@ describe('what is refused, and in which words', () => {
 
   it.each<[string, () => Decidable, () => Facts, SettlementDoc?]>([
     // anchor
-    ['This town belongs to Moon Crew', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({}, 'eve')],
+    ['This town belongs to Ann', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({}, 'eve')],
     ['Bring it home first', () => anchorOp(candidate(m('garden-1'), { ahead: 60 }), 'garden-1'), () => facts()],
     ['It is still moving', () => anchorOp({ ...candidate(m('garden-1')), vessel: { ...candidate(m('garden-1')).vessel, hold: null } }, 'garden-1'), () => facts()],
     ['Ben is still inside', () => anchorOp(candidate(m('garden-1')), 'garden-1'), () => facts({ people: [someone({ key: { craft: 'new', part: 'hull' }, inside: true })] })],
@@ -235,7 +237,7 @@ describe('what is refused, and in which words', () => {
     // names, claims
     ['Take it first', () => ({ op: 'edit', craft: 'hab-1', name: 'x' }), () => facts(), { ...town, modules: town.modules.map((x) => (x.craft === 'hab-1' ? { ...x, owner: null } : x)) }],
     ['This town belongs to the world', () => ({ op: 'edit', craft: null, name: 'x' }), () => facts(), { ...town, owner: '#world', access: { use: 'anyone', take: 'anyone', edit: 'owner' } }],
-    ['It can be yours or belong to a crew you are in', () => ({ op: 'edit', craft: 'hab-1', owner: 'eve' }), () => facts()],
+    ['This town belongs to Ann', () => ({ op: 'edit', craft: null, name: 'x' }), () => facts({}, 'ben')],
     ['Give it a name', () => ({ op: 'edit', craft: null, name: '  ' }), () => facts()],
     ['This name is too long', () => ({ op: 'edit', craft: null, name: 'ü'.repeat(33) }), () => facts()],
     ['hab-1 is there already', () => ({ op: 'claimSlot', slot: 'hab-1' }), () => facts()],
@@ -244,7 +246,7 @@ describe('what is refused, and in which words', () => {
     ['There is nothing to mend', () => ({ op: 'mend', key: { craft: 'hab-1', part: 'hull' }, by: 'ann' }), () => facts()],
     ['It does not stand in First Light', () => ({ op: 'mend', key: { craft: 'gone', part: 'hull' }, by: 'ann' }), () => facts()],
   ])('%s', (sentence, op, who, doc = town) => {
-    expect(decide(doc, op(), { ...who(), nameOf: (id) => ({ ann: 'Ann', ben: 'Ben', 'goal-ben': 'Ben', eve: 'Eve', crew: 'Moon Crew', '#world': 'the world' })[id as string] ?? id })).toBe(sentence);
+    expect(decide(doc, op(), { ...who(), nameOf: (id) => ({ ann: 'Ann', ben: 'Ben', 'goal-ben': 'Ben', eve: 'Eve', '#world': 'the world' })[id as string] ?? id })).toBe(sentence);
   });
 
   it('a tunnel that would not reach is said before the module is anchored', () => {
@@ -301,16 +303,14 @@ describe('what is refused, and in which words', () => {
 
 describe('a new town', () => {
   const ground2 = { solid: (b: string) => b === 'moon', radius: () => MOON };
-  const ask = (at: Parameters<typeof found>[0]['at'], owner = 'crew', planId: string | null = 'first-town') => ({ op: 'found' as const, plan: planId, at, name: 'New Light', owner });
-  const facts = (who = 'ann', p: TownPlan | null = plan) => ({ account: who, crews: CREW, plan: p, nameOf: (id: string) => ({ crew: 'Moon Crew' })[id] ?? id, room: 1 });
+  const ask = (at: Parameters<typeof found>[0]['at'], planId: string | null = 'first-town') => ({ op: 'found' as const, plan: planId, at, name: 'New Light' });
+  const facts = (who = 'ann', p: TownPlan | null = plan) => ({ account: who, plan: p, nameOf: (id: string) => ({ ann: 'Ann' })[id] ?? id, room: 1 });
 
   it('is founded at the first measured place that is free', () => {
     const first = found(ask(null), 't1', [], ground2, facts()) as SettlementDoc;
-    expect(first).toMatchObject({ id: 't1', name: 'New Light', revision: 1, owner: 'crew', plan: 'first-town', site: { id: 'tranquility' }, modules: [] });
-    const second = found(ask(null), 't2', [first], ground2, facts('eve')) as string;
-    expect(second).toBe('It can be yours or belong to a crew you are in');
-    const eves = found(ask(null, 'eve'), 't2', [first], ground2, facts('eve')) as SettlementDoc;
-    expect(eves.site!.id).toBe('tranquility-south');
+    expect(first).toMatchObject({ id: 't1', name: 'New Light', revision: 1, owner: 'ann', plan: 'first-town', site: { id: 'tranquility' }, modules: [] });
+    const eves = found(ask(null), 't2', [first], ground2, facts('eve')) as SettlementDoc;
+    expect(eves).toMatchObject({ owner: 'eve', site: { id: 'tranquility-south' } });
     expect(found(ask(null), 't3', [first, eves], ground2, facts())).toBe('Every measured place of this plan is taken: choose another yourself');
     expect(found(ask('tranquility'), 't3', [first], ground2, facts())).toBe('New Light stands there already');
   });
@@ -318,9 +318,9 @@ describe('a new town', () => {
   it('is not founded on the doorstep of a town of somebody else', () => {
     const first = found(ask(null), 't1', [], ground2, facts()) as SettlementDoc;
     const at = (m: number) => ({ body: 'moon', lat: first.site!.lat + m / MOON, lon: first.site!.lon, heading: 0 });
-    expect(found(ask(at(450), 'eve', null), 't2', [first], ground2, facts('eve', null))).toBe('New Light is too near: it belongs to Moon Crew');
-    expect(found(ask(at(550), 'eve', null), 't2', [first], ground2, facts('eve', null))).toMatchObject({ plan: null, site: { id: null } });
-    expect(found(ask(at(450), 'ben', null), 't2', [first], ground2, facts('ben', null))).toMatchObject({ owner: 'ben' });
+    expect(found(ask(at(450), null), 't2', [first], ground2, facts('eve', null))).toBe('New Light is too near: it belongs to Ann');
+    expect(found(ask(at(550), null), 't2', [first], ground2, facts('eve', null))).toMatchObject({ plan: null, site: { id: null } });
+    expect(found(ask(at(450), null), 't2', [first], ground2, facts('ann', null))).toMatchObject({ owner: 'ann' });
   });
 
   it('a module set down belongs to the town within 500 m, and looks where it looks', () => {
@@ -335,8 +335,8 @@ describe('a new town', () => {
 
   it('a station has no place on the ground, and nothing stands on a sea of gas', () => {
     const station = defs.plans!['first-station']!;
-    expect(found(ask(null, 'crew', 'first-station'), 's', [], ground2, facts('ann', station))).toMatchObject({ body: 'earth', site: null, filled: {} });
-    expect(found(ask('tranquility', 'crew', 'first-station'), 's', [], ground2, facts('ann', station))).toBe('This plan is for a station in orbit: it needs no place on the ground');
+    expect(found(ask(null, 'first-station'), 's', [], ground2, facts('ann', station))).toMatchObject({ body: 'earth', site: null, filled: {} });
+    expect(found(ask('tranquility', 'first-station'), 's', [], ground2, facts('ann', station))).toBe('This plan is for a station in orbit: it needs no place on the ground');
     expect(found(ask({ body: 'jupiter', lat: 0, lon: 0, heading: 0 }), 's', [], ground2, facts())).toBe('Nothing can stand there');
   });
 });

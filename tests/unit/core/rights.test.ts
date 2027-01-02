@@ -1,51 +1,40 @@
 /** Who may use, take and change what somebody owns. */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ACCESS, WORLD_ACCESS, type Crew } from '@/core/contracts/things';
-import { crewView, mayUse, ownerAsked } from '@/core/rights';
-
-const crew = (id: string, members: Crew['members']): Crew => ({ format: 1, id, name: id, members, invited: {} });
-const crews = crewView([crew('crew-1', { ann: 'lead', ben: 'member' }), crew('crew-2', { cat: 'lead' })]);
+import type { Access } from '@/core/contracts/assembly';
+import { DEFAULT_ACCESS, WORLD_ACCESS } from '@/core/contracts/things';
+import { accessBits, accessOf, mayUse } from '@/core/rights';
 
 describe('rights over what somebody owns', () => {
-  it('lets the owner and the crew mates use a craft and fly it, and nobody else, whatever kind it is', () => {
-    for (const kind of ['launcher', 'spacecraft', 'aircraft', 'ground', 'sea'] as const) {
-      const mine = { owner: 'ann', access: DEFAULT_ACCESS[kind] };
-      expect(mayUse('ann', mine, 'use', crews)).toBe(true);
-      expect(mayUse('ben', mine, 'use', crews)).toBe(true);
-      expect(mayUse('ben', mine, 'take', crews)).toBe(true);
-      expect(mayUse('ben', { ...mine, owner: 'crew-1' }, 'take', crews)).toBe(true);
-      expect(mayUse('cat', mine, 'use', crews)).toBe(false);
-      expect(mayUse('dan', mine, 'take', crews)).toBe(false);
-      expect(mayUse('ben', mine, 'edit', crews)).toBe(false);
-    }
+  const mine = { owner: 'ann', access: DEFAULT_ACCESS };
+
+  it('lets anybody dock with a craft and come aboard, and only its owner fly and change it', () => {
+    expect(['use', 'take', 'edit'].map((act) => mayUse('ann', mine, act as keyof Access))).toEqual([true, true, true]);
+    expect(['use', 'take', 'edit'].map((act) => mayUse('dan', mine, act as keyof Access))).toEqual([true, false, false]);
   });
 
-  it('leaves the doors of a building open to a stranger, but not its things and its plan', () => {
-    const house = { owner: 'crew-1', access: DEFAULT_ACCESS.structure };
-    expect(mayUse('dan', house, 'use', crews)).toBe(true);
-    expect(mayUse('dan', house, 'take', crews)).toBe(false);
-    expect(mayUse('ben', house, 'edit', crews)).toBe(true);
+  it('lets anybody fly a craft whose owner says so, and change nothing of it', () => {
+    const lent = { ...mine, access: { ...DEFAULT_ACCESS, take: 'anyone' as const } };
+    expect(mayUse('dan', lent, 'take')).toBe(true);
+    expect(mayUse('dan', lent, 'edit')).toBe(false);
+    expect(mayUse('ann', lent, 'edit')).toBe(true);
   });
 
-  it('keeps for the leads of a crew what the crew keeps for its owner', () => {
-    const ship = { owner: 'crew-1', access: { ...DEFAULT_ACCESS.launcher, take: 'owner' as const } };
-    expect(mayUse('ann', ship, 'take', crews)).toBe(true);
-    expect(mayUse('ben', ship, 'take', crews)).toBe(false);
-    expect(mayUse('ben', ship, 'use', crews)).toBe(true);
+  it('keeps everybody out of a craft whose owner says so', () => {
+    const shut = { ...mine, access: { ...DEFAULT_ACCESS, use: 'owner' as const } };
+    expect(mayUse('dan', shut, 'use')).toBe(false);
+    expect(mayUse('ann', shut, 'use')).toBe(true);
   });
 
   it('lets anyone drive off with a thing nobody owns, and change nothing of it', () => {
     const cart = { owner: null, access: WORLD_ACCESS };
-    expect(mayUse('dan', cart, 'use', crews)).toBe(true);
-    expect(mayUse('dan', cart, 'take', crews)).toBe(true);
-    expect(mayUse('dan', cart, 'edit', crews)).toBe(false);
+    expect(mayUse('dan', cart, 'use')).toBe(true);
+    expect(mayUse('dan', cart, 'take')).toBe(true);
+    expect(mayUse('dan', cart, 'edit')).toBe(false);
   });
 
-  it('refuses to put a craft under a name that is not one\'s own', () => {
-    expect(ownerAsked('ann', undefined, crews)).toBe('ann');
-    expect(ownerAsked('ben', 'crew-1', crews)).toBe('crew-1');
-    expect(ownerAsked('ben', 'crew-2', crews)).toBeNull();
-    expect(ownerAsked('ben', 'ann', crews)).toBeNull();
-    expect(ownerAsked('ben', 'constructor', crews)).toBeNull();
+  it('comes over the wire as it was set, and bits that say nothing are refused', () => {
+    const levels = ['owner', 'anyone'] as const;
+    for (const use of levels) for (const take of levels) for (const edit of levels) expect(accessOf(accessBits({ use, take, edit }))).toEqual({ use, take, edit });
+    for (const bits of [2, 3, 8, 32, 63]) expect(accessOf(bits)).toBeNull();
   });
 });

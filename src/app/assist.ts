@@ -7,11 +7,12 @@ import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ClientStores, FlightSession } from '@/core/contracts/session';
 import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import type { ControlNames, FlightInputFrame, PushAxis } from '@/input';
 import { quat } from '@/core/math/quat';
-import { crewOf, DOUBT, fallIsSurvivable, fallNow } from '@/pilot/ascentLaw';
+import { crewOf, DOUBT, fallIsSurvivable, fallNow, SCALE_HEIGHT } from '@/pilot/ascentLaw';
 import { LOW_ORBIT } from '@/pilot/generic/ascent';
 import { GUIDE_STAGES, isReturn, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
 import { besidePlane, launchWindow } from '@/pilot/launchPlane';
@@ -34,7 +35,7 @@ export interface AssistOptions {
   damage?(): { cause: string } | null;
   /** The player's throttle lever: it starts where the autopilot left it. */
   setThrottle(value: number): void;
-  /** The goals' desk, where the game has goals for this flight: its button and its card stand before the assist's own. */
+  /** The goals' desk, where the game has goals for this flight: its button stands before the assist's own. */
   goals?: GoalAssist;
   /** What the universe says of the pilot's ships, and its rules. */
   stores(): { ships: Pick<ClientStores['ships'], 'get'>; rules: Pick<ClientStores['rules'], 'get'> };
@@ -43,12 +44,10 @@ export interface AssistOptions {
 export interface GoalAssist {
   /** The button; undefined: there are no goals here. */
   readonly button: GuideAutopilotView | null | undefined;
-  /** The card while a goal is flown (null: it needs none); undefined: none is. */
-  readonly card: GuideCardView | null | undefined;
+  /** A goal flies the ship: nobody has to be told what to do. */
+  readonly flies: boolean;
   /** `byKey`: the keys go into what it opens. */
   press(byKey?: boolean): void;
-  /** The card is put away. */
-  putAway(): void;
   /** The assist's own pilot has the ship now: no goal is flown or shown beside it. */
   giveWay(): void;
 }
@@ -114,6 +113,8 @@ export function keysOfAct(names: ControlNames, act: GuideAct): GuideCardView['ke
       return one('Tap', names.axis('throttle', -1));
     case 'stage':
       return one('Press', names.key('stage'));
+    case 'abort':
+      return one('Press', names.key('abort'));
     case 'sasOn':
       return one('Press', names.key('toggleSas'));
     case 'fineOn':
@@ -150,21 +151,32 @@ function fallsBack(s: SimSnapshot, gravity: number): boolean {
   return ship?.situation === 'flying' && throttle > 0 && up > 1 && (up + Math.sqrt(up * up + 2 * gravity * Math.max(0, altitudeRadar))) / gravity < FALL_TIME;
 }
 
-/** Air of this pressure, Pa, breaks a ship that gathers speed across it. */
-const THICK_AIR = 1000;
+/** The load of the air on a ship across it at the speed of sound, Pa rad for each Pa of its pressure: engines seldom push one through that. */
+const SONIC_LOAD = (1.4 / 2) * (Math.PI / 2);
 
-/** The nose turns out of the airflow, to where the air breaks the ship (`limit`: what its weakest joint takes, Pa rad). */
-function tearsApart(mode: string, s: SimSnapshot, limit: number): boolean {
-  const { dynamicPressure, angleOfAttack } = s.readouts;
+/** A nose has come round across the airflow after about this long, s. */
+const COMES_ROUND = 8;
+
+/**
+ * The nose turns out of the airflow, or through it to its other end, where the air breaks the ship (`limit`: what its weakest
+ * joint takes, Pa rad): surely, in a climb, or maybe, where the ship falls or drifts and has no thinner air to wait for.
+ */
+function tearsApart(mode: string, s: SimSnapshot, limit: number): 'surely' | 'maybe' | null {
+  const { dynamicPressure, angleOfAttack: now, verticalSpeed, throttle } = s.readouts;
   const { markers } = s.navball;
   const to = mode in markers ? markers[mode as keyof typeof markers] : null;
   const ship = s.vessels.find((v) => v.id === s.activeVesselId);
-  if (!to || !ship || limit === Infinity) return false;
-  const now = Math.abs(angleOfAttack);
+  if (!to || !ship || limit === Infinity) return null;
   const off = v3.angle(markers.prograde, to);
+  // (A turn from one end of the airflow to the other meets it from the side on its way, and a ship that falls meets thicker air every second.)
+  const most = now < Math.PI / 2 !== off < Math.PI / 2 ? Math.PI / 2 : Math.max(bendingAngle(now), bendingAngle(off));
+  if (most <= bendingAngle(now)) return null;
+  const thicker = Math.exp((COMES_ROUND * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
   // (A ship that has just lifted off is slow, but not for long.)
-  const starts = (ship.situation === 'prelaunch' || ship.situation === 'flying') && ship.aero.pressure > THICK_AIR && off > Math.PI / 4;
-  return now < Math.PI / 2 && off > now && (starts || dynamicPressure * off > limit);
+  const gathers = (ship.situation === 'prelaunch' || ship.situation === 'flying') && off > Math.PI / 4 && ship.aero.pressure * thicker * SONIC_LOAD > limit;
+  const across = dynamicPressure * thicker * most > limit;
+  if (!gathers && !across) return null;
+  return ship.situation === 'prelaunch' || (verticalSpeed >= 0 && (across || throttle > 0)) ? 'surely' : 'maybe';
 }
 
 /** A nose that turns further than this, rad, pushes a climbing ship somewhere else than on to orbit. */
@@ -196,17 +208,20 @@ export interface AtHand {
   keepsTanks: boolean;
   /** Of the world the ship is at, m/s^2. */
   gravity: number;
+  /** What the ship takes of the air before it breaks, Pa rad. */
+  airLoad: number;
 }
 
-/** A hold that breaks the ship as it flies now, whoever means it: null when the ship bears it. */
+/** A hold that breaks the ship as it flies now, whoever means it: null when it bears it, or may. */
 export function breaks(action: ButtonAction, s: SimSnapshot, airLoad: number): string | null {
-  return action.startsWith('sas:') && tearsApart(action.slice(4), s, airLoad) ? 'The air is too thick to turn that way: the ship would break. Wait until it has climbed higher.' : null;
+  return action.startsWith('sas:') && tearsApart(action.slice(4), s, airLoad) === 'surely' ? 'The air is too thick to turn that way: the ship would break. Wait until it has climbed higher.' : null;
 }
 
 /** What a press would ruin, in words that end before the key is named again; null when it is as good as any. */
-export function ruins(action: ButtonAction, s: SimSnapshot, { climbs, abortTakes: takes, keepsTanks, gravity }: AtHand): string | null {
+export function ruins(action: ButtonAction, s: SimSnapshot, { climbs, abortTakes: takes, keepsTanks, gravity, airLoad }: AtHand): string | null {
   if (action.startsWith('sas:')) {
     const mode = action.slice(4);
+    if (tearsApart(mode, s, airLoad) !== null) return 'The air is so thick here that the ship can break when it turns that way.';
     return climbs && turnsAway(mode, s) ? 'The nose would turn away from your way to orbit, and the engines push where it points.' : null;
   }
   if (action === 'abort') {
@@ -375,10 +390,6 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   };
 
   const toggleGuide = (to = !open): void => {
-    if (o.goals?.card && !pilot.engaged) {
-      o.goals.putAway();
-      if (!to) return;
-    }
     open = to;
     cardDue = 0;
     try {
@@ -487,7 +498,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       const own = s.vessels.find((x) => x.id === shipId);
       const spins = own !== undefined && v3.len(own.w) > SPINS;
       brokeAt ??= clock;
-      if (advice && isReturn(advice.step) && (advice.act?.kind === 'stage' || clock - brokeAt >= BREAK_NEWS)) return leads(advice, true);
+      if (advice && isReturn(advice.step) && (advice.act?.kind === 'stage' || advice.act?.kind === 'abort' || clock - brokeAt >= BREAK_NEWS)) return leads(advice, true);
       const fires = advice?.act?.kind === 'stage';
       if (!can || spins || fires || clock - brokeAt < BREAK_NEWS) return brokenCard(s, broken.cause, can, spins ? 'spins' : fires ? 'fires' : 'flies');
     }
@@ -526,7 +537,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
           back.add(action);
           continue;
         }
-        const why = ordered ? null : ruins(action, s, { climbs: advice !== null && !inOrbit && !comingDown, abortTakes: abortTakes(defs, s), keepsTanks, gravity: gravityAt(s) });
+        const why = ordered ? null : ruins(action, s, { climbs: advice !== null && !inOrbit && !comingDown, abortTakes: abortTakes(defs, s), keepsTanks, gravity: gravityAt(s), airLoad: comingDown ? Infinity : airLoad });
         const about = `${action} ${s.staging.nextStage}`;
         if (why === null || (asked?.about === about && clock < asked.until)) {
           // (Only a key that does something takes the ship: it is not to be left alone for one that was held back.)
@@ -583,8 +594,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       }
     },
     get card() {
-      const flown = pilot.engaged ? undefined : o.goals?.card;
-      return flown === undefined ? card : flown;
+      return !pilot.engaged && o.goals?.flies ? null : card;
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };

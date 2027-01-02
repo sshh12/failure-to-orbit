@@ -24,7 +24,7 @@
     { "act": "fine", "key": "CapsLock", "touch": "sheet", "icon": "fine", "label": "Fine" },
     { "act": "gear", "key": "KeyG", "pad": "dpadDown", "touch": { "turn": "c", "slide": "sheet" }, "icon": "gear", "label": "Legs", "show": "gear" },
     { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "sheet", "icon": "lamp", "label": "Lamp" },
-    { "act": "card:ports", "key": "Equal", "touch": "sheet", "icon": "port", "label": "Ports", "sets": ["near", "armPort", "controlPoint", "undock"] },
+    { "act": "card:ports", "key": "Equal", "touch": "sheet", "icon": "port", "label": "Ports", "sets": ["tower", "near", "armPort", "controlPoint", "undock"] },
     { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
     { "act": "view.guide", "key": "F1", "touch": "sheet", "icon": "guide", "label": "Guide" },
     { "act": "view.navball", "key": "Tab", "touch": "sheet", "icon": "ball", "label": "Ball" },

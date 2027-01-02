@@ -44,10 +44,10 @@ import type { FrameState } from '@/core/contracts/frames';
 import type { UniverseRules } from '@/core/contracts/net';
 import { mat3 } from '@/core/math/mat';
 import type { SubstepRun } from '../dynamics/integrator';
-import { beginNear, collidersOf, foundNear, newNear, newPairHit, newRelPose, relPoseOf, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beginNear, collidersOf, foundNear, gapOf, newNear, newPairHit, newRelPose, relPoseOf, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
 import { beyondAlong, type Piece } from '../vessel/collide/convex';
 import type { Vessel } from '../vessel/types';
-import { advance, newImpact, newMotion, relPoseAt, type Motion } from './advance';
+import { advance, newImpact, newMotion, relPoseAt, seenBound, type Motion } from './advance';
 import { addGravity, bodyOfFrame, bodyOfHeld, bodyOfHeldAt, bodyOfRun, hand, newBody, push, shift, twist, type Body } from './body';
 import { manifoldOf, newManifold } from './manifold';
 import { pairKey, roundPoint, sortedMemory, type HeldPoint, type PairMemory } from './memory';
@@ -176,9 +176,9 @@ const isPort = (p: Vessel['parts'][number]): boolean => p.def.modules.some((m) =
 
 export interface PairPass {
   /**
-   * `nascent`: the two vessels are A NASCENT PAIR BORN OF AN UNDOCK (a docked link between their ports was let go and
+   * `nascent`: the two vessels are A NASCENT PAIR BORN OF AN UNDOCK OR A BREAK (a docked link between their ports was let go and
    * they have not been clear of each other since: `IslandImpl.nascentPairs`; a pair born of a separation of one craft's
-   * hardware or of a break is never asked about, `pairGroups` says why), and the number is the depth D their
+   * hardware is never asked about, `pairGroups` says why), and the number is the depth D their
    * parts may stand in each other (the rules' `nascentClearance`). THE RULE OF SUCH A PAIR, by pairs of pieces, made
    * again from the tick's state like everything the pass holds (it needs no memory of the parting):
    *  - a pair of pieces is NO CONTACT while it stands anywhere between apart and D inside each other (the parts
@@ -652,9 +652,8 @@ export function makePairPass(rules: UniverseRules): PairPass {
     twist(B, 1, tx * h, ty * h, tz * h);
     twist(A, -1, tx * h, ty * h, tz * h);
   };
-  /** `nascentContact`'s pairs of pieces now, and their gaps where the tick's motion takes them (by piece pair). */
-  const found: { pieceA: number; pieceB: number; gap: number; closing: number }[] = [];
-  const later = new Map<number, number>();
+  /** `nascentContact`'s pairs of pieces now that their gaps ahead decide. */
+  const found: { pieceA: number; pieceB: number; gap: number }[] = [];
   const poseAhead = newRelPose();
   const attitudeAhead = new Float64Array(9);
 
@@ -667,41 +666,36 @@ export function makePairPass(rules: UniverseRules): PairPass {
     motionOfVessel(vb, vb.r.x - va.r.x, vb.r.y - va.r.y, vb.r.z - va.r.z, motionB);
     relPoseAt(motionA, motionB, 0, pose, attitude);
     const speed = Math.hypot(motionB.vx - motionA.vx, motionB.vy - motionA.vy, motionB.vz - motionA.vz);
-    const C = speed + Math.hypot(motionA.wx, motionA.wy, motionA.wz) * (A.radius + Math.hypot(motionA.cx, motionA.cy, motionA.cz)) + Math.hypot(motionB.wx, motionB.wy, motionB.wz) * (B.radius + Math.hypot(motionB.cx, motionB.cy, motionB.cz));
-    // How far apart two pieces may stand and still reach the depth within the tick.
-    const reach = C * TICK + SPECULATIVE_MARGIN;
-    const limit = Math.max(reach - depth, 0);
+    const rb = B.radius + Math.hypot(motionB.cx, motionB.cy, motionB.cz);
+    const apart = speed + Math.hypot(motionA.wx, motionA.wy, motionA.wz) * (A.radius + Math.hypot(motionA.cx, motionA.cy, motionA.cz)) + Math.hypot(motionB.wx, motionB.wy, motionB.wz) * rb;
+    const C = Math.min(apart, seenBound(motionA, motionB, TICK, rb));
+    // How far apart two pieces may stand and still reach the depth within the tick; below zero, how deep in each other they
+    // have to be (what lies side by side and hardly moves is not measured).
+    const limit = C * TICK + SPECULATIVE_MARGIN - depth;
     // A pair that opens slower than the tick's forces can turn it is at rest, not parting (`restlessness`).
     const rest = restlessness(va, vb, A, B);
-    // Each pair of pieces within reach, with its gap and the speed it closes at along its normal.
+    /**
+     * A pair of pieces that closes so is a contact: it was not born in the other (deeper than twice the depth, and not come
+     * there in this step: `bornIn`), is not parting, and stands at the depth or closes the rest within the tick. (One that
+     * is at a closing speed is at every greater one.)
+     */
+    const meets = (gap: number, closing: number): boolean => !bornIn(gap, closing, depth) && !(-closing > rest) && !(gap + depth > closing * TICK + SPECULATIVE_MARGIN);
+    // Each pair of pieces within reach by the speed it closes at along its normal: the first that meets answers it.
+    let met = false;
     found.length = 0;
     walkPairs(A, B, pose, limit, (hit) => {
-      found.push({ pieceA: hit.pieceA, pieceB: hit.pieceB, gap: hit.dist, closing: closingAt(motionA, motionB, hit, pose, attitude) });
+      met = meets(hit.dist, closingAt(motionA, motionB, hit, pose, attitude));
+      if (met) return -Infinity;
+      if (meets(hit.dist, C)) found.push({ pieceA: hit.pieceA, pieceB: hit.pieceB, gap: hit.dist });
       return limit;
-    });
-    if (found.length === 0) return false;
-    // THE SAME PAIRS WHERE THE TICK'S MOTION TAKES THEM (rigidly, as `advance` sweeps an ordinary pair): the speed at the
+    }, 2 * depth + C * TICK);
+    if (met || found.length === 0) return met;
+    // THE OTHERS WHERE THE TICK'S MOTION TAKES THEM (rigidly, as `advance` sweeps an ordinary pair): the speed at the
     // normal of two pieces that stand in each other is not the speed at which they go deeper when one slides along the
     // other (a ferry that slides off a turning station, her capsule along its core: opening at 0.8 m/s by the normal,
     // 7 mm deeper at every tick). A pair closes at the larger of the two.
     relPoseAt(motionA, motionB, TICK, poseAhead, attitudeAhead);
-    later.clear();
-    walkPairs(A, B, poseAhead, limit + C * TICK, (hit) => {
-      later.set(hit.pieceA * B.pieces.length + hit.pieceB, hit.dist);
-      return limit + C * TICK;
-    });
-    for (const p of found) {
-      const ahead = later.get(p.pieceA * B.pieces.length + p.pieceB);
-      const closing = ahead === undefined ? p.closing : Math.max(p.closing, (p.gap - ahead) / TICK);
-      // Born in each other (deeper than twice the depth, and not come there in this step: `bornIn`): no contact.
-      if (bornIn(p.gap, closing, depth)) continue;
-      // Parting: not solved.
-      if (-closing > rest) continue;
-      // Held `depth` inside: a contact when it stands there, or closes the rest within the tick.
-      if (p.gap + depth > closing * TICK + SPECULATIVE_MARGIN) continue;
-      return true;
-    }
-    return false;
+    return found.some((p) => meets(p.gap, (p.gap - gapOf(A, B, poseAhead, p.pieceA, p.pieceB)) / TICK));
   };
 
   const regime = (a: PassMember, b: PassMember, tick: number, nascent?: number): 'free' | 'contact' => {
@@ -743,7 +737,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     counters.advances++;
     // (What a look finds is good for the tick: the pieces of a vessel may be others at the next.)
     const near = nearOf(pairKey(va.id, vb.id));
-    if (!advance(A, B, motionA, motionB, TICK, SPECULATIVE_MARGIN, impact, near)) return 'free';
+    if (!advance(A, B, motionA, motionB, TICK, SPECULATIVE_MARGIN, impact, near, false)) return 'free';
     counters.contactTicks++;
     return 'contact';
   };
@@ -802,9 +796,10 @@ export function makePairPass(rules: UniverseRules): PairPass {
    * then by piece), each with what is remembered of the point it was. `wide`: how far the pairs of pieces are kept for the
    * sub-steps that follow (`Near`), when what the pair has does not reach. In A NASCENT PAIR (`PairPass.regime`) a pair of
    * pieces born in each other is no contact (deeper than twice the depth, and not come there in this step - by the tick,
-   * as `regime` judged it: a pair it found come there in the tick before is one here too).
+   * as `regime` judged it: a pair it found come there in the tick before is one here too), and one deeper than `deep` is
+   * born so at any speed the two have.
    */
-  const find = (w: Work, state: PairState, far: number, wide: number, att: Float64Array): void => {
+  const find = (w: Work, state: PairState, far: number, wide: number, deep: number, att: Float64Array): void => {
     const { ca, cb } = w;
     const R = pose.R;
     const made: Point[] = [];
@@ -853,15 +848,15 @@ export function makePairPass(rules: UniverseRules): PairPass {
       return far;
     };
     const near = nearOf(w.key);
-    if (!walkNear(near, ca, cb, pose, far, visit)) {
+    if (!walkNear(near, ca, cb, pose, far, visit, deep)) {
       if (wide > far) {
         beginNear(near, ca, cb, pose, wide);
         walkPairs(ca, cb, pose, wide, (hit, moved) => {
           foundNear(near, hit);
           if (hit.dist <= far) visit(hit, moved);
           return wide;
-        });
-      } else walkPairs(ca, cb, pose, far, visit);
+        }, deep);
+      } else walkPairs(ca, cb, pose, far, visit, deep);
     }
     evenSeams(faces, made, gaps);
     let order = made.map((_, i) => i);
@@ -1094,7 +1089,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       if (!advance(ca, cb, motionA, motionB, h, IMPACT_TOLERANCE, impact, nearOf(w.key))) return;
       att = impact.attitudeA;
       relPoseAt(motionA, motionB, impact.t, pose, att);
-      find(w, state, reach, 0, att);
+      find(w, state, reach, 0, Infinity, att);
       // (What was found where a fast pair touches is not where it is at the next sub-step.)
       state.found = NaN;
       // (The advance stops a tolerance short of the touch.)
@@ -1103,7 +1098,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       // A pair that moves less than the slop in the whole tick has its points found once in it, and each sub-step takes
       // their gaps from the poses it has then: finding them is most of what a pair costs.
       still = C * TICK <= CONTACT_SLOP;
-      if (!still || state.found !== tick) find(w, state, still ? C * TICK + CONTACT_REACH : reach, still ? 0 : LOOK_WIDE * C * TICK + CONTACT_REACH, att);
+      if (!still || state.found !== tick) find(w, state, still ? C * TICK + CONTACT_REACH : reach, still ? 0 : LOOK_WIDE * C * TICK + CONTACT_REACH, born === undefined ? Infinity : 2 * born + apart * TICK, att);
     }
     state.solvedAt = tick;
     let spared = 0;

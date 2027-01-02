@@ -65,7 +65,6 @@ import type {
   Prompt,
   PromptsMessage,
   RulesMessage,
-  SharedShip,
   ShipRecord,
   ShipsMessage,
   TimeOffer,
@@ -88,9 +87,9 @@ import type {
   ServerMessage,
   WelcomeMessage,
 } from '@/core/contracts/wire';
-import { WORLD_OWNER, type PrincipalId } from '@/core/contracts/ids';
+import type { PrincipalId } from '@/core/contracts/ids';
 import type { View } from '@/core/contracts/view';
-import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS, WIRE_CONSTANTS } from '@/core/contracts/net';
+import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, ShipEnd } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
@@ -102,7 +101,7 @@ import { controlProfiles, placesOf } from '@/sim/control/stations';
 import { encodeIslandInput, INPUT_REPLICATION, isStateOutcome, StationsAhead, type AdvanceReport, type AppliedOp, type CommandOutcome, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { wireValues, writeWireFields } from '@/sim/modules/wireFields';
 import { makeOrbit, propagate } from '@/sim/orbit';
-import { legsDeployed, type Vessel } from '@/sim/vessel';
+import { launchedCraftId, legsDeployed, type Vessel } from '@/sim/vessel';
 import type { StationRuntime } from '@/sim/vessel/types';
 import { accessOf, craftToFly, lentBy, partyOf, thingOf } from './access';
 import { rejoinOffer } from './behind';
@@ -484,8 +483,7 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
     name: name ?? rec.crafts[0]?.name ?? rec.id,
     vehicleId: rec.crafts[0]?.vehicleId ?? '',
     ownerIds: rec.crafts.map((c) => (anybodys ? null : c.ownerId)),
-    // (A crew has no callsign.)
-    ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null || u.crews.has(c.ownerId) ? null : u.callsignOf(c.ownerId))),
+    ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null ? null : u.callsignOf(c.ownerId))),
     bodyId: rec.bodyId,
     patches,
     landed: rec.landed ? { bodyId: rec.bodyId, latitude: rec.x, longitude: rec.y, altitude: rec.z, q: restsAs(rec) } : null,
@@ -1020,7 +1018,7 @@ export interface ShipFacts {
   presence?: ShipRecord['presence'];
 }
 
-/** ONE OF AN ACCOUNT'S SHIPS (My Ships) from its row and what the holder of the vessel knows: the one place a `ShipRecord` is assembled. */
+/** ONE OF AN ACCOUNT'S SHIPS (My Ships), or the one it sits in by leave of its owner, from its row and what the holder of the vessel knows: the one place a `ShipRecord` is assembled. */
 export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accountId: string, facts: ShipFacts): ShipRecord {
   const craft = rec.crafts.find((c) => c.craftId === craftId)!;
   return {
@@ -1029,7 +1027,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     name: facts.name,
     vehicleId: craft.vehicleId,
     isAssembly: rec.crafts.filter((c) => c.parent === null).length > 1,
-    members: [...new Set(rec.crafts.filter((c) => c.ownerId !== null && c.ownerId !== accountId && !u.crews.has(c.ownerId)).map((c) => u.callsignOf(c.ownerId!)))].sort(),
+    members: [...new Set(rec.crafts.filter((c) => c.ownerId !== null && c.ownerId !== accountId).map((c) => u.callsignOf(c.ownerId!)))].sort(),
     situation: facts.situation,
     bodyId: rec.bodyId,
     orbit: facts.orbit,
@@ -1046,6 +1044,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     liftoffTick: rec.liftoffTick,
     padUntilTick: standsUntil(u, rec),
     damaged: craft.damaged ?? null,
+    access: accessOf(u, craft),
   };
 }
 
@@ -1058,24 +1057,19 @@ export interface ShipFigures {
 
 const ownedRows = (u: Universe, owner: string): VesselRec[] => [...(u.owned.get(owner) ?? [])].sort().map((id) => u.vessels.get(id)).filter((rec) => rec !== undefined && rec.status !== 'tombstone') as VesselRec[];
 
-/** What an account flies that is not its own: its crews' ships, then its crewmates', as many as one message states. */
-function sharedWith(u: Universe, accountId: string): Map<VesselRec, Craft> {
-  const out = new Map<VesselRec, Craft>();
-  const crews = [...u.crewBook.keys()].filter((id) => u.crews.role(id, accountId) !== null).sort();
-  for (const owner of [...crews, ...u.crews.mates(accountId)])
-    for (const rec of ownedRows(u, owner)) {
-      if (out.size === WIRE_CONSTANTS.sharedShipsMax) return out;
-      // (Docked to a ship of one's own it is reached through that.)
-      if (out.has(rec) || rec.crafts.some((c) => c.ownerId === accountId)) continue;
-      const craft = craftToFly(u, rec, accountId);
-      if (craft && isCraft(u, craft) && craft.ownerId !== null && craft.ownerId !== WORLD_OWNER) out.set(rec, craft);
-    }
-  return out;
+/** The craft an account sits in and may fly in a vessel where nothing is its own, or null. */
+function borrowedBy(u: Universe, accountId: string): { rec: VesselRec; craft: Craft } | null {
+  const sits = u.pilots.get(accountId)?.vesselId ?? null;
+  const rec = sits === null ? undefined : u.vessels.get(sits);
+  if (!rec || rec.crafts.some((c) => c.ownerId === accountId)) return null;
+  const craft = craftToFly(u, rec, accountId);
+  return craft && { rec, craft };
 }
 
-/** The rows of the ships `shipsOf` states to an account, by id, sorted: what it wants the figures of (`shipFiguresOf`). */
+/** The rows of the ships `shipsOf` states to an account, by id: what it wants the figures of (`shipFiguresOf`). */
 export function shipIdsOf(u: Universe, accountId: string): string[] {
-  return [...new Set([...ownedRows(u, accountId), ...sharedWith(u, accountId).keys()].map((rec) => rec.id))].sort();
+  const borrowed = borrowedBy(u, accountId);
+  return [...ownedRows(u, accountId).map((rec) => rec.id), ...(borrowed ? [borrowed.rec.id] : [])];
 }
 
 /**
@@ -1093,7 +1087,7 @@ export function shipFiguresOf(host: UniverseHost, vesselIds: readonly string[]):
 }
 
 /**
- * `ships`: the account's ships (My Ships), each with the row's facts and the vessel's own figures where the host
+ * `ships`: the account's ships (My Ships) and the one of another owner it sits in, each with the row's facts and the vessel's own figures where the host
  * holds the vessel. `shipsOf(host, accountId)`: for a host with its directory in its isolate (it takes the
  * figures itself). `shipsOf(u, accountId, figures)`: WHERE THE DIRECTORY STANDS, with the figures the holder of
  * the vessels made where it stands (`shipFiguresOf`); a ship that is not named among them has no crew and no
@@ -1143,14 +1137,15 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     );
   };
   const ships = ownedRows(u, accountId).flatMap((rec) => recordsOf(rec, rec.crafts.filter((c) => c.ownerId === accountId && isCraft(u, c))));
-  const shared = [...sharedWith(u, accountId)].map(([rec, craft]): SharedShip => ({ ship: recordsOf(rec, [craft])[0]!, ownerId: craft.ownerId!, access: accessOf(u, craft) }));
+  const lent = borrowedBy(u, accountId);
+  const [borrowed] = lent ? recordsOf(lent.rec, [lent.craft]) : [];
   // What was removed while the owner had no session (15.5; review 1, finding 17), newest first: the gateway's session bounds and orders what travels.
   // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2), as the wire states it: oldest first, none older than the account retention on the wall
   // clock (an account away that long is itself removed), at most the directory's `removedShipsMax` (it keeps no
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
   const moved = u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
-  return { type: 'ships', ships, slots: slotsUsed(u, accountId), ...(shared.length > 0 ? { shared } : {}), removed: u.removedWhileAway(accountId), moved };
+  return { type: 'ships', ships, slots: slotsUsed(u, accountId), ...(borrowed ? { borrowed } : {}), removed: u.removedWhileAway(accountId), moved };
 }
 
 // -------------------------------------------------------------------------- the slow part state (2 Hz)
@@ -1234,7 +1229,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
         });
       });
     }
-    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null && !u.crews.has(c.ownerId) ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: lentBy(u, c), ports };
+    return { craftId: c.craftId, name: c.name, vehicleId: c.vehicleId, ownerId: c.ownerId, ownerCallsign: c.ownerId !== null ? u.callsignOf(c.ownerId) : null, attended: helmPilot !== null && helmCraft === c.craftId, seniority, policy: lentBy(u, c), ports };
   });
   const anchor = anchorCraft(u, rec) ?? senior[0]!;
   return {
@@ -1290,6 +1285,9 @@ export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind'];
       return { kind: 'undocked', text: left && from ? `${left} undocked from ${from}` : `${left ?? name} undocked`, vesselIds: [...stayed, ...e.newVesselIds] };
     }
     case 'collision': {
+      // A piece of the ship's own that brushes her and breaks nothing is part of her parting, and no news.
+      const launched = (id: string): string[] => pieces(id).flatMap((p) => u.vessels.get(p)?.crafts ?? []).map((c) => launchedCraftId(c.craftId));
+      if (e.partsDestroyed.length === 0 && launched(e.otherVesselId).some((c) => launched(e.vesselId).includes(c))) return null;
       // (An island tells of a collision from either side: two ships make one line.)
       const other = ship(e.otherVesselId);
       if (other !== null && e.otherVesselId < e.vesselId) return null;

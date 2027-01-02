@@ -4,8 +4,8 @@ import { fast, type KindOf, SAVED } from './kind';
 
 export const les: KindOf<'les'> = {
   type: 'les',
-  create: () => ({ type: 'les', fired: false, jettisoned: false }),
-  fields: () => [fast('fired', 'bool', SAVED), fast('jettisoned', 'bool', SAVED)],
+  create: () => ({ type: 'les', armed: true, fired: false, jettisoned: false }),
+  fields: () => [fast('armed', 'bool', SAVED), fast('fired', 'bool', SAVED), fast('jettisoned', 'bool', SAVED)],
   actions: {
     igniteEngines: {
       run(vessel, at, _action, ctx) {

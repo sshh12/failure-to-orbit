@@ -2029,10 +2029,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       },
       // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
       prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),
-      crew: () => Promise.resolve(refused('Crews are for the shared universe: in Practice you are alone')),
-      give: () => Promise.resolve(refused('In Practice everything is yours')),
-      // (Nobody else is here to hear it.)
-      quick: () => undefined,
+      setAccess: () => Promise.resolve(refused('In Practice you are alone')),
     };
   }
 
@@ -2041,7 +2038,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * in it, as soon as the ground under the pad is in memory (at once when it is; a fetch of tiles in a browser:
    * the request is PENDING meanwhile and `cancelSpawn` withdraws it, `withdraw`). PRACTICE HAS ITS OWN PADS: no
    * timetable, no slot, no hold and no queue. Refused, with the reason: an unknown site, pad, vehicle or mission; a
-   * slot that is not "now" (Practice has no cohort and no other clock); a vehicle too large for the pad's class (9.3:
+   * slot that is not "now" (Practice has no cohort); a vehicle too large for the pad's class (9.3:
    * the class limits of the rules; the alternative names a pad that takes it).
    *
    * THE PAD THAT WAS ASKED, AND NO OTHER (lead decision of 2026-12-03), AND IT IS NEVER TAKEN: the only craft that can
@@ -2072,7 +2069,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     // The mission the request names: a scenario of the library, whose objectives the craft has from its seat on.
     const objectives = request.mission !== undefined ? (defs.scenarios[request.mission] ?? null) : null;
     if (request.mission !== undefined && objectives === null) return no(`No such mission: ${request.mission}`);
-    if (request.slot.kind !== 'live') return no('Practice launches now: it has no cohort slots and no other clocks', { site: site.id, pad: pad.id, slot: { kind: 'live' } });
+    if (request.slot.kind !== 'live') return no('Practice launches now: it has no cohort slots', { site: site.id, pad: pad.id, slot: { kind: 'live' } });
     const mine = ++this.spawnSeq;
     this.spawning = true;
     this.launching = answer;

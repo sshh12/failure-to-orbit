@@ -107,6 +107,7 @@ import {
   type TimeView,
   type UniverseRules,
 } from '../contracts/net';
+import { DEFAULT_ACCESS } from '../contracts/things';
 import type { ClientStores, LaunchQueueEntry, LocalSession, SeatResult, SessionDebug, Store, UniverseCommands } from '../contracts/session';
 import type {
   BodySnapshot,
@@ -570,6 +571,7 @@ export class FakeSession implements LocalSession {
       },
       toggleLights: () => ((this.lightsOn = !this.lightsOn), ok()),
       setFineControl: (on) => ((this.fineControl = on), ok()),
+      armTower: () => ok(),
       setNavballMode: (mode) => {
         if (mode === 'target' && (this.target === null || this.target.kind === 'body')) return needsTarget;
         this.navballMode = mode;
@@ -660,9 +662,7 @@ export class FakeSession implements LocalSession {
       rename: () => Promise.resolve(refused('rename a craft')),
       abandon: () => Promise.resolve(refused('abandon a craft')),
       prepare: () => Promise.resolve(refused('stand a vehicle ready')),
-      crew: () => Promise.resolve(refused('have a crew')),
-      give: () => Promise.resolve(refused('give a craft away')),
-      quick: () => undefined,
+      setAccess: () => Promise.resolve(refused('lend a craft')),
     });
   }
 
@@ -2221,6 +2221,7 @@ export class FakeSession implements LocalSession {
         liftoffTick: active.situation === 'prelaunch' ? null : myTick - Math.round(s.readouts.met * TICKS_PER_SECOND),
         padUntilTick: null,
         damaged: null,
+        access: DEFAULT_ACCESS,
       },
     ];
     // The assembly panel: the craft in the order of their seniority (the snapshot's), each with the ports its

@@ -43,7 +43,7 @@ import { type PartRuntime, structureOf, type StepResult, type Vessel } from '../
 import { partDir, partPoint } from '../vessel/geometry';
 import { findPart, findPartByKey } from '../vessel/ids';
 import { partDryMass } from '../vessel/massProps';
-import type { Probe } from '../vessel/structure';
+import type { Probe, Structure } from '../vessel/structure';
 import { type ColliderSet, colliderSet, collidersOf, newRelPose, relPoseOf, walkPairs } from '../vessel/collide/colliders';
 import { eachTouch } from '../vessel/collide/vessels';
 import { struckFixed, type Collided } from './breakage';
@@ -62,6 +62,8 @@ import { type Grounds, SUPPORT_GAP, SUPPORT_LEAN } from './supports';
 const TOUCH = 0.1;
 /** Within this of what it covers in the step a craft has the deck under its feet asked for, m. */
 const SIGHT = 1;
+/** More than the rounding of a distance, m. */
+const SURELY = 1e-3;
 /** So far beneath a craft a deck is the floor it comes down to, m. */
 const BENEATH = 50;
 /** Of a craft's whole ball over a deck: nearer than this its lowest point says how high it is, m. */
@@ -206,7 +208,12 @@ export function tiedTo(island: IslandImpl, v: Vessel, carrier: Rec): boolean {
  * A piece of wreckage carries nobody by itself: a page is told of one only when it is metres off (`contactDue`), so what meets it
  * there would meet it in the wrong place. Contacts with it are solved as those of two pieces are, by the server.
  */
-const carries = (v: Vessel): boolean => !(v.crafts.length === 1 && v.crafts[0]!.parent !== null && isDebris(v));
+function carries(v: Vessel): boolean {
+  if (v.crafts.length !== 1 || v.crafts[0]!.parent === null) return true;
+  // (Asked of everybody for everybody: by its build most wreckage is known for what it is without a look at its parts.)
+  const isBare = (v.struct as Structure | null)?.bare === true && v.links.length === 0;
+  return !isBare && !isDebris(v);
+}
 
 /** It is held on the body, and no blow wakes it. (What sleeps or lies moored wakes, and is felt with the craft that woke it.) */
 export function firm(v: Vessel): boolean {
@@ -446,16 +453,25 @@ function decksNear(island: IslandImpl, rec: Rec, twin: boolean): Under[] {
   const { heavyRatio } = island.deps.rules.support;
   if (v.hold !== null || v.parts.length === 0 || island.reference !== null || island.hook !== island.pass || !(most > 0)) return NONE;
   const onFeet = onLegs(v);
-  if (!onFeet && !(nominalMass(v) * heavyRatio < most)) return NONE;
+  const heavy = nominalMass(v) * heavyRatio;
+  if (!onFeet && !(heavy < most)) return NONE;
+  const own = radiusOf(v);
   let out: Under[] | null = null;
   for (const other of island.active) {
-    if (other === rec || other.tier !== 'full' || other.removed || other.vessel.id === v.id || other.vessel.parts.length === 0) continue;
+    const o = other.vessel;
+    if (other === rec || other.tier !== 'full' || other.removed || o.id === v.id || o.parts.length === 0) continue;
+    // (After a collision everybody asks a hundred others, twice a tick: nearly all are turned away here, or by how far off they are.)
+    if (!firm(o) && !(carries(o) && (onFeet || heavy < nominalMass(o)))) continue;
     const at = startOf(island, other);
     if (at === null) continue;
     const d = v3.sub(v.r, at.o);
+    const far = Math.sqrt(v3.lenSq(d));
+    const balls = own + radiusOf(o);
+    // (A point that turns with it goes no faster than this.)
+    if (far > balls + 2 * (Math.sqrt(v3.lenSq(v3.sub(v.v, at.v))) + Math.sqrt(v3.lenSq(at.w)) * far) * PHYSICS_DT + SIGHT + SURELY) continue;
     const u = v3.sub(v.v, v3.add(at.v, v3.cross(quat.rotate(at.r, at.w), d)));
-    if (v3.len(d) > radiusOf(v) + radiusOf(other.vessel) + 2 * v3.len(u) * PHYSICS_DT + SIGHT) continue;
-    const { a, b } = orderedPair(v.id, other.vessel.id);
+    if (v3.len(d) > balls + 2 * v3.len(u) * PHYSICS_DT + SIGHT) continue;
+    const { a, b } = orderedPair(v.id, o.id);
     if (exempt(island, a, b) || island.captures.some((c) => c.a === a && c.b === b)) continue;
     const way = wayOf(island, rec, other, onFeet, twin);
     if (way !== null) (out ??= []).push({ rec: other, at, u, way });
@@ -727,10 +743,11 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
     const most = 2 * (v3.len(d.u) + turning * radiusOf(v)) * PHYSICS_DT + TOUCH;
     relPoseOf(m, mat3.fromQuat(d.at.r), d.at.o.x - v.r.x, d.at.o.y - v.r.y, d.at.o.z - v.r.z, pose);
+    // (Whether it is in sight, and whether it may touch: no more is asked, so nothing farther than that is measured.)
     let gap = Infinity;
     walkPairs(own, set, pose, most + sight, (h) => {
       gap = Math.min(gap, h.dist);
-      return Math.min(gap, most + sight);
+      return gap <= most ? -Infinity : most;
     });
     const stand = standOf(island, d.rec);
     // (The solids of a vessel are those that stay where they are in it: a lift is known by its floor alone.)
@@ -893,10 +910,15 @@ export interface Floor {
 const refOf = (v: Vessel, part: number): Floor['frame'] => ({ kind: 'part', craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 
 /** Nothing that acts on it alone bears it up: no water, no ground, no engine, no air. What touches it falls with it, and does not rest on it. */
-function falls(island: IslandImpl, v: Vessel): boolean {
+function falls(island: IslandImpl, v: Vessel, rider: string | null = null): boolean {
   if (v.hold !== null || v.contact.waterSubmersion > 0) return false;
   const st = structureOf(v);
   if (st.probes.some((p) => p.s.inContact) || st.feet.some((p) => p.s.inContact)) return false;
+  // (Nor does it bear whoever is only parting from it: the halves of a ship that broke in the air have landed on nothing.)
+  if (rider !== null) {
+    const { a, b } = orderedPair(v.id, rider);
+    if (exempt(island, a, b)) return true;
+  }
   const weight = (v.mp.mass * island.frames.base(island.bodyId).info.mu) / v3.lenSq(v.r);
   return !(v.thrust + v3.len(v.aero.force) > LEAST_PRESS * weight);
 }
@@ -967,7 +989,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const p = group[best]!;
     const under = of(best, [...way, k]);
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = resting(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
+    const mine = resting(best) || (under === null && falls(island, p.vessel, v.id)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };

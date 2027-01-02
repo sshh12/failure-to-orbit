@@ -1,7 +1,7 @@
 import type { Access, LinkJoin, Linear, Owned } from './assembly';
 import type { BodyId, ResourceId, VehicleId } from './defs';
 import type { LendPolicy } from './net';
-import type { AccountId, CraftId, OwnerId, PartKey, PrincipalId, SettlementId } from './ids';
+import type { CraftId, PartKey, PrincipalId, SettlementId } from './ids';
 import type { QuatTuple } from '../math/quat';
 import type { Vec3Tuple } from '../math/vec3';
 
@@ -50,8 +50,6 @@ export interface CraftDoc extends Owned {
   /** A player's own design, whole (`VehicleDef` JSON), when `vehicle` is not in the library. */
   design?: unknown;
   name: string;
-  /** Whose quota it counts for, whoever owns it now. Null: the world's. */
-  placedBy: AccountId | null;
   parent: CraftId | null;
   root: string;
   solo?: string;
@@ -137,7 +135,7 @@ export interface SettlementState {
  * found: `at` is the id of a measured site of the plan, a place, or null: the plan's first site that is free, or its orbit.
  */
 export type SettlementAsk =
-  | { op: 'found'; plan: string | null; at: string | { body: BodyId; lat: number; lon: number; heading: number } | null; name: string; owner: OwnerId }
+  | { op: 'found'; plan: string | null; at: string | { body: BodyId; lat: number; lon: number; heading: number } | null; name: string }
   /** A vessel at rest, nobody aboard, becomes one module per craft, its links become links. */
   | { op: 'anchor'; vesselId: string; settlement: SettlementId | null; slot: string | null; name?: string }
   /** Faces within 0.05 m and 1 degree: mated. Inside what one port's `flex` reaches: flex. */
@@ -145,7 +143,7 @@ export type SettlementAsk =
   | { op: 'part'; a: PartKey; b: PartKey }
   /** A module becomes a vessel at the live tick; its links are cut. */
   | { op: 'lift'; craft: CraftId }
-  | { op: 'edit'; craft: CraftId | null; name?: string; access?: Access; owner?: OwnerId }
+  | { op: 'edit'; craft: CraftId | null; name?: string; access?: Access }
   | { op: 'claimSlot'; slot: string }
   /** Orbit only: this craft, on the plan's orbit, is what the slot asks for. The only way into a slot without `join`. */
   | { op: 'fill'; slot: string; craft: CraftId };
@@ -178,10 +176,10 @@ export interface SettlementChange {
   link?: LinkDoc[];
   cut?: [PartKey, PartKey][];
   /** `damage`: of the part, or of one `zone` of it; the new amount, not what was added. */
-  set?: { craft: CraftId; part?: string; zone?: string; name?: string; access?: Access; owner?: OwnerId; damage?: number; gone?: true }[];
+  set?: { craft: CraftId; part?: string; zone?: string; name?: string; access?: Access; damage?: number; gone?: true }[];
   claims?: SettlementDoc['claims'];
   filled?: Record<string, CraftId>;
-  doc?: { name?: string; access?: Access; owner?: OwnerId };
+  doc?: { name?: string; access?: Access };
 }
 
 /** data/defs/settlements/<id>.json: a settlement of the world, as an author writes it: metres east, north, up of an origin. The loader makes the document (owner #world, revision 0). */

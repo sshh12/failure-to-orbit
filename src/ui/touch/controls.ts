@@ -8,8 +8,6 @@ import type { PlacedItem } from './place';
 export interface LeverView {
   asked: number;
   applied: number | null;
-  /** Where whoever shows the way wants it; null: it may stand as it does. */
-  wanted?: number | null;
   /** Somebody else has it: the assist or a plan. */
   other: boolean;
 }
@@ -146,27 +144,21 @@ function springLever(p: PlacedItem): Control {
 function lever(p: PlacedItem): Control {
   const bar = el('i', 'g-bar');
   const ask = el('i', 'g-ask');
-  const want = el('i', 'g-want', [], { 'data-testid': 'glass-want' });
   const number = new TextSlot('');
-  const b = base(p, 'lever', [bar, ask, want, word(p.label), el('b', 'g-n', [number.node])]);
+  const b = base(p, 'lever', [bar, ask, word(p.label), el('b', 'g-n', [number.node])]);
   const other = classFlag(b.root, 'other');
   const barAt = styleSlot(bar, 'transform');
   const askAt = styleSlot(ask, 'transform');
-  const wantAt = styleSlot(want, 'transform');
-  const wantShown = hiddenFlag(want);
-  wantShown.set(false);
   return {
     root: b.root,
     place: b.place,
     draw(v) {
-      const { asked, applied, wanted, other: elsewhere }: LeverView = v.lever ?? { asked: 0, applied: null, other: false };
+      const { asked, applied, other: elsewhere }: LeverView = v.lever ?? { asked: 0, applied: null, other: false };
       b.flags.held.set(false);
       b.flags.lead.set(v.lead);
       other.set(elsewhere);
-      wantShown.set(wanted != null);
       barAt(`scaleY(${Math.max(0, Math.min(1, applied ?? asked)).toFixed(3)})`);
       askAt(`translateY(${((1 - Math.max(0, Math.min(1, asked))) * 100).toFixed(1)}%)`);
-      if (wanted != null) wantAt(`translateY(${((1 - Math.max(0, Math.min(1, wanted))) * 100).toFixed(1)}%)`);
       number.set(`${Math.round(asked * 100)}`);
     },
   };

@@ -262,6 +262,7 @@ async function buildGame(deps: GameDeps, slots: GameSlots, onSession: (session: 
 
     g.begin?.present(f);
     g.embodiment?.view(f);
+    g.goalDesk?.view();
     timings.mark('views');
     g.embodiment?.frame(f);
     g.hud?.frame(f);

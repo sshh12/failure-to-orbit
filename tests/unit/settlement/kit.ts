@@ -7,7 +7,6 @@ import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { TownPlan } from '@/core/contracts/townPlan';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3Tuple } from '@/core/math/vec3';
-import { crewView } from '@/core/rights';
 import type { DocumentOf } from '@/sim/settlement/anchor';
 import type { Makers } from '@/sim/settlement/build';
 import type { Facts } from '@/sim/settlement/ops';
@@ -123,7 +122,7 @@ export const documentOf: DocumentOf = (vessel, i) => {
     });
     if (Object.keys(state).length > 0) parts[p.instanceId] = { state };
   }
-  return { craft: c.craftId, vehicle: c.vehicleId, name: c.name, owner: c.ownerId, access: DEFAULT_ACCESS.structure, placedBy: c.ownerId, parent: c.parent, root: c.root, ...(c.solo !== undefined ? { solo: c.solo } : {}), nextStage: c.nextStage, parts };
+  return { craft: c.craftId, vehicle: c.vehicleId, name: c.name, owner: c.ownerId, access: DEFAULT_ACCESS, parent: c.parent, root: c.root, ...(c.solo !== undefined ? { solo: c.solo } : {}), nextStage: c.nextStage, parts };
 };
 
 // ----------------------------------------------------------------------------------------------------------- places
@@ -131,7 +130,7 @@ export const documentOf: DocumentOf = (vessel, i) => {
 /** A module of a class with its jacks `out` m out, standing nowhere yet. */
 export function moduleOfClass(cls: string, craft: string, owner: string, jacks: readonly number[] = []): SettlementModule {
   const state = Object.fromEntries(jacks.map((q, i) => [`jack-${i}`, stoodAt(q)]));
-  return { craft, vehicle: cls, name: craft, owner, access: DEFAULT_ACCESS.structure, placedBy: owner, parent: null, root: 'hull', nextStage: 0, parts: jacks.length > 0 ? { hull: { state } } : {}, p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
+  return { craft, vehicle: cls, name: craft, owner, access: DEFAULT_ACCESS, parent: null, root: 'hull', nextStage: 0, parts: jacks.length > 0 ? { hull: { state } } : {}, p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
 }
 
 /** Rolling ground: `relief` m between its lowest and highest, in waves of 31 and 41 m. */
@@ -142,13 +141,11 @@ export function rolling(relief: number, phase: number): Ground {
   };
 }
 
-export const CREW = crewView([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
-const NAMES: Record<string, string> = { ann: 'Ann', ben: 'Ben', eve: 'Eve', crew: 'Moon Crew', '#world': 'the world' };
+const NAMES: Record<string, string> = { ann: 'Ann', ben: 'Ben', eve: 'Eve', '#world': 'the world' };
 
 export const factsFor = (account: string, plan: TownPlan | null, make: Makers, more: Partial<Facts> = {}): Facts => ({
   by: account,
   account,
-  crews: CREW,
   upMs: 0,
   live: true,
   plan,
@@ -168,7 +165,7 @@ export const factsFor = (account: string, plan: TownPlan | null, make: Makers, m
 export function townOf(plan: TownPlan, more: Partial<SettlementDoc> = {}): SettlementDoc {
   const s = plan.sites[0];
   const deg = Math.PI / 180;
-  return { format: 1, id: 'town', name: 'First Light', body: s?.body ?? plan.orbit!.body, revision: 1, plan: plan.id, site: s ? { id: s.id, lat: s.lat * deg, lon: s.lon * deg, heading: s.headingDeg * deg } : null, owner: 'crew', access: DEFAULT_ACCESS.structure, modules: [], links: [], claims: [], ...(s ? {} : { filled: {} }), ...more };
+  return { format: 1, id: 'town', name: 'First Light', body: s?.body ?? plan.orbit!.body, revision: 1, plan: plan.id, site: s ? { id: s.id, lat: s.lat * deg, lon: s.lon * deg, heading: s.headingDeg * deg } : null, owner: 'ann', access: DEFAULT_ACCESS, modules: [], links: [], claims: [], ...(s ? {} : { filled: {} }), ...more };
 }
 
 /** A fixed run of numbers in [0, 1). */

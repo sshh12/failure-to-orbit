@@ -38,7 +38,7 @@ export interface ShellState {
   /** Why the transit or the flight began: a new launch or the resume of a ship. */
   entry: 'launch' | 'resume' | 'place';
   /**
-   * What holds the menu, or null: a MODAL card (the recovery code being created and shown, a confirmation, the
+   * What holds the menu, or null: a MODAL card (a callsign being made, a confirmation, the
    * pad that is ready, the explanation of a flight the host ended). While it is set no event applies but its own
    * release and the side states: no tab, no back, no launch can leave the card.
    */
@@ -112,7 +112,8 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
     case 'launch':
       return state.main === 'hub' ? at({ main: 'deploy', step: 'vehicle', overlay: null, entry: 'launch' }) : null;
     case 'resume':
-      return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
+      // (From a pad's row the player boards the craft that stands ready there.)
+      return state.main === 'hub' || (state.main === 'deploy' && state.step === 'pad') ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
     case 'comeIn':
       return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'place' }) : null;
     case 'step':

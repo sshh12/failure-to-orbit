@@ -16,11 +16,10 @@ export { leaveOutcome, shouldGuardUnload, standsOnItsPad, type LeaveOutcome } fr
 export { LINK_DOT_CLASS, linkReachable, linkTone, linkWords, type LinkTone } from './link';
 export { formatSolarClock, solarViewAt, type SolarView } from './solar';
 export { creditEntries } from './screensMore';
-export { sitesIn } from './friend';
+export { sitesIn } from './pads';
 export { menuLibraryOf, type MenuLibrary, type MenuVehicle } from './library';
 export { offeredVehicles, type ModalSpec } from './screens';
-export { recoverCard } from './settingsScreen';
 export { pageStorage } from './prefs';
-export { identityLocked, needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';
+export { needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';
 export { loadShellFonts, scrimRectsOf, SCRIM_SLOTS, SHELL_COLORS, SHELL_FONTS, type ScrimRect } from './dom/kit';
 export type { NumberFormat } from './format';

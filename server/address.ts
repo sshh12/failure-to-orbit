@@ -1,5 +1,5 @@
 /**
- * WHOSE ADDRESS A LIMIT IS COUNTED ON. Every per-address limit (accounts and recovery codes an hour, the byte
+ * WHOSE ADDRESS A LIMIT IS COUNTED ON. Every per-address limit (accounts an hour, the byte
  * windows) is as good as the address it is counted on, and a forwarding header is the sender's own text unless the
  * peer that hands the request over is a proxy this deployment names: SO A HEADER IS BELIEVED ONLY WHEN THE SOCKET'S
  * PEER IS A TRUSTED PROXY (`TRUSTED_PROXIES`: addresses and CIDR blocks, comma-separated, or `edge`; default none,

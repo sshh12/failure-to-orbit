@@ -1,11 +1,12 @@
 /** A driver's late input: the car goes as if it had come in time, or as if nothing could be done about it, and nothing between. */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { ModuleDef } from '@/core/contracts/modules';
 import { stepsOf } from '@/core/controls/bind';
 import { controlProfiles } from '@/sim/control/stations';
+import { kindOf } from '@/sim/modules';
 import { type AdvanceReport, decodeIsland, type InputReceipt, type Island, type IslandInput } from '@/sim/island';
 import { box, type BoxKind, DECK, DECK_TOP, floatingHull, hullOf, seenFrom, yardSetup } from '../docking/stacks';
 import { form } from '../support/scene';
@@ -159,7 +160,7 @@ describe('what came late would have run the car into something', () => {
   }
 
   /** A jeep at speed on a ship with a screen across her deck, `wall` along it; null: none. The driver brakes, and did not: that word comes late, in time, or as said now. */
-  function run({ car, rack = false, screen }: Yard, wall: number | null, word: 'late' | 'inTime' | 'now') {
+  function run({ car, rack = false, screen }: Yard, wall: number | null, word: 'late' | 'inTime' | 'now', ticks = LATE) {
     const size: BoxKind['size'] = [30, 4, 10];
     const jeep = lib.parts['jeep']!;
     const kinds: Record<string, BoxKind> = {
@@ -190,10 +191,15 @@ describe('what came late would have run the car into something', () => {
     say(at, -1, 1e6);
     if (word === 'inTime') say(at, 1, 1e6 + 1);
     const events: string[] = [];
-    for (let i = 0; i < LATE; i++) for (const e of island.step().events) events.push(e.type);
+    let broken = 0;
+    for (let i = 0; i < ticks; i++) {
+      const report = island.step();
+      for (const e of report.events) events.push(e.type);
+      broken += report.broken?.length ?? 0;
+    }
     const receipt = word === 'inTime' ? null : say(word === 'late' ? at : island.tick, 1, 1e6 + 1);
     const parts = (id: string): number => island.member(id)?.vessel.parts.length ?? 0;
-    return { island, events, receipt, at, parts };
+    return { island, events, broken, receipt, at, parts };
   }
 
   it.each<[string, Yard, { car: number; hull: number }, { car: number; hull: number }]>([
@@ -216,6 +222,23 @@ describe('what came late would have run the car into something', () => {
     expect(Buffer.compare(late.island.encode(), now.island.encode())).toBe(0);
     for (let i = 0; i < 120; i++) expect(late.island.step()).toEqual(now.island.step());
     expect(late.island.hash()).toBe(now.island.hash());
+  });
+
+  it.each([8, LATE])('the car would have come to numbers no car can have: nothing of that has happened, and the word, %d ticks late, counts from when it comes', (ticks) => {
+    const yard: Yard = { screen: 1e6 };
+    const wheels = kindOf('wheels');
+    const { update } = wheels;
+    // (With the throttle open what is left in the tank is no number, and so neither is the mass of the car.)
+    vi.spyOn(wheels, 'update').mockImplementation(function (this: unknown, c, def, state) {
+      if (c.input('throttle') > 0) c.vessel.parts[0]!.resources[0] = NaN;
+      return update!.call(this, c, def, state);
+    });
+    onTestFinished(() => void vi.restoreAllMocks());
+    expect(run(yard, null, 'inTime', ticks).broken).toBeGreaterThan(0);
+    const [now, late] = [run(yard, null, 'now', ticks), run(yard, null, 'late', ticks)];
+    expect(late.broken).toBe(0);
+    expect(late.receipt).toEqual({ appliedTick: late.at + ticks, accepted: true });
+    expect(Buffer.compare(late.island.encode(), now.island.encode())).toBe(0);
   });
 });
 

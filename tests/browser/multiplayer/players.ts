@@ -116,15 +116,11 @@ export async function inFlight(p: Player): Promise<void> {
   p.vesselId = f.mine!;
 }
 
-/** Leave the flight by its open menu. The recovery code that is offered after the first one is put off. */
+/** Leave the flight by its open menu. */
 export async function leave({ page }: Player): Promise<void> {
   await press(page, 'fm-leave');
   await waitMain(page, 'hub');
   await settle(page, 6);
-  if ((await hooks(page)).modal !== 'offerCode') return;
-  await saveScreenshot(page, SHOTS, 'recovery-code-offered');
-  await page.waitForFunction(() => window.__menu!.hooks()['modalReady']);
-  await press(page, 'modal-secondary');
 }
 
 /** From the menu's hub to My Ships. */

@@ -1,6 +1,5 @@
 /** Two friends in one universe, over the shard's core in process (./rig.ts): what each of them sees and hears of the other. */
 import { describe, expect, it } from 'vitest';
-import { QUICK_PHRASES } from '@/core/contracts/net';
 import type { ServerMessage } from '@/core/contracts/wire';
 import { makeRig, type Rig } from './rig';
 import { input, launch, levers, press } from '../../support/words';
@@ -54,26 +53,6 @@ describe('two friends in one universe', () => {
       expect(sets.slice(from).filter((s) => !s.has(other)).length, `updates of pilot ${n} without the other ship`).toBe(0);
     }
   }, 120_000);
-
-  it('a phrase reaches everybody online and its sender, or the one pilot it is for; one that is no phrase reaches nobody', async () => {
-    const rig = await makeRig(null);
-    for (const n of [1, 2, 3]) rig.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `PILOT-${n}`, token: `tok-${n}`, resume: false });
-    await rig.run(0.2);
-    const said = (n: number): string[] =>
-      (rig.messages.get(n) ?? []).flatMap((m) => (m.type === 'feed' ? m.events.filter((e) => e.kind === 'quick').map((e) => `${e.callsigns.join()}: ${e.text}`) : []));
-    rig.client(1, { type: 'quick', phrase: 'hello', toAccountId: null });
-    rig.client(1, { type: 'quick', phrase: 'buy-at-example.com', toAccountId: null });
-    rig.client(1, { type: 'quick', phrase: 'constructor', toAccountId: null });
-    await rig.run(0.2);
-    for (const n of [1, 2, 3]) expect(said(n)).toEqual([`PILOT-1: ${QUICK_PHRASES.hello}`]);
-    rig.client(2, { type: 'quick', phrase: 'dock', toAccountId: 'acc-1' });
-    rig.client(3, { type: 'quick', phrase: 'dock', toAccountId: 'acc-9' });
-    await rig.run(0.2);
-    expect(said(1)).toEqual([`PILOT-1: ${QUICK_PHRASES.hello}`, `PILOT-2: ${QUICK_PHRASES.dock}`]);
-    expect(said(2)).toEqual(said(1));
-    expect(said(3)).toEqual([`PILOT-1: ${QUICK_PHRASES.hello}`]);
-    expect(rig.messages.get(3)!.some((m) => m.type === 'notice' && m.text === 'That pilot is not online.')).toBe(true);
-  }, 60_000);
 
   it('after a restart a pilot who was burning is waited for, ten seconds at most; then everybody flies, her ship too, and she finds it there', async () => {
     const a = await makeRig(null);

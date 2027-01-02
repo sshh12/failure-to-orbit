@@ -1,7 +1,7 @@
 /** Up, from the ground or from the middle of a climb, to an orbit that lasts. */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, LegModel, LegOutput, PlanState, PlanView, PlanWorld } from '@/core/contracts/plan';
-import { clamp, DEG } from '@/core/math/scalar';
+import { bendingAngle, clamp, DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { atmosphereFunction, type BodyInfo, type BodySystem } from '@/sim/bodies';
@@ -224,7 +224,7 @@ function flyAhead(s0: PlanState, { aim, globe, craft }: ClimbParams, noise?: () 
     const wind = v3.sub(s.v, v3.cross(globe.spin, s.r));
     const speed = v3.len(wind);
     const density = densityAt(globe.air, height - globe.sea);
-    if (0.5 * density * speed * speed * v3.angle(nose, wind) > BEARS * look.load && speed > 1) return done('broken');
+    if (0.5 * density * speed * speed * bendingAngle(v3.angle(nose, wind)) > BEARS * look.load && speed > 1) return done('broken');
     if (speed > BURNS_FROM && density * Math.pow(speed, 6) > BURNS_UP) return done('burnt');
     const dt = order.rest > 2 * COASTS && density === 0 ? COASTS : density > 1e-5 || s.landed ? IN_AIR : ABOVE;
 
@@ -390,7 +390,6 @@ class Flight {
     const { pitch, yaw, roll } = free ? { pitch: 0, yaw: 0, roll: 0 } : this.stick.update(s.q, s.w, order.nose, order.dorsal, dt > 1 ? 0 : dt);
     Object.assign(out.channels, { throttle: over ? 0 : order.lever, pitch, yaw, roll });
     if (free) this.stick.reset();
-    else out.aims = { axis: v3.toTuple(NOSE), dir: v3.toTuple(order.nose) };
     if (order.rest > WORTH_SKIPPING && this.waits(order, look)) out.time = { kind: 'jump', tick: s.tick + Math.floor((order.rest - BEFORE) * TICKS_PER_SECOND) };
     this.last = t;
     if (order.end === 'lost') return 'done';

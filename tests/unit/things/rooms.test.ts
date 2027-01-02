@@ -225,7 +225,7 @@ describe('a town of these modules', () => {
   const JACKS = ['jack-a-l', 'jack-a-r', 'jack-b-l', 'jack-b-r'];
   const vehicleOf = (slot: string, cls: string): string | null => (cls === 'node' ? NODE : (ROOMS.find((id) => id === `module-${slot.replace(/-\d+$/, '')}`) ?? null));
   const module = (vehicle: string, slot: string, jacks: readonly number[]): SettlementModule => ({
-    ...moduleOfClass(vehicle, slot, 'crew'),
+    ...moduleOfClass(vehicle, slot, 'ann'),
     slot,
     parts: { hull: { state: { swing: { q: 1 }, ...Object.fromEntries(jacks.map((q, i) => [JACKS[i]!, { q }])) } } },
   });

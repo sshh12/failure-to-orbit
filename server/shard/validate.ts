@@ -20,7 +20,6 @@
  * against the product's isolate.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import { QUICK_PHRASES } from '@/core/contracts/net';
 import type { EnterRequest, LoadRequest } from '@/core/contracts/things';
 import type { ClientMessage, ManageMessage } from '@/core/contracts/wire';
 
@@ -50,7 +49,7 @@ const whole = (x: number): boolean => Number.isSafeInteger(x);
 export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMap<string, unknown>): string | null {
   switch (m.type) {
     case 'enter':
-      return enterRefusal(m.request, defs, clocks);
+      return enterRefusal(m.request, defs);
     case 'manage':
       return manageRefusal(m.ask, defs);
     case 'subscribe': {
@@ -86,8 +85,6 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
       if (frame.kind !== 'part' && !own(defs.bodies, frame.body)) return `No such body: ${frame.body}`;
       return [...pos, ...vel].every((x) => Math.abs(x) <= FARTHEST) ? null : 'The view is at no place';
     }
-    case 'quick':
-      return own(QUICK_PHRASES, m.phrase) === undefined ? 'No such phrase' : null;
     case 'resync':
       return whole(m.island) && whole(m.epoch) ? null : 'No such island';
     default:
@@ -101,19 +98,17 @@ const isName = (x: unknown): boolean => typeof x === 'string' && x !== '' && x.l
 
 
 /** Where somebody asks to be, by the names in it (`refusalOf`). What a person or a craft is called is asked of the directory, which looks it up in a Map. */
-function enterRefusal(r: EnterRequest, defs: DefLibrary, clocks: ReadonlyMap<string, unknown>): string | null {
+function enterRefusal(r: EnterRequest, defs: DefLibrary): string | null {
   if (r.kind === 'last') return null;
   // (One that waits for its ship is known all the same: another stands in for it.)
   if (r.kind === 'place') return defs.world && (own(defs.world.places, r.place) ?? own(defs.world.waiting, r.place)) !== undefined ? null : `No such place: ${r.place}`;
   if (r.kind === 'beside') return isName(r.account) ? null : 'The request names nobody';
   if (r.kind === 'station') return isName(r.craft) && (r.station === undefined || isName(r.station)) ? null : 'The request names no station';
-  if (r.owner !== undefined && !isName(r.owner)) return 'The launch names no owner';
   const site = own(defs.sites, r.site);
   if (!site) return `No such site: ${r.site}`;
   if (r.pad !== null && !padsOf(site).some((p) => p.id === r.pad)) return `No such pad at ${site.id}: ${r.pad}`;
   if (!own(defs.vehicles, r.vehicle)) return `No such vehicle: ${r.vehicle}`;
   if (r.slot.kind === 'cohort' && !whole(r.slot.tick)) return 'The launch slot names no tick';
-  if (r.slot.kind === 'clock' && !clocks.has(r.slot.clockId)) return `No such clock: ${r.slot.clockId}`;
   // (Every player reads it: in the list of pilots, over the ship, in the news.)
   return shipNameRefusal(r.name) ?? loadRefusal(r.load ?? [], defs);
 }
@@ -134,15 +129,11 @@ function manageRefusal(ask: ManageMessage['ask'], defs: DefLibrary): string | nu
     case 'settlement':
       return null;
     case 'thing':
-      if (!isName(ask.craft) || (ask.owner !== undefined && !isName(ask.owner))) return 'The request names no craft';
+      if (!isName(ask.craft)) return 'The request names no craft';
       return ask.name === undefined ? null : shipNameRefusal(ask.name);
     case 'claim':
     case 'scrap':
       return isName(ask.craft) ? null : 'The request names no craft';
-    case 'crew':
-      if (ask.crew !== null && !isName(ask.crew)) return 'The request names no crew';
-      if ([ask.invite, ask.remove, ask.lead].some((a) => a !== undefined && !isName(a))) return 'The request names nobody';
-      return ask.name === undefined ? null : shipNameRefusal(ask.name);
     case 'prepare':
   }
   if (!own(defs.vehicles, ask.vehicle)) return `No such vehicle: ${ask.vehicle}`;

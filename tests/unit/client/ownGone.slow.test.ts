@@ -21,7 +21,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
+import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
+import { quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { stateBodyOf } from '../../net/client/harness/reversalRuns';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
 
@@ -165,6 +168,23 @@ for (const scene of ['alone', 'breakup'] as const) {
         if (scene === 'alone') expect(s.netStats().resyncsAsked, line).toBe(0);
         expect(s.stores.link.get().state, line).toBe('online');
       });
+
+      it('the world goes on about the place: its clock runs with the server\'s, and the view stays over the ground the craft fell on', async () => {
+        const s = g.bot.session;
+        const look = (): { ut: number; server: number; over: Vec3 } => {
+          const snap = s.peek();
+          const wreck = snap.vessels.find((v) => v.id === snap.followedVesselId)!;
+          const body = snap.bodies.find((b) => b.id === wreck.bodyId)!;
+          return { ut: snap.simUt, server: g.world.server.u.liveTick() / TICKS_PER_SECOND, over: quat.rotateInv(body.qFixedToRoot, v3.sub(wreck.rRoot, body.rRoot)) };
+        };
+        const before = look();
+        await g.world.run(5);
+        const after = look();
+        expect(after.server - before.server).toBeGreaterThan(4.9);
+        expect(Math.abs(after.ut - before.ut - (after.server - before.server))).toBeLessThan(0.2);
+        expect(Math.abs(after.ut - after.server)).toBeLessThan(0.5);
+        expect(v3.dist(after.over, before.over)).toBeLessThan(0.1);
+      }, 120_000);
 
       it('levers and seat commands go to nobody, and every frame goes on without a throw', async () => {
         const s = g.bot.session;

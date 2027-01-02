@@ -13,7 +13,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type ClockMessage, type ClockState, type CommandResultMessage, type FeedEvent, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type ClockMessage, type ClockState, type CommandResultMessage, type FeedEvent, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core/contracts/universe';
 import type { View } from '@/core/contracts/view';
@@ -39,7 +39,7 @@ import { restoreUniverse, Universe } from '@/universe/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { CensusAnswer, FromShard, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
 import type { ClosingMark } from './closing';
-import { CrewsOut } from './out/crews';
+import { ThingsOut } from './out/things';
 import { DocumentsOut } from './out/documents';
 import type { KeyMembers } from './out/island';
 import type { ShardSession } from './out/out';
@@ -208,7 +208,7 @@ export interface DirectoryDoor {
   enter(accountId: string, request: WayIn, padReady?: boolean): EnteredMessage['result'] | AwaitGround | AwaitPad;
   leave(accountId: string): { ok: boolean; reason?: string };
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
-  /** Whose a thing is, who may use it, who is in a crew. */
+  /** Whose a thing is, and who may use it. */
   manage(accountId: string, ask: OwnerAsk): Edited;
   /** Where a session looks from: nothing of the world's comes or goes there. */
   looks(session: number, view: View): void;
@@ -224,8 +224,6 @@ export interface DirectoryDoor {
   flownTo(accountId: string): void;
   subscribe(session: number, change: { relevantDistance?: number }): void;
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void;
-  /** A phrase of `QUICK_PHRASES`, to one pilot or to everybody online (null). */
-  quick(session: number, phrase: string, toAccountId: string | null): void;
 
   /** `materialise`: a craft id of the directory's sequence, and the row standing where the craft that was built for it does. */
   craftId(vehicleId: string): string;
@@ -310,7 +308,7 @@ export class DirectoryCore implements DirectoryDoor {
   private docs: DirectoryDocuments | null = null;
   private documentsOut!: DocumentsOut;
   private peopleOut!: PeopleOut;
-  private crewsOut!: CrewsOut;
+  private thingsOut!: ThingsOut;
   /** Up-time the world's things were last looked after. (A process that has just started does it first.) */
   private tendedAt = -Infinity;
   private readonly joined = new TakeJoin();
@@ -336,7 +334,7 @@ export class DirectoryCore implements DirectoryDoor {
   private book: CensusBook | null = null;
   /** The newest lines of the feed, oldest first, whoever was there to be told: `live.json`'s ticker. */
   private readonly ticker: FeedEvent[] = [];
-  /** How many quick phrases were said and news told (a line's id is made of it). */
+  /** How many news were told (a line's id is made of it). */
   private said = 0;
   /** Who is online, as the last look found them, and what is told of it. */
   private pilots: { atUp: number; facts: PilotFacts[] } = { atUp: -Infinity, facts: [] };
@@ -423,7 +421,7 @@ export class DirectoryCore implements DirectoryDoor {
     const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true, vehicleFacts: this.deps.vehicleFacts, ground: this.deps.ground };
     this.universe = this.stored ? restoreUniverse(deps, this.stored) : new Universe(deps);
     for (const table of OWN_DOCUMENTS) {
-      const read: ReadonlyMap<string, unknown> = { person: this.u.persons, crew: this.u.crewBook, rosterSlot: this.u.slots, booking: this.u.booked }[table];
+      const read: ReadonlyMap<string, unknown> = { person: this.u.persons, rosterSlot: this.u.slots, booking: this.u.booked }[table];
       const lost = [...(this.stored?.rows.get(table)?.keys() ?? [])].filter((id) => !read.has(id));
       if (lost.length > 0) this.deps.log('document-unread', { table, keys: lost.slice(0, 20), count: lost.length });
     }
@@ -438,7 +436,7 @@ export class DirectoryCore implements DirectoryDoor {
     this.docs = new DirectoryDocuments(this.universe);
     this.documentsOut = new DocumentsOut(this.docs);
     this.peopleOut = new PeopleOut(this.universe, () => this.pilots.facts);
-    this.crewsOut = new CrewsOut(this.universe, shipsAccountOf);
+    this.thingsOut = new ThingsOut(this.universe);
   }
 
   restarted(buildChanged: boolean): number {
@@ -596,22 +594,6 @@ export class DirectoryCore implements DirectoryDoor {
 
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void {
     this.seats.get(session)?.out.push(nameInfoOf(this.u, vessels, accounts));
-  }
-
-  quick(session: number, phrase: string, toAccountId: string | null): void {
-    const from = this.seats.get(session);
-    if (!from) return;
-    const to = toAccountId === null ? null : this.byAccount.get(toAccountId);
-    if (to === undefined) {
-      from.out.push({ type: 'notice', kind: 'info', text: 'That pilot is not online.', untilUpMs: null });
-      return;
-    }
-    const callsign = this.u.callsignOf(from.accountId);
-    const vesselId = this.u.pilots.get(from.accountId)?.vesselId ?? null;
-    const wallMs = Math.round(this.time.wallMs());
-    const line: FeedEvent = { id: `quick-${wallMs}-${++this.said}`, wallMs, tick: Math.floor(this.u.liveTick()), kind: 'quick', text: QUICK_PHRASES[phrase]!, vesselIds: vesselId === null ? [] : [vesselId], callsigns: [callsign], provisional: false };
-    // (The sender hears it too: that is how it knows the phrase was said.)
-    for (const s of this.seats.values()) if (to === null || s === to || s === from) s.out.push({ type: 'feed', events: [line] });
   }
 
   craftId(vehicleId: string): string {
@@ -792,7 +774,7 @@ export class DirectoryCore implements DirectoryDoor {
       this.say({ t: 'keyMembers', session, ids: part.members.ids });
     }
     out.push(...part.messages);
-    if (!part.away) for (const o of [this.documentsOut, this.peopleOut, this.crewsOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
+    if (!part.away) for (const o of [this.documentsOut, this.peopleOut, this.thingsOut]) if (o.due(s, this.time.upMs())) o.push(s, out);
     if (part.lines) {
       const feed = this.docs!.feedOf(part.lines);
       if (feed) out.push(feed);

@@ -1116,6 +1116,26 @@ export class PredictingReplica {
     this.close(Infinity);
   }
 
+  /** The island held was taken for closed (`closed`), and none was sent since. */
+  shut = false;
+
+  /**
+   * The server has closed the island. What was left in it goes on there without one, so it is not flown on here either: only the
+   * clock runs, from where the replica stands (`emptyAt`).
+   */
+  closed(): void {
+    const { island } = this;
+    if (island === null) return;
+    this.shut = true;
+    for (const { vessel } of [...island.members]) island.remove(vessel.id);
+    for (const { person } of [...island.persons]) island.applyInput({ kind: 'exit', tick: island.tick, accountId: person.account, seq: 0, account: person.account });
+    // (Nothing comes for a tick of it any more, and nothing goes back to one.)
+    this.dropAll();
+    this.dirty = Infinity;
+    this.causes.clear();
+    this.offCut = this.standing = null;
+  }
+
   /**
    * A frame of the server of `tick` has arrived (a key, a delta): every operation of the ticks up to it stood before it in the
    * stream. (Nothing of a carried input's route is read from it: the operation states it, protocol 11.)
@@ -1332,7 +1352,7 @@ export class PredictingReplica {
   }
 
   /**
-   * THE REPLICA's TICK: its island's - BUT AN ISLAND THAT HOLDS NO MEMBER STANDS WHERE THE REPLICA STOOD, NEVER LOWER (`emptyAt`).
+   * THE REPLICA's TICK: its island's, or where time has got to since that lost its last member (`emptyAt`).
    * It is the picture's clock (`TimeView.myTick`), and a replica's clock never goes back.
    */
   get tick(): number {
@@ -1341,17 +1361,21 @@ export class PredictingReplica {
     return isEmpty(island) && this.emptyAt > island.tick ? this.emptyAt : island.tick;
   }
 
+  /** Nothing of the island's is left here but its clock (`emptyAt`). */
+  get isEmpty(): boolean {
+    return this.island === null || isEmpty(this.island);
+  }
+
   /**
-   * WHERE AN ISLAND THAT HOLDS NO MEMBER AND NOBODY ON FOOT STANDS when that is past its own tick (review 2's finding 11; builder 22). Such an island
-   * stands (`run`: nothing in it moves, and its ground is not asked for), and a replay or an island sent again that leaves it
-   * empty stood it at the tick its last member ended - below the tick the replica had stood at and the picture had drawn, by
-   * what the replica had predicted past that end (seed 1023 at rtt300-stalls: an outcome at ..074 that ended the island's last
-   * member was replayed with the replica at ..081, and the picture's clock went back 7 ticks). It stands where the replica
-   * stood (`standEmpty`); -Infinity: nowhere past its island's tick, or the island holds a member.
+   * THE CLOCK OF AN ISLAND THAT HOLDS NO MEMBER AND NOBODY ON FOOT, once it is past the island's own tick. The island itself stays at the
+   * tick its last member ended (`run`: nothing in it moves, and its ground is not asked for), but time does not: whoever lost their
+   * ship goes on seeing the world, which is drawn at this tick. It goes to wherever `advance` is asked to, and never back: a replay
+   * or an island sent again that ends the last member lower leaves it where the replica stood (`standEmpty`). -Infinity: the
+   * island holds a member, or has not been passed.
    */
   private emptyAt = -Infinity;
 
-  /** After a replay or an island sent that brought the replica back to `stoodAt`: an island left with no member stands there, never lower (`emptyAt`); one that holds a member stands at its own tick. */
+  /** An island that holds no member is at `stoodAt`, never lower (`emptyAt`); one that holds a member is at its own tick. */
   private standEmpty(stoodAt: number): void {
     const island = this.island;
     if (island === null || !isEmpty(island)) {
@@ -1391,6 +1415,7 @@ export class PredictingReplica {
     this.epoch = message.epoch;
     this.enteredTick = message.tick;
     this.needsResync = null;
+    this.shut = false;
     this.stats.enters++;
     this.dropAll();
     this.poses.clear();
@@ -2438,7 +2463,7 @@ export class PredictingReplica {
     this.reap();
     this.checkSlow();
     this.judgeBody(false);
-    const goal = Math.max(target, this.floorTick);
+    const goal = Math.max(target, this.floorTick, isEmpty(this.island!) ? this.tick : -Infinity);
     // THE FRAME STOOD OFF THE CUT (the header, rule 1): the replica goes on from the last landing the ring holds, not from
     // there. Not a replay: nothing arrived, nothing was wrong with the picture (the frame's state is the cut's own advance
     // to that tick); the ticks it goes through again are not new (`frontier`).
@@ -2450,7 +2475,8 @@ export class PredictingReplica {
       if (this.restore(at)) this.stats.schedule.landings.left++;
     }
     if (this.island!.tick < goal) this.run(goal, true);
-    this.frontier = Math.max(this.frontier, this.island!.tick);
+    if (isEmpty(this.island!)) this.standEmpty(goal);
+    this.frontier = Math.max(this.frontier, this.tick);
     // (The server's word on an own command, at its settled stamp: a command taken out is replayed without at the next advance.)
     this.judgeDropped();
     this.trim();
@@ -2786,13 +2812,10 @@ export class PredictingReplica {
     let landings = 0;
     while (island.tick < target) {
       const now = island.tick;
-      // AN ISLAND THAT HOLDS NO MEMBER STANDS (builder 14; slots.test's hard landing): nothing in
-      // it moves, and there is no ground to ask for. Its last member's departure let the island's body go; advanced on, its
-      // ground gate asked for it again (an authority that serves the home body lazily: the gate asks for it whoever is
-      // aboard). It is empty only when the pilot's craft is gone - the server ends her island's stream with what ended it and
-      // closes an island that holds nobody - and it stands at that tick until an island is sent again (`enter`). (A replay that
-      // ended its last member stood it at that member's end, below where the replica stood: the replica's tick stays where it
-      // stood, `emptyAt` - review 2's finding 11.)
+      // AN ISLAND THAT HOLDS NO MEMBER IS NOT STEPPED: nothing in it moves, and there is no ground to ask for. Its last member's
+      // departure let the island's body go; advanced on, its ground gate asked for it again (an authority that serves the home body
+      // lazily: the gate asks for it whoever is aboard). It is empty only when the pilot's craft is gone, and until an island is sent
+      // again (`enter`) only its clock runs (`emptyAt`).
       if (isEmpty(island)) return;
       if (island.terrainHeld()) return;
       // NO ADVANCE SPINS (`LANDINGS_PER_RUN`): where the cut would land the island more often than that in one call, it

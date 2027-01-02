@@ -25,7 +25,7 @@ What every body and ship shares (clouds, air, light, water, exhaust) goes on imp
 | Thing | How it fits |
 |---|---|
 | Craft editor | A design is a list of parts, `CraftDoc.design`; documents, wire and picture take one already. The editor writes it |
-| One's own town plans | `TownPlan` as a document of an account or crew |
+| One's own town plans | `TownPlan` as a document of an account |
 | Pads built by players | A settlement module with a clamp station, and a booking of a place. **Do not** tie pads to the launch sites' data |
 | Mining | A module that fills a tank at a place; stock kept by `(body, cell)`. **Do not** deform terrain: proven height bounds depend on it being fixed |
 | Crew needs, wear, spare parts, money | Contents are straight lines in time already; what is missing is a rule that spends them. **Do not** step a town that nobody visits |

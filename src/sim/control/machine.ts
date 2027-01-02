@@ -8,6 +8,7 @@ import type { DriveModuleState, HookModuleState, HullModuleState } from '@/core/
 import type { SimEvent } from '@/core/contracts/sim';
 import { aimOf, type DriveOf, drivesOf, driveState, sendDriveAt } from '../modules/drive';
 import { legsDeployed, setFineControl, setRcsEnabled, thrustersAnswer, toggleLegs, toggleLights } from '../vessel/staging';
+import { towerOf } from '../vessel/escape';
 import { structureOf } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 import { attitude } from './laws/attitude';
@@ -123,6 +124,16 @@ const SWITCHES: Readonly<Record<string, MachineSwitch>> = {
       const hooks = hooksOf(vessel, craft);
       for (const h of hooks) h.down = value !== 0;
       return hooks.length === 0 ? 'No hook' : null;
+    },
+  },
+  tower: {
+    whole: false,
+    read: (vessel, craft) => (towerOf(vessel, craft)?.armed ? 1 : 0),
+    write: (vessel, craft, value) => {
+      const tower = towerOf(vessel, craft);
+      if (tower === null) return 'No escape tower';
+      tower.armed = value !== 0;
+      return null;
     },
   },
   lights: {

@@ -856,16 +856,13 @@ describe.each([
   });
 
   /**
-   * REVIEW 2, FINDING 11 (builder 22; tests/unit/client/pictureClock.test.ts holds the session's seeds): an outcome that ENDS
-   * THE ISLAND's LAST MEMBER arrived for a tick the replica had passed; the replay stood at its tick - an island that holds no
-   * member stands, `run` - and the picture's clock, the replica's tick, went back by what the replica had predicted past it.
-   * AT EVERY OFFSET OF THE RING (the dense second, its edge, the tail of one state in eight ticks, its edge, and past it): the
-   * server's island destroys the pilot's craft, its one member, at `end`; her replica, told nothing for `d` ticks, predicts the
-   * craft on to `end + d`; then the stream comes (the destroy, the records of the steps after it) and ends, as the session
-   * ends it when her craft is gone (`streamEnds`). Within the ring the replay applies the destroy and THE REPLICA STANDS WHERE
-   * IT STOOD, its island empty; past the tail it asks for the island and stands where it stood. Its tick never goes back.
+   * An outcome that ENDS THE ISLAND'S LAST MEMBER arrives for a tick the replica has passed, at every offset of the ring (the dense
+   * second, its edge, the tail of one state in eight ticks, its edge, and past it): the server's island destroys the pilot's craft, its
+   * one member, at `end`; her replica, told nothing for `d` ticks, predicts the craft on to `end + d`; then the stream comes and ends, as
+   * the session ends it when her craft is gone (`streamEnds`). The picture's clock, the replica's tick, goes on FROM WHERE IT STOOD with
+   * every frame: never back to the end, and never standing still, for the world goes on for whoever lost their ship.
    */
-  it('AN ISLAND WHOSE LAST MEMBER ENDS INSIDE A REPLAY stands where the replica stood, at every offset of the ring and past it: the replica\'s tick never goes back', () => {
+  it('AN ISLAND WHOSE LAST MEMBER ENDS INSIDE A REPLAY: the clock goes on from where the replica stood, at every offset of the ring and past it, and never back', () => {
     const lines: string[] = [];
     for (const d of [1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 17, 24, 31, 48, 64, 96, 119, 120, 121, 124, 127, 128, 129, 200, 333, 512, 700, 712, 719, 720, 721, 727, 728, 729, 800, 1000]) {
       const t = new Twin(false);
@@ -898,17 +895,15 @@ describe.each([
       expect(stood, lines[lines.length - 1]).toBe(end + d);
       expect(back, lines[lines.length - 1]).toBe(false);
       if (resync === null) {
-        // (Within the ring: the replay applied the destroy - the island holds nobody - and the island that holds nobody stands
-        // where the replica stood, through the frames after it.)
+        // (Within the ring: the replay applied the destroy, and the island holds nobody.)
         expect(members, lines[lines.length - 1]).toBe(0);
         expect(t.replica.stats.rollbacks, lines[lines.length - 1]).toBe(1);
-        expect(t.replica.tick, lines[lines.length - 1]).toBe(stood);
       } else {
         // (Past the tail: nothing was restored, the island is asked for, and the replica's island, the craft still in it, goes on.)
         expect(d, lines[lines.length - 1]).toBeGreaterThan(720);
         expect(resync, lines[lines.length - 1]).toMatch(/older than the replica's ring/);
-        expect(t.replica.tick, lines[lines.length - 1]).toBe(stood + 2);
       }
+      expect(t.replica.tick, lines[lines.length - 1]).toBe(stood + 2);
     }
     console.log(`[the last member ends inside a replay] stride ${STRIDE}, ${COPIER}:\n${lines.join('\n')}`);
   });

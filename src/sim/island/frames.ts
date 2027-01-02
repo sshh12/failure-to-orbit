@@ -8,12 +8,13 @@
  */
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { calmsOf } from '@/core/geo/oceanSwell';
+import { conicApsides } from '@/core/math/conic';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '../bodies/bodySystem';
 import { altitudeAboveSurface, surfaceRadius } from '../bodies/shape';
 import { baseTickOf, baseUtOfTick, floorTick, nearestTick, offsetOfTick, utOfTick } from '../clock';
-import { propagate, type Orbit } from '../orbit/kepler';
+import { makeOrbit, propagate, type Orbit } from '../orbit/kepler';
 import type { Vessel } from '../vessel';
 import { bodyEnvBase, IslandEnv, OrientationCache, stableHeight, type BodyEnvBase } from './environment';
 
@@ -120,6 +121,18 @@ export class BodyFrames {
     const datum = base.def.shape ? surfaceRadius(base.def, quat.rotateInv(q, r)) - base.info.radius : 0;
     env.aim(base, ut, q, Math.hypot(r.x, r.y, r.z) - base.info.radius, datum);
     return env;
+  }
+
+  /**
+   * Where a craft that came to its end at `from` leaves whoever watched it, at `ut`: on along its way when that clears the ground, else
+   * over the ground where it was.
+   */
+  afterEnd(bodyId: string, { r, v }: { r: Vec3; v: Vec3 }, from: number, ut: number): { r: Vec3; v: Vec3 } {
+    const { mu, radius, spin } = this.info(bodyId);
+    const way = makeOrbit(bodyId, mu, r, v, from);
+    if (conicApsides(way.conic).rp > radius) return propagate(way, ut);
+    const at = quat.rotate(this.orientAt(bodyId, ut), quat.rotateInv(this.orientAt(bodyId, from), r));
+    return { r: at, v: v3.cross(spin, at) };
   }
 
   /**

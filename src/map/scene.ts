@@ -529,8 +529,6 @@ export interface SceneOptions {
   debrisOrbits: boolean;
   /** A vessel whose orbit is drawn whatever it is (the hovered one), or null. */
   highlightVesselId: string | null;
-  /** The pilot's crews and crewmates: the orbits of their ships are drawn as those of the pilot's own. */
-  company?: ReadonlySet<string>;
 }
 
 export interface MapScene {
@@ -796,10 +794,10 @@ export class SceneBuilder {
       if (!b || !(b.radius > 0)) continue;
       this.addSphereOutline(scene, `ghost:${g.id}`, 'ghostBody', proj.toView(g.pos), b.radius, COLORS.ghost, FAINT_LINE_WIDTH_PX);
     }
-    // The orbits of the pilot's own ships and of their company's. A stranger's ship is a mark; its orbit shows when it is asked for.
+    // The orbits of the pilot's own ships. Another's ship is a mark; its orbit shows when it is asked for.
     const own = activeVesselOf(snapshot);
     const aimedId = targetVesselOf(snapshot.readouts);
-    const mineIds = new Set<string | null>(options.company);
+    const mineIds = new Set<string | null>();
     if (own?.helm.accountId) mineIds.add(own.helm.accountId);
     for (const c of own?.crafts ?? []) if (c.ownerId !== null) mineIds.add(c.ownerId);
     const ours = (v: VesselSnapshot): boolean => mineIds.has(v.helm.accountId) || v.crafts.some((c) => mineIds.has(c.ownerId));

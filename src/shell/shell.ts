@@ -20,7 +20,7 @@
  * counted from the seat; then the directory rolls it back and the card says so). Another launch, or
  * Practice, while one waits is cancel-then-spawn after a confirmation that names the waiting request.
  *
- * MODAL CARDS (the recovery code, confirmations, the ready pad, the explanation of a flight the host ended)
+ * MODAL CARDS (confirmations, the ready pad, the explanation of a flight the host ended)
  * lock the machine: no tab, no Back and no banner action leaves them.
  *
  * Keys. In the menu and transit contexts the shell reads `keydown` through the context tables it was given
@@ -36,12 +36,12 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { padLocationOf } from '@/core/defs/sites';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 import { pageStorage, readPrefs, writePrefs, type MenuPrefs } from './prefs';
-import { calibrateScreen, recoverCard, recoveryCodeCard, settingsScreen } from './settingsScreen';
+import { calibrateScreen, settingsScreen } from './settingsScreen';
 import { progressWords, type SettingsSection } from './settingsView';
 import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
 import { byHand, followHands, hasKeys } from './dom/hands';
 import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, windowTooSmall as tooSmall, type Direction, type ScrimRect } from './dom/kit';
-import { identityLocked, identityScreen, needsIdentity, newIdentityFlow, replacedCodeFlow, type IdentityFlow } from './identity';
+import { identityScreen, needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from './link';
 import { createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type HubTab, type ShellEvent, type ShellMachine, type ShellState } from './machine';
 import { ArrivalLine, heroDrawn } from './heroArrival';
@@ -71,6 +71,8 @@ const MAP_SCALE_MAX_SHARE = 0.18;
 /** A crossing's label stands this far right of and above its crossing, px; one that would come this close to a pad's marker (x, y) is left out. */
 const MAP_LABEL_OFFSET = 7;
 const MAP_LABEL_CLEAR = { left: 150, right: 280, y: 60, scale: 16 };
+/** A pad's name that has to be moved keeps this far off the picture's sides, px. */
+const MARK_NAME_EDGE = 8;
 /** The keys that act while a text field has the focus (they leave it or confirm it); every other key types. */
 const TEXT_FIELD_KEYS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter', 'Escape', 'ArrowUp', 'ArrowDown']);
 /** Seconds after a change during which the scrim follows the plates every frame (the enter animation, a scroll). */
@@ -117,8 +119,6 @@ export interface Shell {
   flightEnded(end: FlightEnd): void;
   /** A question of the host's: a card over the menu, once no other is open. Another one, or null, takes it back. */
   ask(card: S.ModalSpec | null): void;
-  /** The code that replaced the recovery code a card of the host's took: shown until the player has saved it (null: it did not arrive). */
-  showNewCode(code: string | null): void;
   /** The ship was lost and the player flies the same one again: a new launch, straight to the pad. */
   flyAgain(lost: { vehicleId: string; name: string }): void;
   /** The element id that has the focus (test hook). */
@@ -158,7 +158,6 @@ export function createShell(deps: ShellDeps): Shell {
   let uiScale = deps.uiScale ?? stored.uiScale ?? 1;
   /** "Less motion" as the player set it by hand (stored); null = the system's preference decides. */
   let reducedChosen: boolean | null = stored.reducedMotion ?? null;
-  let codeOffered = stored.codeOffered ?? false;
   let reduced = deps.reducedMotion ?? reducedChosen ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const root = el('div', 'sh-root');
   root.dataset['shell'] = '';
@@ -216,7 +215,7 @@ export function createShell(deps: ShellDeps): Shell {
   const practiceFlow = deps.practice ? createSpawnFlow(deps.practice.universe, deps.practice.stores) : null;
   const flow = (): SpawnFlow => (practiceOn() && practiceFlow ? practiceFlow : lobbyFlow);
 
-  const sel: S.Selection = { vehicleId: null, siteId: null, padId: null, slot: { kind: 'live' }, friend: null, craftName: stored.craftName ?? '', startView: stored.startView ?? 'chase', shipId: null, exploded: false, topic: null };
+  const sel: S.Selection = { vehicleId: null, siteId: null, padId: null, slot: { kind: 'live' }, lends: 'owner', craftName: stored.craftName ?? '', startView: stored.startView ?? 'chase', shipId: null, exploded: false, topic: null };
   /** The page of Settings that is open (null = its list), and the one that was open last (the list's focus; kept between visits). */
   let settingsPage: SettingsSection | null = null;
   let lastSettingsPage: SettingsSection | null = stored.section ?? null;
@@ -239,7 +238,6 @@ export function createShell(deps: ShellDeps): Shell {
     const prefs: Partial<MenuPrefs> = { tab: st.main === 'hub' ? st.tab : (stored.tab ?? 'play'), startView: sel.startView, craftName: sel.craftName.slice(0, S.NAME_MAX), uiScale };
     if (lastSettingsPage !== null) prefs.section = lastSettingsPage;
     if (reducedChosen !== null) prefs.reducedMotion = reducedChosen;
-    if (codeOffered) prefs.codeOffered = true;
     const text = JSON.stringify(prefs);
     if (text === lastPrefs) return;
     lastPrefs = text;
@@ -270,14 +268,10 @@ export function createShell(deps: ShellDeps): Shell {
   let overlayPanel: 'controls' | 'rules' | 'settings' | null = null;
   let identityFlow: IdentityFlow = newIdentityFlow();
   const start = newStart(deps.lobby.stores);
-  /** A recovery code the server has made and the player has not seen yet: it is shown in the hub, as soon as no card is open there. */
-  let newCode: { code: string; why: 'recovered' | 'renewed' } | null = null;
-  /** The first flight is over: a recovery code is offered when the hub is quiet. */
-  let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
-  /** Where the page was opened for, until the player is on the way there or does something else. */
-  let opensAt = deps.opensAt ?? null;
+  /** What is done once the player has a callsign and is in the menu: the place the page was opened for, or the view they asked for before they had one. Null: that was done, or they did something else. */
+  let next: (() => void) | null = deps.opensAt ? () => comeIn(deps.opensAt!) : null;
   let namedFor = false;
   let modal: OpenModal | null = null;
   /**
@@ -476,27 +470,10 @@ export function createShell(deps: ShellDeps): Shell {
     notices.push({ spec, overFlight });
     offerCards();
   };
-  const showNewCode = (code: string | null, why: 'recovered' | 'renewed'): void => {
-    if (code !== null) newCode = { code, why };
-    else queueNotice(notice('noNewCode', 'Your callsign is back', ['Your new recovery code did not arrive, and the one you typed may have stopped working.', 'Settings, under Callsign, gives you a new one.'], 'warn'));
-    codeOffered = true;
-    savePrefs();
-  };
   const offerCards = (): void => {
     if (modal || calibrating) return;
     const st = machine.state();
     if (st.lock !== null) return;
-    if (newCode && st.main === 'hub') {
-      // The menu is held until "I have saved it": the code is never shown again.
-      identityFlow = replacedCodeFlow(newCode.code, newCode.why);
-      newCode = null;
-      machine.send({ type: 'overlay', overlay: 'identity' });
-      machine.send({ type: 'lock', name: 'identity' });
-      dirty = true;
-      byScreen = true;
-      render();
-      return;
-    }
     const inMenu = st.main === 'title' || st.main === 'hub' || st.main === 'deploy';
     // The ready pad first: its hold is running.
     if (padReady && !padReady.aside && inMenu) {
@@ -505,22 +482,6 @@ export function createShell(deps: ShellDeps): Shell {
     }
     const i = notices.findIndex((n) => inMenu || (n.overFlight && st.main === 'flightMenu'));
     if (i >= 0) openModal(notices.splice(i, 1)[0]!.spec, null, true);
-    else if (offerCode && st.main === 'hub' && st.overlay === null && linkUp() && flow().pending() === null) {
-      offerCode = false;
-      const renew = deps.identity?.renewRecoveryCode?.bind(deps.identity);
-      if (!renew || codeOffered) return;
-      const words = {
-        name: 'offerCode',
-        title: 'Save a way back to your ships?',
-        body: ['This browser holds the only key to your callsign and your ships. If its data is cleared, they are gone for good.', 'A recovery code brings them back, in this browser or another.'],
-        notNow: () => {
-          codeOffered = true;
-          savePrefs();
-          setNote('Settings, under Callsign, gives you a code whenever you want one.');
-        },
-      };
-      openModal(recoveryCodeCard(renew, showNewCode, words), null, true);
-    }
   };
 
   // ------------------------------------------------------------------------------------------ the launch request
@@ -736,7 +697,7 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const launch = (request: SpawnRequest): void => {
     // (The page that leads to a flight makes the callsign first.)
-    if (byHand() && !practiceOn() && needsIdentity(deps.identity, identityFlow)) {
+    if (byHand() && !practiceOn() && needsIdentity(deps.identity)) {
       send({ type: 'home' });
       return;
     }
@@ -812,7 +773,7 @@ export function createShell(deps: ShellDeps): Shell {
     });
   };
   const comeIn = (to: ComesIn): void => {
-    opensAt = null;
+    next = null;
     resumeName = to.name;
     transitRequest = null;
     deps.intent({ kind: 'comeIn', place: to.place, name: to.name });
@@ -820,9 +781,17 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const watch = (from: WatchedFrom, name: string): void => {
     if (!linkUp()) {
-      setNote(deps.identity?.callsign() === null ? 'Choose a callsign first: press Launch' : 'The universe cannot be reached now');
+      setNote('The universe cannot be reached now');
       return;
     }
+    // (Also who only looks on is let in by their callsign.)
+    if (needsIdentity(deps.identity)) {
+      next = () => watch(from, name);
+      namedFor = false;
+      leadOn();
+      return;
+    }
+    next = null;
     // (The line that only looks on is another one: nothing waits on it.)
     if (padInTheWay('Looking on gives that pad up.', 'Give it up and look', () => watch(from, name))) return;
     if (lobbyFlow.pending()) {
@@ -834,22 +803,22 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'watch', from, name });
     send({ type: 'comeIn' });
   };
-  /** They do not go to the place the page was opened for after all. */
+  /** The player stays in the menu after all. */
   const stayHere = (): void => {
-    opensAt = null;
+    next = null;
     dirty = true;
   };
-  /** From the first press to the place the page was opened for, by way of the callsign where there is none. */
+  /** From the first press on to what is next, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
-    if (opensAt === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
+    if (next === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
     // (A launch, a pad that waits, a ship: what the player does goes first.)
     if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
       stayHere();
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
-    if (!needsIdentity(deps.identity, identityFlow)) comeIn(opensAt);
+    if (!needsIdentity(deps.identity)) next();
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
@@ -877,7 +846,7 @@ export function createShell(deps: ShellDeps): Shell {
       return;
     }
     afterIdentity = step;
-    if (needsIdentity(deps.identity, identityFlow)) send({ type: 'overlay', overlay: 'identity' });
+    if (needsIdentity(deps.identity)) send({ type: 'overlay', overlay: 'identity' });
     else enterLive();
   };
   const enterPractice = (step: DeployStep): void => {
@@ -924,7 +893,7 @@ export function createShell(deps: ShellDeps): Shell {
   // Store changes mark the text as stale; nothing is rebuilt by them (the text clock patches, the key decides).
   const storeOffs: (() => void)[] = [];
   const watchStores = (s: ShellSession): void => {
-    for (const store of [s.stores.pads, s.stores.ships, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.sharedShips, s.stores.shipSlots, s.stores.crews])
+    for (const store of [s.stores.pads, s.stores.ships, s.stores.borrowed, s.stores.presence, s.stores.rules, s.stores.link, s.stores.launchQueue, s.stores.feed, s.stores.roster, s.stores.shipSlots])
       if (store) storeOffs.push(
         store.subscribe(() => {
           stale = true;
@@ -940,7 +909,7 @@ export function createShell(deps: ShellDeps): Shell {
     state: machine.state(),
     session: session(),
     practice: practiceOn(),
-    passing: opensAt !== null,
+    passing: next !== null,
     spawn: flow(),
     sel,
     send,
@@ -1052,7 +1021,6 @@ export function createShell(deps: ShellDeps): Shell {
       chooseCallsign: () => {
         if (machine.state().main === 'hub') send({ type: 'overlay', overlay: 'identity' });
       },
-      showNewCode,
       formatWallDate: wallDate,
       inFlight: machine.state().main === 'flightMenu',
     });
@@ -1061,23 +1029,9 @@ export function createShell(deps: ShellDeps): Shell {
   const named = (): void => {
     identityFlow = newIdentityFlow();
     machine.send({ type: 'unlock' });
-    codeOffered = false;
     dirty = true;
     byScreen = true;
   };
-
-  const { recover } = deps.identity ?? {};
-  /** The page that leads to a flight asks for the recovery code itself. */
-  const recoverHere = recover
-    ? (): void =>
-        openModal(
-          recoverCard((code) => recover.call(deps.identity, code), (code) => showNewCode(code, 'recovered'), {
-            name: 'recover',
-            title: 'Use a recovery code',
-            body: ['It brings your callsign and your ships here. The browser you have flown in shows it: Settings, under Callsign.'],
-          }),
-        )
-    : null;
 
   const screenFor = (st: ShellState): S.ScreenView | null => {
     const c = ctx();
@@ -1095,21 +1049,16 @@ export function createShell(deps: ShellDeps): Shell {
         if (st.overlay === 'lobby') return S.lobbyScreen(c);
         if (st.overlay === 'identity' && deps.identity) {
           return identityScreen(c, deps.identity, identityFlow, () => {
-            const created = identityFlow.recoveryCode === null && identityFlow.phase === 'done';
             identityFlow = newIdentityFlow();
             machine.send({ type: 'unlock' });
-            // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
-            if (created) {
-              codeOffered = false;
-              if (opensAt !== null) send({ type: 'back' });
-              else enterLive();
-              setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
-            } else send({ type: 'back' });
+            if (next !== null) send({ type: 'back' });
+            else enterLive();
+            setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
           });
         }
         switch (st.tab) {
           case 'play':
-            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, pilot: recoverHere, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
+            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
           case 'hangar':
             return S.vehicleScreen(c, false);
           case 'ships':
@@ -1304,7 +1253,7 @@ export function createShell(deps: ShellDeps): Shell {
     const p = flow().phase();
     if (p.kind !== 'queued' && p.kind !== 'requesting') return null;
     // The briefing of the waiting request shows the queue as its primary card: no second copy beside it.
-    if (st.main === 'deploy' && st.step === 'briefing' && sel.vehicleId === p.request.vehicleId && sel.siteId === p.request.site && sel.padId === p.request.pad && (sel.friend !== null || sel.slot.kind === p.request.slot.kind)) return null;
+    if (st.main === 'deploy' && st.step === 'briefing' && sel.vehicleId === p.request.vehicleId && sel.siteId === p.request.site && sel.padId === p.request.pad && sel.slot.kind === p.request.slot.kind) return null;
     return p;
   };
   const liveChip = (): void => {
@@ -1720,7 +1669,7 @@ export function createShell(deps: ShellDeps): Shell {
       const t = p ? `translate(${Math.round(p.x - s.left)}px, ${Math.round(p.y - s.top)}px) translateY(-50%)` : 'translate(-200vw, 0)';
       if (m.el.style.transform !== t) m.el.style.transform = t;
       const label = m.el.querySelector<HTMLElement>('span');
-      if (p && label) named.push({ x: p.x, y: p.y, label, el: m.el });
+      if (p && label && label.offsetWidth > 0) named.push({ x: p.x, y: p.y, label, el: m.el });
       const mark = p ? m.el.querySelector<HTMLElement>('i') : null;
       if (mark) marks.push(mark.getBoundingClientRect());
     }
@@ -1738,6 +1687,17 @@ export function createShell(deps: ShellDeps): Shell {
       let dx = 0;
       const reach = n.label.offsetWidth + line;
       for (const o of named) if (o !== n && o.x > n.x && o.x - n.x < reach && Math.abs(o.y - y) < line) dx = Math.max(dx, o.x - n.x);
+      // A name that the picture's right edge would cut stands below its pad instead, or above it, clear of every mark and name there.
+      const [first, width, half] = [n.label.offsetLeft, n.label.offsetWidth, n.label.offsetHeight / 2];
+      if (n.x + first + dx + width > s.right) {
+        const x = Math.max(s.left + MARK_NAME_EDGE, Math.min(n.x - width / 2, s.right - width - MARK_NAME_EDGE));
+        const clear = (way: 1 | -1): number | null => {
+          for (let at = n.y + way * line; at - half >= s.top && at + half <= s.bottom; at += way * 2) if (!marks.some((b) => b.right > x && b.left < x + width && b.bottom > at - half && b.top < at + half)) return at;
+          return null;
+        };
+        y = clear(1) ?? clear(-1) ?? y;
+        dx = x - n.x - first;
+      }
       const t = y === n.y && dx === 0 ? '' : `translate(${Math.round(dx)}px, ${Math.round(y - n.y)}px)`;
       if (n.label.style.transform !== t) n.label.style.transform = t;
       // Where the name STANDS once its move is done (it glides there: its rectangle now may be mid-way): the map's
@@ -1842,8 +1802,8 @@ export function createShell(deps: ShellDeps): Shell {
     for (const l of m.labels) {
       const p = at2(l.latDeg, l.lonDeg);
       const right = p !== null ? p.x + MAP_LABEL_OFFSET + labelWidth(l.el) : 0;
-      // A name is written whole or not at all: one the free area's right edge would cut is left out, and one that would stand on the scale bar.
-      const whole = p !== null && right <= s.right - MAP_LABEL_OFFSET && !(right > scaleBox.left - MAP_LABEL_CLEAR.scale && p.x < scaleBox.right && p.y > scaleBox.top - MAP_LABEL_CLEAR.scale && p.y < scaleBox.bottom + MAP_LABEL_CLEAR.y);
+      // A name is written whole or not at all: one that an edge of the free area would cut is left out, and one that would stand on the scale bar.
+      const whole = p !== null && p.x >= s.left && p.y <= s.bottom && p.y - MAP_LABEL_OFFSET - labelHeight(l.el) >= s.top && right <= s.right - MAP_LABEL_OFFSET && !(right > scaleBox.left - MAP_LABEL_CLEAR.scale && p.x < scaleBox.right && p.y > scaleBox.top - MAP_LABEL_CLEAR.scale && p.y < scaleBox.bottom + MAP_LABEL_CLEAR.y);
       // ...nor on a pad's mark or name WHERE IT STANDS (menu-round, gallery at 3840 x 2160 by night: a name stacked below
       // its pad, out of the clearance about the pad's point, lay under "19° N 156° W").
       const x0 = p !== null ? p.x + MAP_LABEL_OFFSET : 0;
@@ -2172,14 +2132,6 @@ export function createShell(deps: ShellDeps): Shell {
       send({ type: 'openFlightMenu' });
     } else if (st.main !== 'leaving') runAction(st.main === 'transit' ? 'transit:back' : 'menu:back');
   };
-  // The page's edge (review 2, N7): a reload, a closed tab or a Back past the trap while a recovery code is shown
-  // and not yet confirmed would lose it for good. The browser asks before it leaves, for exactly that long.
-  const onBeforeUnload = (e: BeforeUnloadEvent): void => {
-    if (identityFlow.recoveryCode === null && newCode === null) return;
-    e.preventDefault();
-    e.returnValue = '';
-  };
-  window.addEventListener('beforeunload', onBeforeUnload);
   window.addEventListener('keydown', armTrap, { capture: true });
   window.addEventListener('pointerdown', armTrap, { capture: true });
   window.addEventListener('keydown', onKeyDown);
@@ -2228,6 +2180,7 @@ export function createShell(deps: ShellDeps): Shell {
         // The host says THAT the craft was rolled back, not which clock ran out: the rule is stated, none is guessed (review 2, N9).
         return notice('flightEnded', 'Back in the hangar', [`${name} was rolled back from its pad, and the pad went to the next launch.`, `A pad is yours for ${span(rules.pads.maxStay)}, and ${span(rules.pads.stayExtension)} more while engines run; one that stands ready with nobody aboard goes when a launch waits for the pad.`, 'Nothing is lost. Launch again when you are ready.', ...said]);
       case 'takenOver':
+        if (end.craftName === null) return notice('flightEnded', 'Opened somewhere else', ['This account opened the game in another tab or on another device. That session goes on from where you were: only one session plays at a time.', ...said], 'warn');
         return notice('flightEnded', 'Flown from somewhere else', [`This account opened the game in another tab or on another device. That session flies ${name} now: only one session flies at a time.`, ...said], 'warn');
       case 'destroyed':
         return notice('flightEnded', 'Your craft is gone', [`${name} was destroyed.`, ...said, `Collisions and damage are real here. Wreckage on the ground is removed after ${span(rules.expiry.wreckRetention)}.`], 'warn');
@@ -2236,7 +2189,7 @@ export function createShell(deps: ShellDeps): Shell {
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'notLetIn':
-        return notice('flightEnded', `You cannot go to ${name} now`, said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+        return notice('flightEnded', end.craftName !== null ? `You cannot go to ${name} now` : 'You cannot go back there now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
       case 'practiceLost':
         return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
@@ -2264,7 +2217,7 @@ export function createShell(deps: ShellDeps): Shell {
       }
       // The ready pad's card, then a notice that waits: whenever no card is open and the menu is in view.
       leadOn();
-      if (!modal && (padReady !== null || notices.length > 0 || newCode !== null || offerCode)) offerCards();
+      if (!modal && (padReady !== null || notices.length > 0)) offerCards();
       textClock += realDt;
       if (textClock >= 1 / TEXT_HZ) {
         textClock = 0;
@@ -2318,7 +2271,6 @@ export function createShell(deps: ShellDeps): Shell {
     },
     left() {
       overlayPanel = null;
-      if (!practiceOn() && !codeOffered) offerCode = true;
       send({ type: 'left' });
       render();
       // Back at the menu: a pad that came up meanwhile, then what the host had to say about the flight.
@@ -2361,7 +2313,6 @@ export function createShell(deps: ShellDeps): Shell {
       if (before !== null && modal?.spec === before) closeModal();
       if (card !== null) queueNotice(card);
     },
-    showNewCode: (code) => showNewCode(code, 'recovered'),
     flyAgain(lost) {
       const st = machine.state();
       const vehicle = deps.defs.vehicles[lost.vehicleId];
@@ -2390,7 +2341,6 @@ export function createShell(deps: ShellDeps): Shell {
       return { state: stateName(st), main: st.main, side: st.side, focus: focusId, scrimRects: lastScrimCount, spawn: flow().phase().kind, practice: practiceOn(), textRefreshes, screenChanges, rebuilds, modal: modal?.spec.name ?? null, modalReady: modal === null || (armed(modal) && !modal.busy), padReady: padReady !== null, lock: st.lock, chip: chip.root !== null, settings: settingsShown(st) ? (settingsPage ?? 'list') : null, warm: { state: warm.state, screens: warm.screens.slice(), pictures: warm.pictures, shownAt: warm.shownAt, removedAt: warm.removedAt } };
     },
     dispose() {
-      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('keydown', armTrap, { capture: true });
       window.removeEventListener('pointerdown', armTrap, { capture: true });
       window.removeEventListener('keydown', onKeyDown);
@@ -2434,4 +2384,3 @@ function decodePicture(url: string): Promise<void> {
 
 // Words shared with the screens (kept here so the banner reads like the queue card).
 import { formatEstimate as estimateWords, ordinal as ordinalWords } from './spawnFlow';
-void identityLocked;

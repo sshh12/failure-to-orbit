@@ -270,7 +270,7 @@ export class AddressRate {
   }
 }
 
-/** Events per client address in a sliding window (recovery attempts, proofs). */
+/** Events per client address in a sliding window (proofs, reports). */
 export class AddressCount {
   private readonly byAddress = new Map<string, number[]>();
 

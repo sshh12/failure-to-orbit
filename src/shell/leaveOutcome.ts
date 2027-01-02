@@ -111,7 +111,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
     lines.push('The assembly stays docked; the helm passes to another pilot aboard, if there is one.');
   }
   // (What a pilot leaves ahead of the live clock is taken back to it by the directory, where nothing is in its way.)
-  if (!practice && s.time.clockKind === 'private' && s.time.relation === 'ahead') lines.push('Your clock is ahead of the live one: landed or in a stable orbit, the ship goes home to it once none of your friends is ahead any more and its place there is free. Until then others meet it once the live clock has caught up.');
+  if (!practice && s.time.clockKind === 'private' && s.time.relation === 'ahead') lines.push('Your clock is ahead of the live one: landed or in a stable orbit, the ship goes home to it once its place there is free. Until then others meet it once the live clock has caught up.');
   // What renews what: the owner's last SESSION, and any session renews every craft.
   lines.push(practice ? 'This is Practice: nothing is kept when you leave.' : `${inPeril ? 'If it survives, it' : 'It'} is saved in My Ships. ${retentionSentence(rules, fmt)}`);
   return { status: statusParts.join(' · '), lines, tone: caution ? 'caution' : 'calm' };

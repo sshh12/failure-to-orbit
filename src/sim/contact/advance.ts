@@ -20,7 +20,7 @@
  * lower bound of the time of impact, so no impact inside the interval is passed over, whatever the speed:
  * at 15.6 km/s the pieces are simply looked at more often along the 130 m of the step.
  */
-import { beginNear, foundNear, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beginNear, foundNear, gapOf, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
 import { beyondAlong, newPiece, reachAlong, type Piece } from '../vessel/collide/convex';
 
 /** A rigid motion over an interval: the reference point's position (relative to the pair's own origin) and velocity in the frame's axes, the attitude at the start, the body rate. */
@@ -105,10 +105,54 @@ export function relPoseAt(a: Motion, b: Motion, t: number, out: RelPose, attitud
   out.tz = A[2]! * dx + A[5]! * dy + A[8]! * dz;
 }
 
+/**
+ * THE SECOND BODY AS IT IS SEEN FROM THE FIRST, WHICH TURNS: two pieces of one spinning craft hardly move against each other,
+ * however fast each of them turns. `C`: no point of the second, `reach` at most from its reference point, moves faster than
+ * this against the first body's material within the `span` (constant velocities and rates, as everywhere here), m/s.
+ */
+interface Seen {
+  C: number;
+  /** The velocity of its reference point against the first body's material there, frame axes, m/s; and the rate it turns at against it, rad/s. */
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  /** What that velocity can change by along an axis that turns with the first body, over the span, m/s. */
+  bend: number;
+}
+const seen: Seen = { C: 0, x: 0, y: 0, z: 0, w: 0, bend: 0 };
+/** `seen` at time t for the span that follows. */
+function seenFrom(a: Motion, b: Motion, t: number, span: number, reach: number): Seen {
+  const A = a.m;
+  const B = b.m;
+  const wx = A[0]! * a.wx + A[1]! * a.wy + A[2]! * a.wz;
+  const wy = A[3]! * a.wx + A[4]! * a.wy + A[5]! * a.wz;
+  const wz = A[6]! * a.wx + A[7]! * a.wy + A[8]! * a.wz;
+  const ux = b.vx - a.vx;
+  const uy = b.vy - a.vy;
+  const uz = b.vz - a.vz;
+  const dx = b.px - a.px + ux * t;
+  const dy = b.py - a.py + uy * t;
+  const dz = b.pz - a.pz + uz * t;
+  seen.x = ux - (wy * dz - wz * dy);
+  seen.y = uy - (wz * dx - wx * dz);
+  seen.z = uz - (wx * dy - wy * dx);
+  seen.w = Math.hypot(B[0]! * b.wx + B[1]! * b.wy + B[2]! * b.wz - wx, B[3]! * b.wx + B[4]! * b.wy + B[5]! * b.wz - wy, B[6]! * b.wx + B[7]! * b.wy + B[8]! * b.wz - wz);
+  const turn = Math.hypot(wx, wy, wz);
+  const speed = Math.hypot(ux, uy, uz);
+  seen.C = Math.hypot(seen.x, seen.y, seen.z) + turn * speed * span + seen.w * reach;
+  seen.bend = turn * (2 * speed + turn * (Math.hypot(dx, dy, dz) + speed * span)) * span;
+  return seen;
+}
+/** The fastest two bodies' points can move against each other over the interval, by how the second is seen from the first, m/s. */
+export const seenBound = (a: Motion, b: Motion, span: number, reach: number): number => seenFrom(a, b, 0, span, reach).C;
+
 /** How far ahead of the tolerance pairs are looked for in one advance, m (it bounds the pairs examined, not the result). */
 export const ADVANCE_LOOK = 2;
 /** A pair within the tolerance plus this is at the tolerance, m (the advance converges onto it geometrically). */
 export const ADVANCE_SLACK = 1e-4;
+/** Who only asks whether two pieces touch has them looked at where they would stand this far beyond the touch, m. */
+const ADVANCE_PAST = 0.005;
 /** The end of an axis's use is looked for in this many halvings at most, and is found when no more than this is left along it, m. */
 const AXIS_STEPS = 8;
 const AXIS_CLOSE = 1e-6;
@@ -195,9 +239,11 @@ function apartFor(apart: number, along: number, rest: number): number {
  * The first time in [0, T] at which the colliders of the two bodies are within `tol` of each other. True: the
  * time, the pair of pieces, the pose are in `out`. False: they stay farther apart than `tol` over the whole
  * interval (under the motion stated above). `near`: what is known of the two from a look before (it may be
- * of nothing); it keeps what the first look here finds when that reaches farther.
+ * of nothing); it keeps what the first look here finds when that reaches farther. `when` false: only whether is asked,
+ * and nothing in `out` is to be read. The pair that closes first is then looked at where it would stand just past the touch, or
+ * at the end: when it is within the tolerance there, the many small advances onto the touch are left out.
  */
-export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T: number, tol: number, out: Impact, near: Near): boolean {
+export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T: number, tol: number, out: Impact, near: Near, when = true): boolean {
   out.advances = 0;
   if (A.pieces.length === 0 || B.pieces.length === 0) return false;
   const ux = b.vx - a.vx;
@@ -207,17 +253,23 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
   const wb = Math.sqrt(b.wx * b.wx + b.wy * b.wy + b.wz * b.wz);
   const ca = Math.sqrt(a.cx * a.cx + a.cy * a.cy + a.cz * a.cz);
   const cb = Math.sqrt(b.cx * b.cx + b.cy * b.cy + b.cz * b.cz);
-  const C = Math.sqrt(ux * ux + uy * uy + uz * uz) + wa * (A.radius + ca) + wb * (B.radius + cb);
+  const apart = Math.sqrt(ux * ux + uy * uy + uz * uz) + wa * (A.radius + ca) + wb * (B.radius + cb);
+  const C = when ? apart : Math.min(apart, seenBound(a, b, T, B.radius + cb));
   const att = out.attitudeA;
   const hit = out.hit;
   let t = 0;
   for (;;) {
     relPoseAt(a, b, t, out.pose, att);
+    if (!when) seenFrom(a, b, t, T - t, 0);
     const look = Math.min(C * (T - t), ADVANCE_LOOK);
     let limit = tol + ADVANCE_SLACK + look;
     let safe = C > 0 ? look / C : Infinity;
     let touching = false;
     let keep = false;
+    /** The pair that bounds `safe`, and when it stands past the touch, if it goes on closing as it does now. */
+    let firstA = -1;
+    let firstB = -1;
+    let past = T;
     const visit = (h: PairHit, moved: Piece): number => {
       if (keep) foundNear(near, h);
       if (h.dist <= tol + ADVANCE_SLACK) {
@@ -238,6 +290,11 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
           hit.pieceA = h.pieceA;
           hit.pieceB = h.pieceB;
         }
+        if (!when) {
+          // (That they touch is the answer: what the look has not come to is not known.)
+          if (keep) near.A = null;
+          return -Infinity;
+        }
         // (Only a deeper pair is asked for now.)
         if (!keep) limit = hit.dist;
         return limit;
@@ -251,7 +308,8 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
       const ra = Math.hypot(pa.cx - a.cx, pa.cy - a.cy, pa.cz - a.cz) + pa.bound;
       const rb = Math.hypot(pb.cx - b.cx, pb.cy - b.cy, pb.cz - b.cz) + pb.bound;
       const along = -(ux * nx + uy * ny + uz * nz);
-      const c = along + wa * ra + wb * rb;
+      let c = along + wa * ra + wb * rb;
+      if (!when) c = Math.min(c, seen.w * rb + seen.bend - (seen.x * nx + seen.y * ny + seen.z * nz));
       if (c > 0) {
         let s = (h.dist - tol) / c;
         // (The normal is the distance's to some thousandths: how far apart the two are along it is asked of the pieces.)
@@ -264,6 +322,9 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
         }
         if (s < safe) {
           safe = s;
+          firstA = h.pieceA;
+          firstB = h.pieceB;
+          past = along > 0 ? Math.min(T, t + (h.dist - tol + ADVANCE_PAST) / along) : T;
           // What cannot close the rest of its distance sooner, at the most any pair closes at, need not be measured.
           if (!touching && !keep) limit = Math.min(limit, tol + ADVANCE_SLACK + C * safe);
         }
@@ -303,6 +364,10 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
       return true;
     }
     if (!(safe < T - t)) return false;
+    if (!when && firstA >= 0) {
+      relPoseAt(a, b, past, out.pose, att);
+      if (gapOf(A, B, out.pose, firstA, firstB) <= tol) return true;
+    }
     t += safe;
   }
 }

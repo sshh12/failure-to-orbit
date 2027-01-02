@@ -13,7 +13,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { createIsland, type AdvanceReport, type AppliedOp, type Island, type IslandDeps, type IslandInput, type StepMode } from '@/sim/island';
-import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
+import { assembleVessel, seededCraftIds, type Vessel, vesselClearance } from '@/sim/vessel';
 import { loadLibrary, loadLibraryOver } from '../../../tools/sim/realWorld';
 import { flatTerrain } from '../session/fixtures';
 
@@ -197,8 +197,19 @@ export function replicaAgrees(server: Island, replica: Island, excused: Readonly
     const bb = replica.replicatedMember(a.id)!;
     if (ba.length !== bb.length || ba.some((x, k) => x !== bb[k])) return `"${a.id}" is not in contact and its blob in the replicated form differs from the server's (the pose and the checksum agree: a leaf of the vessel or an item of the island about it)`;
   }
-  const nascent = (i: Island): string => i.nascentPairs.map((p) => `${p.a} ${p.b} ${p.origin}`).join(',');
-  if (nascent(server) !== nascent(replica)) return `the nascent pairs differ: [${nascent(server)}] on the server, [${nascent(replica)}] on the replica`;
+  // (That a blow has reached a pair is the server's alone: the replicated form has it as born.)
+  const nascent = (i: Island): string[] => i.nascentPairs.map((p) => `${p.a} ${p.b} ${p.origin === 'met' ? 'undock' : p.origin}`);
+  const [mine, theirs] = [nascent(server), nascent(replica)];
+  // A pair is let go of where the two stand clear by the rules' clearance, and each side judges that on what it has: with a member
+  // in contact, which the replica has within that member's tolerance, one side may list a pair the other has let go of - where the
+  // two stand no further from the clearance than that.
+  const near = (pair: string): boolean => {
+    const [a, b] = pair.split(' ');
+    const off = [a!, b!].reduce((sum, id) => sum + 2 * (server.contactTolerance(id)?.position ?? 0), 0);
+    return off > 0 && Math.abs(vesselClearance(server.member(a!)!.vessel, server.member(b!)!.vessel) - DEFAULT_UNIVERSE_RULES.contact.nascentClearance) <= off;
+  };
+  const shared = (list: string[], other: string[]): string => list.filter((p) => other.includes(p) || !near(p)).join(',');
+  if (shared(mine, theirs) !== shared(theirs, mine)) return `the nascent pairs differ: [${mine.join(',')}] on the server, [${theirs.join(',')}] on the replica`;
   return followed > 0 ? null : 'the hashes differ and the server follows no member through a contact';
 }
 

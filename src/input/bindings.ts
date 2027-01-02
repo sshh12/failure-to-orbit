@@ -31,7 +31,6 @@ export const ACTIONS: Readonly<Record<string, PageAction>> = {
   'view.centre': 'ui:resetCamera',
   'view.hud': 'toggleHud',
   'view.keys': 'ui:keyHelp',
-  'view.talk': 'openQuickComms',
   'view.people': 'toggleRoster',
   'view.accept': 'acceptPrompt',
   'view.target': 'cycleTarget',
@@ -131,6 +130,10 @@ const PUSHES: Readonly<Record<string, readonly [group: string, up: string, down:
   rudder: [MOVING, 'Rudder right', 'Rudder left'],
   bells: [MOVING, 'Faster', 'Slower'],
   sway: [MOVING, 'Sideways right', 'Sideways left'],
+  'view.x': [MOVING, 'To the right', 'To the left'],
+  'view.y': [MOVING, 'Forward', 'Back'],
+  'view.z': [MOVING, 'Up', 'Down'],
+  'view.speed': [MOVING, 'Faster', 'Slower'],
 };
 
 const TEXTS: Readonly<Record<string, readonly [group: string, text: string]>> = {
@@ -161,7 +164,6 @@ const TEXTS: Readonly<Record<string, readonly [group: string, text: string]>> = 
   'view.centre': [VIEWS, 'Reset camera'],
   'view.hud': [VIEWS, 'Hide / show HUD'],
   'view.keys': [VIEWS, 'Key help'],
-  'view.talk': [PILOTS, 'Say something'],
   'view.people': [PILOTS, 'Who is online'],
   'view.accept': [PILOTS, 'Accept an invitation'],
   'time.slower': [TIME, 'Slower time warp'],

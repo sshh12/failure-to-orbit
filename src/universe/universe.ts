@@ -25,7 +25,6 @@ import { reanchor, scheduleTick } from './clock';
 import { cohortClock, companyChanged, dropClockIfEmpty, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import type { Edited } from './access';
-import { tidyCrews } from './crews';
 import { enter, type Entered, type WayIn } from './enter';
 import { abandon, noteOutage, sweep, sweepDue, type SweepReport } from './keep';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
@@ -311,7 +310,7 @@ export class Universe extends UniverseCore {
     return this.done(enter(this, accountId, request, padReady, cameras));
   }
 
-  /** Whose a thing is, who may use it, and who is in a crew: asked by an account, judged here. */
+  /** Whose a thing is, and who may use it: asked by an account, judged here. */
   manage(accountId: string, ask: OwnerAsk): Edited {
     return this.done(manage(this, accountId, ask));
   }
@@ -319,11 +318,10 @@ export class Universe extends UniverseCore {
   /** What stands on the strips, and whether somebody may come down there (./stands.ts). */
   readonly strips = new Strips();
 
-  /** Every few seconds while anybody is here: strips are cleared, the world's things go home, invitations lapse. `cameras`: where sessions look from without their person. What ground it needs for the next time comes back. */
+  /** Every few seconds while anybody is here: strips are cleared, the world's things go home. `cameras`: where sessions look from without their person. What ground it needs for the next time comes back. */
   tendThings(cameras: readonly Eye[] = []): GroundDue[] {
     const due = [...this.strips.tend(this), ...groundsAbout(this)];
     tendRoster(this, cameras);
-    tidyCrews(this);
     return this.done(due);
   }
 
@@ -714,7 +712,7 @@ export class Universe extends UniverseCore {
     return this.done(flownTo(this, accountId));
   }
 
-  /** A vehicle stood ready on a pad with nobody aboard, for its owner, the owner's crew or anybody (`prepared.prepare`). */
+  /** A vehicle stood ready on a pad with nobody aboard, for its owner or for anybody (`prepared.prepare`). */
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {
     return this.done(prepare(this, accountId, request, facts));
   }

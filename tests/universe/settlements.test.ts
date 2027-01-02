@@ -23,11 +23,11 @@ import { standing } from '@/sim/settlement/build';
 import { craftDocOf } from '@/sim/settlement/craft';
 import { makersFor } from '@/sim/settlement/makers';
 import { assembleVessel, computeMassProps, dockMerge, seededCraftIds, snapPose, structureOf, type Vessel } from '@/sim/vessel';
-import { crewsOf } from '@/universe/access';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { Settlements, TOWN_RULES } from '@/universe/settlements';
 import { applyBatch, copyStored, emptyStored } from '@/universe/stored';
 import { islandInput, stamp } from '@/universe/islands';
+import { slotsUsed } from '@/universe/keep';
 import { padsOf } from '@/universe/pads';
 import { standAt } from '@/universe/persons';
 import { restoreUniverse } from '@/universe/universe';
@@ -111,7 +111,7 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
     return { p: v3.scale(dir, radius + height), q: quat.normalize(quat.mul(quat.fromTo(up, dir), turn)) };
   };
   const built = (id: string, vehicle: string, owner: string): { doc: SettlementModule; bottom: number } => {
-    if (!rg.u.crews.has(owner)) rg.u.account(owner);
+    rg.u.account(owner);
     const v = assembleVessel(defs, vehicle, { stagesAlreadyFired: 0, craft: { craftId: id, ownerId: owner, joinedTick: 0, ids: seededCraftIds() } });
     const doc: SettlementModule = { ...craftDocOf(defs, v, 0), p: [0, 0, 0], q: [0, 0, 0, 1], slot: null };
     // (Its solids, or the feet and wheels it stands on.)
@@ -178,7 +178,7 @@ async function site(which: 'moon' | 'air', at?: { body: string; lat: number; lon
 }
 
 const said = (r: SettlementOpResult): string => (r.ok ? 'done' : r.reason);
-const FOUND: SettlementAsk = { op: 'found', plan: 'row', at: null, name: 'First Light', owner: 'ann' };
+const FOUND: SettlementAsk = { op: 'found', plan: 'row', at: null, name: 'First Light' };
 const anchor = (vesselId: string, slot: string | null = null): SettlementAsk => ({ op: 'anchor', vesselId, settlement: null, slot });
 const townOf = (s: Site): SettlementDoc => s.towns().documents()[0]!;
 /** Every place a craft is in, as a store has it. */
@@ -567,18 +567,16 @@ describe('doors', () => {
   }, 60_000);
 
   it('a ship that stands ready lets the same people in by hand as from the menu', async () => {
-    for (const [access, who, mates, lets] of [['crew', 'a friend', false, true], ['anyone', 'a stranger', false, true], ['owner', 'a crew mate', true, false]] as const) {
+    for (const [access, lets] of [['anyone', true], ['owner', false]] as const) {
       const { rg } = await site('moon');
       const { u } = rg;
       for (const a of ['ann', 'bob']) u.connect(a, a.toUpperCase());
-      if (access === 'crew') for (const [a, b] of [['ann', 'bob'], ['bob', 'ann']] as const) u.account(a).links.add(b);
-      if (mates) u.crews = crewsOf([{ format: 1, id: 'both', name: 'Both', members: { ann: 'lead', bob: 'member' }, invited: {} }]);
       const ready = u.prepare('ann', { site: 'ka-lae', pad: null, name: 'Ready', access }, LIGHT_FACTS);
       if (!ready.ok) throw new Error(ready.reason);
       const { craftId } = u.vessel(ready.vesselId)!.crafts[0]!;
-      for (const act of ['use', 'take'] as const) expect(rg.host.rights('bob', craftId, act), `${who}: ${act}`).toBe(lets);
-      expect(rg.host.rights('bob', craftId, 'edit'), who).toBe(false);
-      expect(u.attach('bob', ready.vesselId).ok, who).toBe(lets);
+      for (const act of ['use', 'take'] as const) expect(rg.host.rights('bob', craftId, act), `${access}: ${act}`).toBe(lets);
+      expect(rg.host.rights('bob', craftId, 'edit'), access).toBe(false);
+      expect(u.attach('bob', ready.vesselId).ok, access).toBe(lets);
     }
   }, 60_000);
 
@@ -605,28 +603,26 @@ describe('doors', () => {
 });
 
 describe('whose it is', () => {
-  it('a guest changes nothing, a crew builds on together, and what stands counts for whoever placed it', async () => {
+  it('a guest changes nothing of it, and what stands there counts for whoever owns it', async () => {
     const s = await site('moon');
     const { rg } = s;
-    rg.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
-    expect(said(s.ask('ann', null, { ...FOUND, owner: 'crew' }))).toBe('done');
+    expect(said(s.ask('ann', null, FOUND))).toBe('done');
     const { id } = townOf(s);
-    s.put('hub', NODE, 'ben', 0, 0);
+    s.put('hub', NODE, 'ann', 0, 0);
     s.put('hab', HAB, 'eve', 0, APART);
-    expect(said(s.ask('eve', id, anchor('hab', 'home')))).toBe('This town belongs to another crew');
-    expect(said(s.ask('ben', id, anchor('hub', 'hub')))).toBe('done');
-    expect(said(s.ask('eve', id, { op: 'lift', craft: 'hub' }))).toBe('hub belongs to ben'.replace('hub', townOf(s).modules[0]!.name));
-    expect(rg.u.towns!.placedBy('ben')).toBe(1);
-    expect(said(s.ask('eve', null, { ...FOUND, at: { ...townOf(s).site!, body: s.body, heading: 0 }, plan: null, owner: 'eve' }))).toMatch(/^First Light is too near/);
+    expect(said(s.ask('eve', id, anchor('hab', 'home')))).toBe('This town belongs to ann');
+    expect(said(s.ask('ann', id, anchor('hub', 'hub')))).toBe('done');
+    expect(said(s.ask('eve', id, { op: 'lift', craft: 'hub' }))).toBe('hub belongs to ann'.replace('hub', townOf(s).modules[0]!.name));
+    expect([slotsUsed(rg.u, 'ann', true), slotsUsed(rg.u, 'eve', true)]).toEqual([1, 1]);
+    expect(said(s.ask('eve', null, { ...FOUND, at: { ...townOf(s).site!, body: s.body, heading: 0 }, plan: null }))).toMatch(/^First Light is too near/);
   });
 
-  it('whoever founds for a crew has no more empty places than one who founds for themselves', async () => {
+  it('nobody founds more empty places than the modules they may have', async () => {
     const s = await site('moon', undefined, { structureSlots: 3 });
-    s.rg.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
-    const at = (n: number): SettlementAsk => ({ op: 'found', plan: null, at: { body: s.body, lat: 0.1 * n, lon: 0.5, heading: 0 }, name: `Place ${n}`, owner: 'crew' });
+    const at = (n: number): SettlementAsk => ({ op: 'found', plan: null, at: { body: s.body, lat: 0.1 * n, lon: 0.5, heading: 0 }, name: `Place ${n}` });
     for (const n of [1, 2, 3]) expect(said(s.ask('ann', null, at(n)))).toBe('done');
-    for (const who of ['ann', 'ben']) expect(said(s.ask(who, null, at(4)))).not.toBe('done');
-    expect(said(s.ask('eve', null, { ...at(4), owner: 'eve' } as SettlementAsk))).toBe('done');
+    expect(said(s.ask('ann', null, at(4)))).not.toBe('done');
+    expect(said(s.ask('eve', null, at(4)))).toBe('done');
   });
 
   it('an empty place is forgotten after a month, and one with a module never', async () => {
@@ -708,14 +704,14 @@ describe('blows', () => {
     expect(s.rg.u.carriers.of('hub')).toBeNull();
   });
 
-  it('that take a crew\'s module are told to everybody in the crew', async () => {
+  it('that take a module are told to its owner and to nobody else', async () => {
     const s = await site('moon');
-    s.rg.u.crews = crewsOf([{ format: 1, id: 'crew', name: 'Moon Crew', members: { ann: 'lead', ben: 'member' }, invited: {} }]);
-    s.put('hab', HAB, 'crew', 0, 0);
+    for (const who of ['ann', 'ben']) s.rg.u.connect(who, who.toUpperCase());
+    s.put('hab', HAB, 'ann', 0, 0);
     expect(said(s.ask('ann', null, anchor('hab')))).toBe('done');
     s.towns().report(townOf(s).id, { key: { craft: 'hab', part: 'hull' }, zone: '', damage: 1.2, by: 'car' });
     await s.go(1);
-    expect(s.rg.seen.flatMap((e) => (e.kind === 'notice' && /is destroyed$/.test(e.text) ? e.accountIds : [])).sort()).toEqual(['ann', 'ben']);
+    expect(s.rg.seen.flatMap((e) => (e.kind === 'notice' && /is destroyed$/.test(e.text) ? e.accountIds : []))).toEqual(['ann']);
   });
 
   it.each([
@@ -827,7 +823,7 @@ describe('a station', () => {
     rg.host.enter(spar, body.id, rg.u.liveTick());
     rg.host.enter(piece('tilted', 'test-spar', plan.orbit!.inclinationDeg + 3), body.id, rg.u.liveTick());
 
-    expect(said(s.ask('ann', null, { op: 'found', plan: plan.id, at: null, name: 'Ring', owner: 'ann' }))).toBe('done');
+    expect(said(s.ask('ann', null, { op: 'found', plan: plan.id, at: null, name: 'Ring' }))).toBe('done');
     const { id } = townOf(s);
     expect(said(s.ask('ann', id, { op: 'fill', slot: 'spar', craft: 'tilted' }))).toBe("Its orbit is tilted 3 degrees from the plan's");
     expect(said(s.ask('ann', id, { op: 'fill', slot: 'spar', craft: 'spar' }))).toBe('done');

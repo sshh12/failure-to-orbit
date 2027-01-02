@@ -1,13 +1,13 @@
 /**
- * THE API ROLE'S PUBLIC ROUTES: the account (create, recover, renew the recovery code, rename, delete, and the ticket by
+ * THE API ROLE'S PUBLIC ROUTES: the account (create, rename, delete, and the ticket by
  * which an installed page joins it), what a device reports of itself, and the lobby list. JSON; every answer
  * `Cache-Control: no-store`. No e-mail anywhere: an account is a callsign and a device key, and what proves an account
- * outside a session is its device key's signature over a sentence that names the act (`ticket:`, `renew:`, `rename:`,
- * `delete:`). What is secret (a code, a ticket, a proof) travels in bodies: an address is kept by whoever passes it on.
+ * outside a session is its device key's signature over a sentence that names the act (`ticket:`, `rename:`,
+ * `delete:`). What is secret (a ticket, a proof) travels in bodies: an address is kept by whoever passes it on.
  *
  * EVERY ANSWER'S BYTES ARE COUNTED AGAINST A DAY'S (../pub/budget.ts `RouteBytes`): of strangers with a share per
  * address, of signed-in pilots with a share per account; the two large answers (the pack list, a long plan) are sent
- * packed. Account creation and recovery attempts are limited per address and hour besides (`Accounts`). The module
+ * packed. Account creation is limited per address and hour besides (`Accounts`). The module
  * speaks in plain values, like the publisher.
  */
 import { promisify } from 'node:util';
@@ -77,7 +77,7 @@ export interface ApiResponse {
   body: Uint8Array;
 }
 
-const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/ticket': 'POST', '/api/device': 'POST', '/api/field': 'POST', '/api/perf': 'POST', '/api/perf/run': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
+const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/ticket': 'POST', '/api/device': 'POST', '/api/field': 'POST', '/api/perf': 'POST', '/api/perf/run': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
 /** The longest body of a route, bytes: a plan request carries the states it asks about, a report what was measured. */
 export const mostBytes = (path: string): number => (path === '/api/plan' ? 65_536 : path === '/api/perf' ? REPORT_BYTES : path === '/api/field' ? 6144 : 4096);
 const packed = promisify(gzip);
@@ -197,7 +197,7 @@ export class Api {
       return { status: answer.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', ...(large ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': String(body.length) }, body };
     }
     if (!d.open()) return refuse({ status: 503, reason: 'standby' });
-    // A nonce for one proof (ticket, renew, rename, delete): this server's, spent when it is presented, good for two minutes.
+    // A nonce for one proof (ticket, rename, delete): this server's, spent when it is presented, good for two minutes.
     if (req.path === '/api/challenge') return served(200, d.accounts.challenges.issue(d.now()));
     const body = (typeof req.body === 'object' && req.body !== null ? req.body : null) as Record<string, unknown> | null;
     if (body === null) return refuse({ status: 400, reason: 'The request is not JSON, or too long' });
@@ -208,12 +208,6 @@ export class Api {
         if (typeof body.callsign !== 'string' || key === null) return refuse({ status: 400, reason: 'callsign and publicKey (base64) are needed' });
         const r = await d.accounts.create(body.callsign, key, req.address, now);
         return r.ok ? served(201, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
-      }
-      case '/api/recover': {
-        const key = bytesOf(body.publicKey);
-        if (typeof body.code !== 'string' || body.code.length > 64 || key === null) return refuse({ status: 400, reason: 'code and publicKey (base64) are needed' });
-        const r = await d.accounts.recover(body.code, key, req.address, now);
-        return r.ok ? served(200, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
       }
       case '/api/device': {
         const key = bytesOf(body.publicKey);
@@ -241,12 +235,6 @@ export class Api {
         if (typeof body.accountId !== 'string' || typeof body.nonce !== 'string' || proof === null) return refuse({ status: 400, reason: 'accountId, nonce (of /api/challenge) and proof (base64) are needed' });
         const r = await d.accounts.ticket(body.accountId, typeof body.ticket === 'string' ? body.ticket : null, body.nonce, proof, now);
         return r.ok ? served(200, { ticket: r.ticket, expiresInS: r.expiresInS }) : refuse(r);
-      }
-      case '/api/recovery/renew': {
-        const proof = bytesOf(body.proof);
-        if (typeof body.accountId !== 'string' || typeof body.nonce !== 'string' || proof === null) return refuse({ status: 400, reason: 'accountId, nonce (of /api/challenge) and proof (base64) are needed' });
-        const r = await d.accounts.renew(body.accountId, body.nonce, proof, now);
-        return r.ok ? served(200, { recoveryCode: r.recoveryCode }) : refuse(r);
       }
       case '/api/account/rename': {
         const proof = bytesOf(body.proof);

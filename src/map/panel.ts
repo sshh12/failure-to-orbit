@@ -322,7 +322,7 @@ export class NodePanel {
     this.buttons.cuts.style.visibility = st.cuts === null ? 'hidden' : '';
     this.buttons.cuts.setAttribute('aria-pressed', String(st.cuts === true));
     this.buttons.cuts.classList.toggle('waits', !st.held);
-    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : `No cut yet: ${this.finger ? 'turn Hold to Node' : 'set SAS to Maneuver'}`);
+    this.setText(this.cutsText, st.cuts !== true ? 'Cut at the end is off' : st.held ? 'Engine cuts at the end' : `No cut yet: ${this.finger ? 'leave the map, turn Hold to Node' : 'set SAS to Maneuver'}`);
     this.element.classList.toggle('astray', st.astray);
     this.setText(this.told, toldOf(st));
     const rescaled = st.scale !== this.scale;

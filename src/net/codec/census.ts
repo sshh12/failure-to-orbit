@@ -20,10 +20,9 @@ import type { CensusPatch, OsculatingElements } from '@/core/contracts/net';
 import type { CensusEntry } from '@/core/contracts/wire';
 import type { ConicElements } from '@/core/math/conic';
 import type { Vec3 } from '@/core/math/vec3';
-import { accessBits, accessOf } from '@/core/rights';
 import { MAX_VARINT_SIGNED, WireEncodeError, type ByteReader, type ByteWriter } from './bytes';
-import { exhaustive, handle, handleOrNull, quat32 } from './common';
-import type { Codec, Gen } from './schema';
+import { accessCode, exhaustive, handle, handleOrNull, quat32 } from './common';
+import type { Gen } from './schema';
 
 const PARABOLIC_EPS = 1e-9;
 
@@ -187,24 +186,6 @@ export function randomConic(g: Gen, mu: number): ConicElements {
   const safeA = closed && !Number.isFinite(a) ? 7e6 : a;
   return canonicalConic(expandConic(mu, p, e, g.next() * Math.PI, (g.next() - 0.5) * 2 * Math.PI, (g.next() - 0.5) * 2 * Math.PI, (g.next() - 0.5) * 1e10, safeA, closed));
 }
-
-// ----------------------------------------------------------------------------------------------- access
-
-export { accessBits, accessOf };
-
-export const accessCode: Codec<number> = {
-  min: 1,
-  write(w, v) {
-    if (!Number.isInteger(v) || accessOf(v) === null) throw new WireEncodeError(`access: ${v} are not the bits of an access`);
-    w.u8(v);
-  },
-  read(r) {
-    const v = r.u8();
-    if (accessOf(v) === null) r.fail('badEnum');
-    return v;
-  },
-  random: (g) => g.int(0, 2) + 4 * g.int(0, 2) + 16 * g.int(0, 2),
-};
 
 // ---------------------------------------------------------------------------------------------- entries
 

@@ -1,6 +1,6 @@
 /**
  * THE PILOT THAT FLIES A GOAL. It takes a plan, flies its legs by what it sees, and says what it wants; it has no server, no clock and no
- * session, so the goals' desk, practice, the needle that shows a player the way and every test fly alike.
+ * session, so the goals' desk, practice and every test fly alike.
  *
  * Whoever steps it gives what it flies to the station, makes a plan for `goal` from the craft as it is then whenever it asks for one and
  * brings it back with `take`, once for each ask, and carries what it wants of the clock there. `seen` is what it looks at.
@@ -16,6 +16,7 @@ import type { BodyInfo } from '@/sim/bodies';
 import { gearMoves } from '@/sim/control/machine';
 import type { Profile } from '@/sim/control/stations';
 import type { Vessel } from '@/sim/vessel';
+import { firesByItself } from '@/sim/vessel/escape';
 import { findPart, nameOfPart } from '@/sim/vessel/ids';
 import { apsidesOf } from './body';
 import type { LegTable } from './legs';
@@ -160,7 +161,6 @@ export class Flyer {
   /** m/s in its tanks when the plan was taken. */
   private had: number | null = null;
   private note: string | null = null;
-  private turnsTo: LegOutput['aims'] | null = null;
 
   constructor(
     private readonly legs: LegTable,
@@ -189,11 +189,6 @@ export class Flyer {
   /** What it does at another craft, for others that come there as well. Between two legs it is what the last one was for. */
   get errand(): Errand | null {
     return this.at;
-  }
-
-  /** Where the craft is to be turned to, by the last look; null: it may point where it does. */
-  get aims(): LegOutput['aims'] | null {
-    return this.turnsTo;
   }
 
   /** What is still to come of the plan it flies, for whoever compares the next one with it. */
@@ -270,7 +265,6 @@ export class Flyer {
     if (this.flight === null) for (const id of Object.keys(this.sent.channels)) out.channels[id] = 0;
     else this.settle(view, out);
     if (this.end === null && (this.flight === null || this.due) && view.tick >= this.retry) this.want(false, wishes);
-    this.turnsTo = out.aims ?? null;
     // What a hand takes over stands as the plan left it.
     if (this.end?.kind !== 'held') this.send(out, wishes);
     this.tell(view);
@@ -447,10 +441,16 @@ export class Flyer {
     this.deadline ??= view.tick + ticks(COUNTDOWN);
     const left = Math.ceil(seconds(this.deadline - view.tick));
     if (left <= 0) this.end = { kind: 'held', why: YOURS };
-    else this.note = `${(steered && pushFor(gone, out)) || 'Press Auto'}, or I let go in ${left} s.`;
+    else {
+      const push = steered ? pushFor(gone, out) : null;
+      this.note = push === null ? `I let go in ${left} s.` : `${push}, or I let go in ${left} s.`;
+    }
   }
 
-  /** What was pressed, and not from here. Either button locks the stack for a moment; only a stage counts its number up, by more than one where some have nothing left to do. */
+  /**
+   * What was pressed, and not from here. Either button locks the stack for a moment, and so does a tower that fires by itself, which is no
+   * hand; only a stage counts its number up, by more than one where some have nothing left to do.
+   */
   private pressedByHand(view: FlyerView): 'stage' | 'abort' | null {
     const now = { stage: view.value('stage'), lock: view.value('lock') };
     const was = this.stack ?? now;
@@ -461,7 +461,7 @@ export class Flyer {
       return i >= 0 && this.presses.splice(i, 1).length > 0;
     };
     if (now.stage > was.stage) return mine('stage') ? null : 'stage';
-    return now.stage === was.stage && now.lock > was.lock && !mine('abort') ? 'abort' : null;
+    return now.stage === was.stage && now.lock > was.lock && view.value('tower') !== 1 && !mine('abort') ? 'abort' : null;
   }
 
   /** Only what is new of what a leg wants. A lever it moved and does not name any more goes to rest, and what the assist was to keep is taken away. */
@@ -597,9 +597,9 @@ const SWITCH = 'switch:';
 /**
  * What a flyer sees of a craft, the same from a server, a practice session and a page. Quantities by name beside those a guard may have:
  * 'fine' (1: only a part of the stick is given), 'stage' (number of the stage the next press fires), 'lock' (s for which its stack takes
- * no press), 'height' (m over the reference radius), 'speed' (m/s about the body), 'ahead', and 'hands:' with a group of channels (1: the
- * plan does not have it, 0: it does), 'switch:' with a channel (1: it is thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a
- * catapult, 2 shot off by it); any other is NaN.
+ * no press), 'tower' (1: an escape tower that fires by itself is on it), 'height' (m over the reference radius), 'speed' (m/s about the
+ * body), 'ahead', and 'hands:' with a group of channels (1: the plan does not have it, 0: it does), 'switch:' with a channel (1: it is
+ * thrown; NaN: it has none), 'bar' (of a launch bar: 0 up, 1 on a catapult, 2 shot off by it); any other is NaN.
  */
 export function seen({ vessel, state, caps, body, station, profile, ahead, others, about, craft = vessel.helm.craft }: Seen): FlyerView {
   const value = (name: string): number => {
@@ -621,6 +621,8 @@ export function seen({ vessel, state, caps, body, station, profile, ahead, other
         return vessel.crafts[craft]?.nextStage ?? NaN;
       case 'lock':
         return vessel.crafts[craft]?.stageLockout ?? NaN;
+      case 'tower':
+        return Number(firesByItself(vessel, craft));
       case 'thrust':
         return thrustShare(vessel, state);
       case 'periapsis':

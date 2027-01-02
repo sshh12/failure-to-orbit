@@ -1,4 +1,4 @@
-/** What takes long to come to: a climb with a crew aboard is broken off while Auto or the guide has it, hands come to the lever where there is no way back, and a way is worked out for seconds. */
+/** What takes long to come to: a climb with a crew aboard is broken off while Auto has it, hands come to the lever where there is no way back, and a way is worked out for seconds. */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -21,20 +21,13 @@ afterEach(() => page.close());
 const step = (): string => sees('.gstep');
 const seconds = (s: number): Promise<void> => page.frames(s * 30, 1000 / 30);
 
-it.each(['Auto', 'Guide me'])('brings the crew down when the climb is broken off under %s, and says who does it', async (who) => {
+it('brings the crew down when the climb is broken off under Auto, and says who does it', async () => {
   const { game, errors } = await fly(defs, 'fleet-solstice-kestrel');
   const up = (): number => game.snapshot().readouts.verticalSpeed;
   await tap(AUTO);
   await tap(orbit('earth'));
   await tap(on('auto'));
   await seconds(340);
-  if (who === 'Guide me') {
-    await tap(AUTO);
-    await tap('[data-focus="goal-step-other"]');
-    await tap(orbit('earth'));
-    await tap(on('guide'));
-    expect(step()).toContain('GUIDE');
-  }
   const before = up();
   await page.key('Backspace', 60);
   await seconds(1);

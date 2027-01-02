@@ -58,7 +58,6 @@ import common from '../../data/defs/schemes/common.json';
 import rocket from '../../data/defs/schemes/rocket.json';
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
 import { createSoundSettings } from '@/app/sound';
-import { pageStorage, readPrefs, writePrefs } from '@/shell/prefs';
 import { createShell, loadShellFonts, menuLibraryOf, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
@@ -72,8 +71,6 @@ const DEG = Math.PI / 180;
 /** The hold of the transit and the briefing's view of the pad: this high, this far out (below a fair-weather cloud base, the pad in view). */
 const HOLD_ALTITUDE = 600;
 const HOLD_RADIUS = 1900;
-/** The recovery code of the lab's second account (the identity fixture's KESTREL-41): Settings > Callsign > "Use a recovery code" takes it. */
-const LAB_RECOVERY_CODE = '7KQ2-M9XD-4TPW-CC8H-R3NV';
 /** Bearing of the last approach, east and north (from the south-south-west). */
 const APPROACH = { e: -0.36, n: -0.93 };
 
@@ -626,9 +623,7 @@ async function boot(): Promise<void> {
   const settingsHost: SettingsHost = { graphics: null, sound: createSoundSettings(null) };
   // The account: an existing one by default (Play goes straight to the deploy flow); &identity=new is the first Play.
   // &callsign=<string>: the account's callsign as the service states it (a test hands in a hostile one).
-  // &offer=1: the player was not offered a recovery code yet (the card comes after the first flight).
-  if (query.get('offer') !== '1') writePrefs(pageStorage(), { ...readPrefs(pageStorage()), codeOffered: true });
-  const identity = createIdentityFixture({ callsign: query.get('identity') === 'new' ? null : (query.get('callsign') ?? 'PLOVER-7'), taken: ['KESTREL-41', 'ORION', 'VEGA'], answerSeconds: 0.25, accounts: [{ callsign: 'KESTREL-41', recoveryCode: LAB_RECOVERY_CODE }] });
+  const identity = createIdentityFixture({ callsign: query.get('identity') === 'new' ? null : (query.get('callsign') ?? 'PLOVER-7'), taken: ['KESTREL-41', 'ORION', 'VEGA'], answerSeconds: 0.25 });
   performance.mark('lab:title');
   const shell = createShell({
     root: uiRoot,

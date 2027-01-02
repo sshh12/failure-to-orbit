@@ -441,6 +441,7 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
   // The last placement handed out (for the start of a swing).
   let lastDir: Vec3 | null = null;
   let lastFrame: Quat | null = null;
+  let whole = true;
 
   const angularRadius = (v: VesselSnapshot): number => {
     const r = v3.len(v.r);
@@ -796,6 +797,9 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
         refMode = refModeOf(s.navball.mode);
         azimuth = anglesOf(chaseReferenceFrame(s, v, refMode), dir).azimuth;
       }
+      // The craft came to its end: what is left in view of it goes another way from one frame to the next, and nothing moves for that either.
+      if (whole && v.parts.length === 0 && lastFrame) azimuth = anglesOf(chaseReferenceFrame(s, v, refMode), offsetDir(lastFrame, azimuth, 0)).azimuth;
+      whole = v.parts.length > 0;
       // Another body (sphere of influence): the same angles in its frame, reached in a swing.
       if (v.bodyId !== refBody) {
         refBody = v.bodyId;

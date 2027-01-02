@@ -88,8 +88,12 @@ function onFoot(defs: DefLibrary, scene: Scene, t: number, groundAt: (bodyId: st
     somebody('stands', { frame, poseRoot: { p: grounded(8, 1.2), q: facing(out, up) }, suit, helmet: true, felt: v3.new(0, 0, 1.62) }),
     somebody('walks', { frame, poseRoot: { p: grounded(8.5 + 0.3 * (way - 3), way - 4), q: facing(ahead, up) }, suit, helmet: true, velocity: quat.rotateInv(body.qFixedToRoot, v3.scale(ahead, 1.2)), felt: v3.new(0, 0, 1.62) }),
   ];
-  const eye = { poseRoot: { p: grounded(8, 0), q: facing(out, up) } };
-  return lookFrom(scene, eye, [4.5, 0.6, 1.7], [0, -0.3, 1], people);
+  // (Seen by a third one on their feet, who looks out level over the ground.)
+  const q = facing(v3.neg(out), up), own = { p: grounded(12.5, 0.6), q }, eye = { p: v3.addScaled(own.p, up, EYES), q };
+  const seen = lookFrom(scene, { poseRoot: own }, [0, 0, EYES], [5, 0, EYES - 0.05], people, 'walk');
+  const person = { mode: 'stand', heading: 0, pitch: 0, k: 0, body: {}, zone: null, relative: null } as unknown as NonNullable<ViewerSnapshot['person']>;
+  const viewer: ViewerSnapshot = { mode: 'ride', frame, eye, eyeRoot: eye, personId: 'own', station: null, offers: [], person, next: null };
+  return { snapshot: { ...seen.snapshot, viewer }, camera: { ...seen.camera, focusVesselId: null } };
 }
 
 /** The pictures: a scene, and who is in it how long after the first. */

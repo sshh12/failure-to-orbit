@@ -1,152 +1,152 @@
 [
  {
-  "file": "lander-touchdown-60.v14.bin",
+  "file": "lander-touchdown-60.v15.bin",
   "scene": "lander-touchdown-60",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1967,
   "parts": 9,
   "stateHash": "85d428ec226524d5"
  },
  {
-  "file": "lander-touchdown-150.v14.bin",
+  "file": "lander-touchdown-150.v15.bin",
   "scene": "lander-touchdown-150",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1977,
   "parts": 9,
   "stateHash": "a54cc5cd0cb1711b"
  },
  {
-  "file": "capsule-peak-heating.v14.bin",
+  "file": "capsule-peak-heating.v15.bin",
   "scene": "capsule-peak-heating",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1196,
   "parts": 2,
-  "stateHash": "3a2463a39ec1dc63"
+  "stateHash": "f228d8956a0e5140"
  },
  {
-  "file": "stack-mid-staging.v14.bin",
+  "file": "stack-mid-staging.v15.bin",
   "scene": "stack-mid-staging",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
-  "bytes": 5779,
+  "bytes": 5780,
   "parts": 38,
-  "stateHash": "da92c5da8bfb5837"
+  "stateHash": "043f20e6fa5b90e1"
  },
  {
-  "file": "coasting.v14.bin",
+  "file": "coasting.v15.bin",
   "scene": "coasting",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1401,
   "parts": 5,
   "stateHash": "905f9322aaf5b0b4"
  },
  {
-  "file": "stack-ascent.v14.bin",
+  "file": "stack-ascent.v15.bin",
   "scene": "stack-ascent",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
-  "bytes": 6203,
+  "bytes": 6228,
   "parts": 38,
-  "stateHash": "44259fe0208d18a3"
+  "stateHash": "80f5ac4e06c02c9c"
  },
  {
-  "file": "coasting-ended.v14.bin",
+  "file": "coasting-ended.v15.bin",
   "scene": "coasting-ended",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1411,
   "parts": 5,
   "stateHash": "6e776ee16de2186f"
  },
  {
-  "file": "coasting-welded.v14.bin",
+  "file": "coasting-welded.v15.bin",
   "scene": "coasting-welded",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 922,
   "parts": 1,
   "stateHash": "6f378584937453aa"
  },
  {
-  "file": "fleet-pad-azimuth-pathfinder.v14.bin",
+  "file": "fleet-pad-azimuth-pathfinder.v15.bin",
   "scene": "fleet-pad-azimuth-pathfinder",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 2353,
   "parts": 17,
   "stateHash": "0db66bfe91a598aa"
  },
  {
-  "file": "fleet-pad-solstice-kestrel.v14.bin",
+  "file": "fleet-pad-solstice-kestrel.v15.bin",
   "scene": "fleet-pad-solstice-kestrel",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
-  "bytes": 3541,
+  "bytes": 3542,
   "parts": 26,
-  "stateHash": "95d8edcf29b67b0f"
+  "stateHash": "6373de856d3af764"
  },
  {
-  "file": "fleet-pad-solstice-atoll.v14.bin",
+  "file": "fleet-pad-solstice-atoll.v15.bin",
   "scene": "fleet-pad-solstice-atoll",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 3464,
   "parts": 27,
   "stateHash": "1e80100315e8a45a"
  },
  {
-  "file": "fleet-pad-solstice-pelican.v14.bin",
+  "file": "fleet-pad-solstice-pelican.v15.bin",
   "scene": "fleet-pad-solstice-pelican",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 3069,
   "parts": 23,
   "stateHash": "736f53f30ca417a9"
  },
  {
-  "file": "fleet-pad-meridian-egret.v14.bin",
+  "file": "fleet-pad-meridian-egret.v15.bin",
   "scene": "fleet-pad-meridian-egret",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 4690,
   "parts": 40,
   "stateHash": "209d49d915374d60"
  },
  {
-  "file": "fleet-pad-meridian-albatross.v14.bin",
+  "file": "fleet-pad-meridian-albatross.v15.bin",
   "scene": "fleet-pad-meridian-albatross",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 4711,
   "parts": 43,
   "stateHash": "64aaae36563fb902"
  },
  {
-  "file": "fleet-pad-meridian-pelican-heavy.v14.bin",
+  "file": "fleet-pad-meridian-pelican-heavy.v15.bin",
   "scene": "fleet-pad-meridian-pelican-heavy",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 4455,
   "parts": 38,
   "stateHash": "0b3e4216ead8077b"
  },
  {
-  "file": "fleet-orbit-kestrel-lf.v14.bin",
+  "file": "fleet-orbit-kestrel-lf.v15.bin",
   "scene": "fleet-orbit-kestrel-lf",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1718,
   "parts": 10,
   "stateHash": "e907278edecc3123"
  },
  {
-  "file": "fleet-orbit-pelican.v14.bin",
+  "file": "fleet-orbit-pelican.v15.bin",
   "scene": "fleet-orbit-pelican",
-  "version": 14,
+  "version": 15,
   "defsHash": "de9cc23ca69f75ca",
   "bytes": 1563,
   "parts": 9,

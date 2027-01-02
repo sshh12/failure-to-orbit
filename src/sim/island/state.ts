@@ -61,7 +61,7 @@ import { clonePerson } from '../person/codec';
 const MODES: readonly MemberMode[] = ['landed', 'rails', 'armed', 'integrated'];
 const RESERVATIONS: readonly ReservationState[] = ['none', 'requested', 'granted', 'denied', 'committed'];
 const EVENT_KINDS: readonly RailsEventKind[] = ['soiEnter', 'soiExit', 'atmosphere', 'impact', 'recheck', 'terrain'];
-const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock'];
+const ORIGINS: readonly NascentOrigin[] = ['separation', 'undock', 'met'];
 const NOBODY: readonly Somebody[] = [];
 /** (What was seen of their frame is never written into.) */
 const copyOf = (s: Somebody): Somebody => ({ person: clonePerson(s.person), seen: s.seen });

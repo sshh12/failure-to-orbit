@@ -217,7 +217,7 @@ describe('craft blocks and part keys', () => {
     expect(s.staging.stages.map((st) => ({ burnLabel: st.burnLabel, thrustVac: st.thrustVac, weightFlowVac: st.weightFlowVac, actionChutes: st.actionChutes, chuteEnvelopes: st.chuteEnvelopes }))).toEqual(words);
     // No part of the stack is a fairing petal.
     expect(v.parts.every((p) => p.panel === null)).toBe(true);
-    expect(craft.policy).toEqual({ lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' });
+    expect(craft.policy).toEqual({ lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'aboard' });
     expect(craft.staging.nextStage).toBe(s.staging.nextStage);
     expect(craft.staging.lockout).toBe(s.staging.lockout);
     expect(craft.staging.stages).toEqual(s.staging.stages);

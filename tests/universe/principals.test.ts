@@ -1,13 +1,12 @@
 /**
  * Who acts and for whom: a player flies by hand while two goals of theirs fly two other ships, each at its own time; what an
- * owner, somebody of their crew and a stranger may do with a craft; and where every craft is, whatever happens to it.
+ * owner and anybody else may do with a craft; and where every craft is, whatever happens to it.
  */
 import { describe, expect, it } from 'vitest';
-import type { Crew } from '@/core/contracts/things';
 import { WORLD_OWNER, type AccountId } from '@/core/contracts/ids';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type UniverseRules } from '@/core/contracts/net';
-import { DEEDS, crewsOf, editCraft, findCraft, may, type Deed } from '@/universe/access';
+import { DEEDS, editCraft, findCraft, may, type Deed } from '@/universe/access';
 import { slotsUsed, sweep } from '@/universe/keep';
 import { MemoryStorage } from '@/universe/memory';
 import { HostMessages, assemblyViewOf, clockMessageOf, shipsOf } from '@/universe/messages';
@@ -38,10 +37,8 @@ function restart(rg: Rig): void {
   rg.u.flush(true);
   const stored = rg.storage.read()!;
   const storage = new MemoryStorage(Infinity, stored);
-  const { crews } = rg.u;
   rg.u = restoreUniverse({ defs: rg.defs, system: rg.system, rules: rg.u.rules, time: rg.time, storage, epochTick: EPOCH }, stored);
   rg.storage = storage;
-  rg.u.crews = crews;
   rg.u.restarted(false);
 }
 
@@ -265,14 +262,10 @@ describe('two ships that hang together, one flown by a goal', () => {
   });
 });
 
-const CREW: Crew = { format: 1, id: 'crew-1', name: 'Moon Crew', members: { ann: 'lead', bob: 'member' }, invited: {} };
-const OTHERS: Crew = { format: 1, id: 'crew-2', name: 'Others', members: { cat: 'lead' }, invited: {} };
-
-/** Ann and Bob are a crew, Cat is a stranger, Dan is Ann's friend and in no crew with her. */
+/** Dan is linked with Ann, Cat is not. */
 async function people(): Promise<Rig> {
   const rg = await rig();
-  rg.u.crews = crewsOf([CREW, OTHERS]);
-  for (const id of ['ann', 'bob', 'cat', 'dan']) rg.u.connect(id, id.toUpperCase());
+  for (const id of ['ann', 'cat', 'dan']) rg.u.connect(id, id.toUpperCase());
   rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'link', accountId: 'dan' });
   const link = pick(rg.effects(), 'prompt')[0]!;
   rg.u.timeRequest('dan', rg.u.liveTick(), { kind: 'reply', proposalId: link.proposalId, accept: true });
@@ -281,20 +274,19 @@ async function people(): Promise<Rig> {
 
 const USE: Deed[] = ['board', 'dock'];
 const TAKE: Deed[] = ['drive', 'tow', 'latch', 'lift', 'bringHome', 'engageGoal', 'pumpOut', 'part'];
-const EDIT: Deed[] = ['rename', 'changeAccess', 'changeOwner', 'scrap', 'build'];
+const EDIT: Deed[] = ['rename', 'changeAccess', 'scrap', 'build'];
 
 describe('what may be done with a craft', () => {
-  it('by its owner, somebody of the crew, a friend and a stranger: each deed on each kind of owner', async () => {
+  it('by its owner and by anybody else, whoever they are linked with: each deed on each kind of owner', async () => {
     const rg = await people();
-    const structure = Object.values(rg.defs.vehicles).find((v) => v.kind === 'structure')?.id;
+    const structure = Object.values(rg.defs.vehicles).find((v) => v.kind === 'structure')!.id;
     const at = (i: number) => circular(rg.mu, 8_000_000 + i * 500_000, 0.2 + i * 0.2, i, i);
     ship(rg, 'own', 'ann', at(0));
     ship(rg, 'open', 'ann', at(1), undefined, { access: { use: 'anyone', take: 'anyone', edit: 'owner' } });
     ship(rg, 'shut', 'ann', at(2), undefined, { access: { use: 'owner', take: 'owner', edit: 'owner' } });
-    ship(rg, 'crews', 'crew-1', at(3));
-    ship(rg, 'worlds', WORLD_OWNER, at(4));
-    ship(rg, 'nobodys', null, at(5));
-    ship(rg, 'house', 'ann', at(6), undefined, structure ? { vehicleId: structure } : { access: { use: 'anyone', take: 'crew', edit: 'crew' } });
+    ship(rg, 'worlds', WORLD_OWNER, at(3));
+    ship(rg, 'nobodys', null, at(4));
+    ship(rg, 'house', 'ann', at(5), undefined, { vehicleId: structure });
     const allowed = (who: AccountId, id: string): Deed[] => {
       const { rec, craft: c } = findCraft(rg.u, id)!;
       return DEEDS.filter((deed) => may(rg.u, who, deed, rec, c)).sort();
@@ -302,17 +294,18 @@ describe('what may be done with a craft', () => {
     const all = [...USE, ...TAKE, ...EDIT].sort();
     expect(all).toEqual([...DEEDS].sort());
     const flown = [...USE, ...TAKE].sort();
-    const table = (id: string) => Object.fromEntries(['ann', 'bob', 'cat', 'dan'].map((who) => [who, allowed(who, id)]));
-    expect(table('own')).toEqual({ ann: all, bob: flown, cat: [], dan: [] });
-    expect(table('open')).toEqual({ ann: all, bob: flown, cat: flown, dan: flown });
-    expect(table('shut')).toEqual({ ann: all, bob: [], cat: [], dan: [] });
-    expect(table('crews')).toEqual({ ann: all, bob: flown, cat: [], dan: [] });
-    expect(table('worlds')).toEqual({ ann: flown, bob: flown, cat: flown, dan: flown });
-    expect(table('nobodys')).toEqual({ ann: flown, bob: flown, cat: flown, dan: flown });
-    expect(table('house')).toEqual({ ann: all, bob: all, cat: [...USE].sort(), dan: [...USE].sort() });
+    const table = (id: string) => Object.fromEntries(['ann', 'cat', 'dan'].map((who) => [who, allowed(who, id)]));
+    const everybody = (deeds: Deed[]) => ({ ann: deeds, cat: deeds, dan: deeds });
+    const others = (deeds: Deed[]) => ({ ...everybody(deeds), ann: all });
+    expect(table('own')).toEqual(others([...USE].sort()));
+    expect(table('open')).toEqual(others(flown));
+    expect(table('shut')).toEqual(others([]));
+    expect(table('worlds')).toEqual(everybody(flown));
+    expect(table('nobodys')).toEqual(everybody(flown));
+    expect(table('house')).toEqual(others([...USE].sort()));
   });
 
-  it('a seat: the crew flies it and it stays the owner\'s, a stranger is refused, the world\'s stays the world\'s, what nobody owns is the taker\'s', async () => {
+  it('a seat: nobody but its owner has one until they let anyone, and then it stays the owner\'s; the world\'s stays the world\'s, what nobody owns is the taker\'s', async () => {
     const rg = await people();
     const at = (i: number) => circular(rg.mu, 8_000_000 + i * 500_000, 0.2 + i * 0.2, i, i);
     ship(rg, 'own', 'ann', at(0));
@@ -320,11 +313,12 @@ describe('what may be done with a craft', () => {
     ship(rg, 'nobodys', null, at(2));
     const owner = (id: string) => findCraft(rg.u, id)!.craft.ownerId;
     for (const who of ['cat', 'dan']) expect(rg.u.attach(who, 'own')).toMatchObject({ ok: false });
-    expect(rg.u.attach('bob', 'own')).toMatchObject({ ok: true });
+    expect(editCraft(rg.u, 'ann', 'own', { access: { use: 'anyone', take: 'anyone', edit: 'owner' } })).toEqual({ ok: true });
+    expect(rg.u.attach('cat', 'own')).toMatchObject({ ok: true });
     expect(owner('own')).toBe('ann');
-    expect(slotsUsed(rg.u, 'bob')).toBe(0);
+    expect([slotsUsed(rg.u, 'ann'), slotsUsed(rg.u, 'cat')]).toEqual([1, 0]);
     rg.wait(5);
-    rg.u.leave('bob');
+    rg.u.leave('cat');
     rg.wait(5);
     expect(rg.u.attach('ann', 'own')).toMatchObject({ ok: true });
     expect(rg.u.attach('cat', 'worlds')).toMatchObject({ ok: true });
@@ -352,109 +346,69 @@ describe('what may be done with a craft', () => {
     expect(rg.u.removedWhileAway('ann')).toMatchObject([{ craftId: 'left', reason: 'expired' }]);
   });
 
-  it('the world\'s things and a crew\'s are not lost to a date, and an account that never comes back does not keep them', async () => {
+  it('the world\'s things are not lost to a date, and an account that never comes back does not keep its own', async () => {
     const rg = await people();
     ship(rg, 'worlds', WORLD_OWNER, circular(rg.mu, 9_000_000));
-    ship(rg, 'crews', 'crew-1', circular(rg.mu, 9_500_000, 0.9, 1, 1));
+    ship(rg, 'own', 'ann', circular(rg.mu, 9_500_000, 0.9, 1, 1));
     for (const id of ['ann', 'cat', 'dan']) offline(rg, id);
     rg.wait((rg.u.rules.expiry.craftRetention * 3) / 2);
     sweep(rg.u);
-    // (Bob is online: the crew's ship is kept by him.)
-    expect(['worlds', 'crews'].map((id) => findCraft(rg.u, id)?.craft.ownerId)).toEqual([WORLD_OWNER, 'crew-1']);
-    offline(rg, 'bob');
-    rg.wait(rg.u.rules.expiry.craftRetention + 2 * 86400);
     rg.u.connect('eve', 'EVE');
-    expect(rg.u.attach('eve', 'crews').ok).toBe(true);
-    expect(['worlds', 'crews'].map((id) => findCraft(rg.u, id)?.craft.ownerId)).toEqual([WORLD_OWNER, 'eve']);
+    expect(rg.u.attach('eve', 'own').ok).toBe(true);
+    expect(['worlds', 'own'].map((id) => findCraft(rg.u, id)?.craft.ownerId)).toEqual([WORLD_OWNER, 'eve']);
     expect(rg.u.accounts.has(WORLD_OWNER)).toBe(false);
   });
 });
 
-describe('an owner somebody writes into a message', () => {
+describe('what an owner changes', () => {
   const row = (rg: Rig, id: string): string => JSON.stringify(findCraft(rg.u, id)!.rec.crafts);
 
-  it('is theirs or a crew they are in, and nothing else; a refusal changes nothing of what came with it', async () => {
+  it('is the name and who may fly it, and nobody else changes either; a refusal changes nothing of what came with it', async () => {
     const rg = await people();
     ship(rg, 'own', 'ann', circular(rg.mu, 9_000_000));
+    const open = { use: 'anyone', take: 'anyone', edit: 'owner' } as const;
     const before = row(rg, 'own');
-    for (const owner of [WORLD_OWNER, 'bob', 'crew-2', 'nobody-knows', 'goal-1', '']) {
-      expect(editCraft(rg.u, 'ann', 'own', { owner, name: 'Renamed', access: { use: 'anyone', take: 'anyone', edit: 'anyone' as never } }), owner).toMatchObject({ ok: false });
-      expect(row(rg, 'own'), owner).toBe(before);
-    }
-    for (const who of ['bob', 'cat', 'dan']) for (const owner of [who, 'crew-1', undefined]) expect(editCraft(rg.u, who, 'own', { name: 'Mine now', ...(owner === undefined ? {} : { owner }) })).toMatchObject({ ok: false });
+    for (const who of ['cat', 'dan']) for (const change of [{ name: 'Mine now' }, { access: open }]) expect(editCraft(rg.u, who, 'own', change), who).toMatchObject({ ok: false });
+    expect(editCraft(rg.u, 'ann', 'own', { name: ' ', access: open })).toMatchObject({ ok: false });
     expect(row(rg, 'own')).toBe(before);
-    expect(editCraft(rg.u, 'ann', 'own', { name: ' Kestrel ' })).toEqual({ ok: true });
-    expect(findCraft(rg.u, 'own')!.craft).toMatchObject({ name: 'Kestrel', ownerId: 'ann' });
+    expect(editCraft(rg.u, 'ann', 'own', { name: ' Kestrel ', access: open })).toEqual({ ok: true });
+    restart(rg);
+    expect(findCraft(rg.u, 'own')!.craft).toMatchObject({ name: 'Kestrel', ownerId: 'ann', access: open });
+    // (Whoever flies it then still does not change it.)
+    rg.u.connect('cat', 'CAT');
+    expect(rg.u.attach('cat', 'own')).toMatchObject({ ok: true });
+    expect(editCraft(rg.u, 'cat', 'own', { name: 'Mine now' })).toMatchObject({ ok: false });
   });
 
-  it('makes nobody the owner of the world\'s things, nor of what has to be taken first', async () => {
+  it('is not the world\'s, nor what has to be taken first', async () => {
     const rg = await people();
     ship(rg, 'worlds', WORLD_OWNER, circular(rg.mu, 9_000_000));
     ship(rg, 'nobodys', null, circular(rg.mu, 9_500_000, 0.9, 1, 1));
-    for (const change of [{ owner: 'ann' }, { name: 'Ann was here' }]) {
-      expect(editCraft(rg.u, 'ann', 'worlds', change)).toEqual({ ok: false, reason: 'It is not yours to change' });
-      expect(editCraft(rg.u, 'ann', 'nobodys', change)).toEqual({ ok: false, reason: 'It is nobody\'s: take it first' });
-    }
+    const change = { name: 'Ann was here' };
+    expect(editCraft(rg.u, 'ann', 'worlds', change)).toEqual({ ok: false, reason: 'It is not yours to change' });
+    expect(editCraft(rg.u, 'ann', 'nobodys', change)).toEqual({ ok: false, reason: 'It is nobody\'s: take it first' });
     expect(rg.u.abandon('ann', 'worlds', true)).toBe(false);
     expect(findCraft(rg.u, 'worlds')!.craft).toMatchObject({ ownerId: WORLD_OWNER, name: 'worlds' });
   });
 
-  it('a ship given to the crew is flown by the crew, still counts for the giver, and can be taken back; so after a restart', async () => {
-    const rg = await people();
-    ship(rg, 'own', 'ann', circular(rg.mu, 9_000_000));
-    expect(editCraft(rg.u, 'ann', 'own', { owner: 'crew-1' })).toEqual({ ok: true });
-    restart(rg);
-    expect([slotsUsed(rg.u, 'ann'), slotsUsed(rg.u, 'bob')]).toEqual([1, 0]);
-    rg.u.connect('bob', 'BOB');
-    expect(rg.u.attach('bob', 'own')).toMatchObject({ ok: true });
-    rg.u.leave('bob');
-    expect(editCraft(rg.u, 'bob', 'own', { owner: 'bob' })).toMatchObject({ ok: false });
-    expect(editCraft(rg.u, 'ann', 'own', { owner: 'ann' })).toEqual({ ok: true });
-    expect(findCraft(rg.u, 'own')!.craft).toMatchObject({ ownerId: 'ann' });
-    expect(slotsUsed(rg.u, 'ann')).toBe(1);
-  });
-
-  it('another lead who takes a ship of the crew has it on their own quota, the giver\'s is free again, and a full quota takes none', async () => {
-    const rg = await people();
-    rg.u.crews = crewsOf([{ ...CREW, members: { ann: 'lead', bob: 'lead' } }, OTHERS]);
-    const at = (i: number) => circular(rg.mu, 8_000_000 + i * 200_000, 0.1 * i, i, i);
-    ship(rg, 'own', 'ann', at(0));
-    editCraft(rg.u, 'ann', 'own', { owner: 'crew-1' });
-    const used = () => [slotsUsed(rg.u, 'ann'), slotsUsed(rg.u, 'bob')];
-    expect(used()).toEqual([1, 0]);
-    expect(editCraft(rg.u, 'bob', 'own', { owner: 'bob' })).toEqual({ ok: true });
-    expect(used()).toEqual([0, 1]);
-    // (Ships of the crew of which nobody knows who placed them count for the first who gives or takes them.)
-    const most = rg.u.rules.expiry.shipSlots;
-    for (let i = 1; i <= most; i++) ship(rg, `crews-${i}`, 'crew-1', at(i));
-    expect(used()).toEqual([0, 1]);
-    const answers = Array.from({ length: most }, (_, i) => editCraft(rg.u, 'bob', `crews-${i + 1}`, { owner: 'bob' }).ok);
-    expect(answers.filter((ok) => ok).length).toBe(most - 1);
-    expect(used()).toEqual([0, most]);
-    expect(findCraft(rg.u, `crews-${most}`)!.craft.ownerId).toBe('crew-1');
-    restart(rg);
-    expect(used()).toEqual([0, most]);
-  });
-
-  it('the end of a crew\'s ship is told to the crew and to no stranger', async () => {
+  it('the end of a ship is told to its owner and to no stranger', async () => {
     const rg = await hostRig();
-    rg.u.crews = crewsOf([CREW, OTHERS]);
     const feed = new HostMessages(rg.host);
     for (const who of ['bob', 'cat']) rg.u.connect(who, who.toUpperCase());
-    rg.ship('crews', 'crew-1');
-    rg.seat('ann', 'crews');
+    rg.ship('open', 'ann');
+    rg.seat('ann', 'open');
     rg.run(1);
-    rg.u.remove('crews', 'lost', true);
+    rg.u.remove('open', 'lost', true);
     rg.run(1);
     const told = (who: string) => feed.take(who).filter((m) => m.type === 'event' && m.event.type === 'vesselRemoved').length;
-    expect(['ann', 'bob', 'cat'].map(told)).toEqual([1, 1, 0]);
+    expect(['ann', 'bob', 'cat'].map(told)).toEqual([1, 0, 0]);
   });
 
-  it('a ship of the crew is scrapped by a lead and by nobody else, and whoever placed it has the slot back', async () => {
+  it('a ship anybody may fly is scrapped by its owner and by nobody else, who has the slot back', async () => {
     const rg = await people();
-    ship(rg, 'own', 'ann', circular(rg.mu, 9_000_000));
-    editCraft(rg.u, 'ann', 'own', { owner: 'crew-1' });
-    for (const who of ['bob', 'cat', 'dan']) expect(rg.u.abandon(who, 'own', true), who).toBe(false);
+    ship(rg, 'own', 'ann', circular(rg.mu, 9_000_000), undefined, { access: { use: 'anyone', take: 'anyone', edit: 'owner' } });
+    for (const who of ['cat', 'dan']) expect(rg.u.abandon(who, 'own', true), who).toBe(false);
+    expect(slotsUsed(rg.u, 'ann')).toBe(1);
     expect(rg.u.abandon('ann', 'own', true)).toBe(true);
     expect(rg.u.vessels.has('own')).toBe(false);
     expect(slotsUsed(rg.u, 'ann')).toBe(0);

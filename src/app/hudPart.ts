@@ -50,17 +50,13 @@ export function createHudPart(g: GameScene): HudPart {
 
   const thumbs = createThumbs(g, !onMenuPath);
   const friendsHud = createFriendsHud({
-    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt'), address: keyFor('toggleNavballMode') },
+    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt') },
     timeRules: TIME_RULES,
     onList: (open) => g.embodiment?.friends.openList(open),
     onTarget: (id) => g.embodiment?.friends.aimAt(id),
     onMeet: (id) => g.embodiment?.friends.meet(id),
     onHome: () => g.embodiment?.friends.goHome(),
-    onInviteLink: () => g.embodiment?.friends.copyLink(),
-    onCrews: () => g.embodiment?.friends.openCrews(),
     onAnswer: (id, accept) => g.embodiment?.friends.answer(id, accept),
-    onPhrase: (index) => g.embodiment?.friends.say(index),
-    onPhraseTo: () => g.embodiment?.friends.sayTo(),
     onClearTarget: () => g.embodiment?.friends.clearTarget(),
     onPorts: () => g.embodiment?.friends.aimAtPort(),
   });
@@ -187,24 +183,24 @@ export function createHudPart(g: GameScene): HudPart {
       const camera = view.camera.mode === 'map' ? { ...view.camera, kind: 'map' as const } : view.camera;
       if (embodiment) friendsHud.show(embodiment.friends.view);
       // (On a phone what opens covers half the picture, and controls come back as it shuts: not a frame later.)
-      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${embodiment?.friends.view?.phrases != null} ${thumbs.held ? thumbs.places.length : 0}`;
+      const opened = `${hud.phone.open} ${embodiment?.friends.view?.list != null} ${thumbs.held ? thumbs.places.length : 0}`;
       const others = thumbs.held && opened !== lately;
       lately = opened;
       if (hud.visible && (others || g.frames % OBSTACLE_INTERVAL === 0)) platesClearOf = s.vessels.length > 1 ? [...obstacles(), ...thumbs.places] : [];
       friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot: s, camera, width: canvas.clientWidth, height: canvas.clientHeight, phone: hud.phone.boxes ?? undefined, obstacles: platesClearOf, free: hud.phone.boxes?.arrow ?? hud.freeArea(), now: f.now / 1000 }) : null);
       if (embodiment) {
-        const { assist, docking } = embodiment;
+        const { assist, auto, docking } = embodiment;
         dockingCard.show(thumbs.docking(docking.card));
         dockingCard.showSight(camera.mode === 'docking');
         guideCard.show(thumbs.guide(assist.card));
-        guideCard.autopilot(assist.autopilot);
+        guideCard.autopilot(auto);
       }
       thumbs.frame();
       const over = hud.phone.news ?? guideCard.root;
       for (const card of cards) if (card.parentElement !== over) over.prepend(card);
       showPlace();
       hud.update(s, camera, f.realDt);
-      const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt) : flightNotice(sim, NO_LINK, null, f.realDt);
+      const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt, s.activeVesselId !== null) : flightNotice(sim, NO_LINK, null, f.realDt);
       const pilot = g.goalDesk?.pilot;
       const stands = (hud.visible && hud.phone.news) || uiRoot;
       if (status.element.parentElement !== stands) stands.prepend(status.element);

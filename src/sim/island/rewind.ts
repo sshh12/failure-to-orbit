@@ -367,8 +367,6 @@ function goesBack(island: IslandImpl, rec: Rec, input: Sample): boolean {
       if (own !== null) rec.track!.again(own);
       sunToEnv(island, rec);
     }
-    // (The pieces of a double that broke.)
-    island.late.clear();
     island.pass.forget();
     island.pass.remember(memory);
     if (told.outcomes === undefined) island.outcomes.delete(rec);

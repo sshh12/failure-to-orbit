@@ -4,12 +4,12 @@
  */
 import type { ActionArg } from './control';
 import type { FrameRef } from './frames';
-import type { AccountId, CraftId, CrewId, GoalId, OwnerId, PersonId, SettlementId } from './ids';
+import type { AccountId, CraftId, GoalId, OwnerId, PersonId, SettlementId } from './ids';
 import type { GoalRecord, PlanAnswer, Task } from './plan';
 import type { Person, PersonOp } from './person';
 import type { SettlementAsk } from './settlement';
 import type { Access, AccessLevel } from './assembly';
-import type { Crew, EnterRequest, LoadRequest, RosterSlot } from './things';
+import type { EnterRequest, LoadRequest, RosterSlot } from './things';
 import type { SessionRates, View } from './view';
 import type { Quat } from '../math/quat';
 import type { Vec3 } from '../math/vec3';
@@ -19,7 +19,7 @@ import type { DeltaPose, LaunchDelay, PadClass, WireBlob, WireThresholdOutcome }
 import type { Subscriptions } from './session';
 
 /** The version of all these bytes: what `hello` states. Two ends of different versions refuse each other. */
-export const WIRE_PROTOCOL_VERSION = 40;
+export const WIRE_PROTOCOL_VERSION = 42;
 
 /** Most numbers of the frame table of a session (`FramesMessage`). */
 export const FRAME_NUMBERS = 64;
@@ -146,9 +146,7 @@ export interface ManageMessage {
   cmdId: number;
   ask:
     | { kind: 'settlement'; settlement: SettlementId | null; op: SettlementAsk }
-    | { kind: 'thing'; craft: CraftId; name?: string; access?: Access; owner?: OwnerId }
-    /** (`invite`: an account, or a callsign.) */
-    | { kind: 'crew'; crew: CrewId | null; name?: string; invite?: AccountId; answer?: boolean; remove?: AccountId; lead?: AccountId }
+    | { kind: 'thing'; craft: CraftId; name?: string; access?: Access }
     | { kind: 'claim'; craft: CraftId }
     | { kind: 'scrap'; craft: CraftId }
     /** A vehicle stood ready on a pad with nobody aboard. */
@@ -297,7 +295,7 @@ export interface InputDroppedMessage {
 /** 64, down: messages of one kind were dropped by a limit; `ids` are the requests among them. */
 export interface RateLimitedMessage {
   type: 'rateLimited';
-  what: 'enter' | 'manage' | 'input' | 'act' | 'time' | 'target' | 'subscribe' | 'quick' | 'names' | 'resync' | 'view' | 'goal' | 'want' | 'rates';
+  what: 'enter' | 'manage' | 'input' | 'act' | 'time' | 'target' | 'subscribe' | 'names' | 'resync' | 'view' | 'goal' | 'want' | 'rates';
   dropped: number;
   ids: number[];
   retryAfterMs: number;
@@ -427,12 +425,6 @@ export interface NearSetMessage {
     | { is: 'gone'; id: string }
   )[];
 }
-/** 76, down, reliable: at welcome and on every change. With its own crews a client can answer every question of `mayUse`. */
-export interface CrewsMessage {
-  type: 'crews';
-  mine: Crew[];
-  invited: { crew: CrewId; name: string; by: AccountId; untilUpMs: number }[];
-}
 
 /** An object of the universe, for lists, map and targets. */
 export interface CensusEntry extends Omit<Net.CensusEntry, 'kind' | 'landed'> {
@@ -441,7 +433,7 @@ export interface CensusEntry extends Omit<Net.CensusEntry, 'kind' | 'landed'> {
   landed: (NonNullable<Net.CensusEntry['landed']> & { q: Quat }) | null;
   /** Of the document that says how it is built; 0 = as its definition. A settlement's own revision. */
   structureRevision: number;
-  /** By craft, beside `ownerIds`: use, take, edit in two bits each (`accessBits` of src/net/codec/census.ts). */
+  /** By craft, beside `ownerIds`: use, take, edit in two bits each (`accessBits` of src/core/rights.ts). */
   access: number[];
 }
 /** 50, 51, down. */
@@ -465,7 +457,6 @@ export type ClientMessage =
   | Net.TimeMessage
   | Net.TargetMessage
   | SubscribeMessage
-  | Net.QuickMessage
   | Net.TimeSyncMessage
   | Net.PingMessage
   | Net.PongMessage
@@ -529,7 +520,6 @@ export type ServerMessage =
   | GoalsMessage
   | WorldThingsMessage
   | NearSetMessage
-  | CrewsMessage;
 
 /** Every message: on sockets, between roles, and the published documents. */
 export type WireMessage = ClientMessage | ServerMessage | Net.RouteMessage | CensusDocument;

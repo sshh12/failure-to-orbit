@@ -1,6 +1,6 @@
 /**
  * The HUD's parts about other pilots: the time chip and the pilot list behind it (top right), the prompt card (top
- * centre), the target's read-outs (left column), what others say and do (beside the altimeter), the quick phrases, and
+ * centre), the target's read-outs (left column), what others do (beside the altimeter), and
  * the nameplates over the scene. They draw views they are given (src/app/friends.ts decides what they say).
  */
 import { HURRY, noSecondAnswer } from '../touch/second';
@@ -35,15 +35,8 @@ export interface PromptView {
   yes: string;
 }
 
-export interface PhrasesView {
-  to: string;
-  items: readonly { key: string; text: string }[];
-}
-
 export interface FeedLineView {
   id: string;
-  /** Who says it (a quick phrase); null for news. */
-  who: string | null;
   text: string;
 }
 
@@ -59,9 +52,8 @@ export interface FriendsView {
   /** How many others are online; null where there is nobody to be online (Practice). */
   online: number | null;
   /** The open pilot list. */
-  list: { rows: readonly PilotRowView[]; empty: string; link: string | null } | null;
+  list: { rows: readonly PilotRowView[]; empty: string } | null;
   prompt: PromptView | null;
-  phrases: PhrasesView | null;
   feed: readonly FeedLineView[];
   target: TargetView | null;
 }
@@ -95,18 +87,14 @@ export interface PlatesView {
 
 export interface FriendsHudOptions {
   /** Key labels; null = no key. */
-  keys: { list: string | null; accept: string | null; address: string | null };
+  keys: { list: string | null; accept: string | null };
   /** The rules of time, as the chip explains them. */
   timeRules: readonly string[];
   onList(open: boolean): void;
   onTarget(id: string): void;
   onMeet(id: string): void;
   onHome(): void;
-  onInviteLink(): void;
-  onCrews(): void;
   onAnswer(id: string, accept: boolean): void;
-  onPhrase(index: number): void;
-  onPhraseTo(): void;
   onClearTarget(): void;
   onPorts(): void;
 }
@@ -213,17 +201,8 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
           return row;
         }),
   );
-  const link = el('input', 'fr-link', [], { readonly: '', 'aria-label': 'The link for your friends', [INTERACTIVE_ATTR]: '' });
-  link.addEventListener('focus', () => link.select());
-  // (Typing keys stay in the field: the game's own listen on the window.)
-  link.addEventListener('keydown', (e) => e.stopPropagation());
-  const linkShow = hiddenFlag(link);
-  const invite = hudButton([el('b', '', ['Invite friends'])], 'fr-invite', 'Copy a link: whoever opens it launches next to you', () => o.onInviteLink());
-  invite.dataset['testid'] = 'invite-friends';
-  const crews = hudButton([el('b', '', ['Crews'])], 'fr-invite', 'Who you share ships with', () => o.onCrews());
-  crews.dataset['testid'] = 'crews';
   const close = hudButton(['Close', ...cap(o.keys.list)], 'gclose', 'Close the list', () => o.onList(false));
-  const list = el('div', 'panel fr-list', [el('div', 'ghead', [el('span', 'gname', ['Pilots online']), close]), rows, el('div', 'fr-foot', [invite, crews, link])], { [INTERACTIVE_ATTR]: '' });
+  const list = el('div', 'panel fr-list', [el('div', 'ghead', [el('span', 'gname', ['Pilots online']), close]), rows], { [INTERACTIVE_ATTR]: '' });
   list.dataset['testid'] = 'pilot-list';
   const listShow = hiddenFlag(list);
 
@@ -247,24 +226,16 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   prompt.dataset['testid'] = 'prompt';
   const promptShow = hiddenFlag(prompt);
 
-  // ---------------------------------------------------------------------------------------- the phrases
-  const phraseTo = new TextSlot('');
-  const phraseItems = el('div', 'fr-phrases');
-  const drawnPhrases = new Drawn<PhrasesView['items']>(phraseItems, (items) => items.map((p, i) => hudButton([el('span', 'kbd', [p.key]), p.text], 'fr-phrase', '', () => o.onPhrase(i))));
-  const phrases = el('div', 'panel fr-say', [el('div', 'ghead', [el('span', 'gname', ['Say to']), hudButton([el('b', '', [phraseTo.node]), ...cap(o.keys.address)], 'fr-to', 'Say it to somebody else', () => o.onPhraseTo())]), phraseItems]);
-  phrases.dataset['testid'] = 'phrases';
-  const phrasesShow = hiddenFlag(phrases);
-
   // ------------------------------------------------------------------------------------------- the feed
   const lines = el('div', 'fr-lines', [], { role: 'log', 'aria-live': 'polite' });
   const drawnFeed = new Drawn<readonly FeedLineView[]>(lines, (all) =>
     all.map((l) => {
-      const line = el('div', `fr-line${l.who !== null ? ' said' : ''}`, l.who !== null ? [el('b', '', [`${l.who}:`]), ` ${l.text}`] : [l.text]);
+      const line = el('div', 'fr-line', [l.text]);
       line.dataset['line'] = l.id;
       return line;
     }),
   );
-  const feed = el('div', 'fr-feed', [lines, phrases]);
+  const feed = el('div', 'fr-feed', [lines]);
 
   // ----------------------------------------------------------------------------------------- the target
   const targetName = new TextSlot('');
@@ -337,11 +308,7 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
       online.set(String(v.online ?? ''));
       listOpen = v.list !== null;
       listShow.set(listOpen);
-      if (v.list) {
-        drawnRows.set({ rows: v.list.rows, empty: v.list.empty });
-        linkShow.set(v.list.link !== null);
-        if (v.list.link !== null && link.value !== v.list.link) link.value = v.list.link;
-      }
+      if (v.list) drawnRows.set(v.list);
       promptShow.set(v.prompt !== null);
       if (v.prompt) {
         // (A second tap at the last one does nothing here: the buttons are seen to come.)
@@ -349,11 +316,6 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
         promptId = v.prompt.id;
         promptText.set(v.prompt.text);
         yes.set(v.prompt.yes);
-      }
-      phrasesShow.set(v.phrases !== null);
-      if (v.phrases) {
-        phraseTo.set(v.phrases.to);
-        drawnPhrases.set(v.phrases.items);
       }
       drawnFeed.set(v.feed);
       targetShow.set(v.target !== null);

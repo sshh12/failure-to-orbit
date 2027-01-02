@@ -8,9 +8,9 @@ import { partIdentity, vehicleIdentity } from '@/core/defs/simProjection';
 import { expandForm, expandLook } from '@/core/defs/things';
 import { jointPose, posePoint } from '@/core/form/pose';
 import { zoneAt } from '@/core/form/zones';
-import { DEFAULT_ACCESS, type Crew } from '@/core/contracts/things';
+import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { Vec3Tuple } from '@/core/math/vec3';
-import { crewView, mayUse } from '@/core/rights';
+import { mayUse } from '@/core/rights';
 
 type Json = Record<string, unknown>;
 const files = fsDefSource();
@@ -187,14 +187,11 @@ describe('a thing on wheels', () => {
     expect(form.stations.filter((s) => !s.helm).every((s) => s.hands === null && s.handsOn === undefined)).toBe(true);
   });
 
-  it('is its owner\'s: a crew mate may take it, a stranger may not', () => {
-    const jeep = lib.vehicles['jeep']!;
-    const crew: Crew = { format: 1, id: 'crew-1', name: 'Ours', members: { ann: 'lead', ben: 'member' }, invited: {} };
-    const parked = { owner: 'ann', access: jeep.access ?? DEFAULT_ACCESS[jeep.kind] };
-    for (const act of ['use', 'take'] as const) {
-      expect(mayUse('ben', parked, act, crewView([crew])), `a crew mate: ${act}`).toBe(true);
-      expect(mayUse('cat', parked, act, crewView([crew])), `a stranger: ${act}`).toBe(false);
-    }
+  it('is its owner\'s: a stranger may ride along in it and not drive it', () => {
+    const parked = { owner: 'ann', access: lib.vehicles['jeep']!.access ?? DEFAULT_ACCESS };
+    expect(mayUse('ann', parked, 'take')).toBe(true);
+    expect(mayUse('cat', parked, 'use')).toBe(true);
+    expect(mayUse('cat', parked, 'take')).toBe(false);
   });
 
   it('is driven from one seat on the petrol it carries, and a heavier one takes its place', () => {

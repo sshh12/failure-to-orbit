@@ -76,7 +76,6 @@ export interface SpawnFlow {
 export function sameRequest(a: SpawnRequest, b: SpawnRequest): boolean {
   if (a.vehicleId !== b.vehicleId || a.site !== b.site || a.pad !== b.pad || a.slot.kind !== b.slot.kind) return false;
   if (a.slot.kind === 'cohort' && b.slot.kind === 'cohort') return a.slot.tick === b.slot.tick;
-  if (a.slot.kind === 'clock' && b.slot.kind === 'clock') return a.slot.clockId === b.slot.clockId;
   return true;
 }
 

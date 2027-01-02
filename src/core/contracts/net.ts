@@ -53,14 +53,14 @@ export interface PadClassLimits {
 
 /**
  * The lend policy of a craft inside an assembly: what the helm may use of it.
- * `helm`: who may take the helm of an assembly this craft anchors: its owner only, anyone aboard, or the
- * listed account ids.
+ * `helm`: who may take the helm of an assembly this craft anchors: its owner only, anyone who is aboard the
+ * assembly, or the listed account ids.
  */
 export interface LendPolicy {
   lendAttitude: boolean;
   lendEngines: boolean;
   lendPropellant: boolean;
-  helm: 'owner' | 'crew' | string[];
+  helm: 'owner' | 'aboard' | string[];
 }
 
 /**
@@ -409,7 +409,7 @@ export interface UniverseRules {
     /** After an undock or a lost capture both ports refuse each other for this long or until this far apart. Defaults 10 s, 1 m. */
     portCooldownTime: number;
     portCooldownDistance: number;
-    /** Policy of a craft whose owner set none, and of every unowned craft in an assembly. Default: attitude lent, engines and propellant not, helm 'crew'. */
+    /** Policy of a craft whose owner set none, and of every unowned craft in an assembly. Default: attitude lent, engines and propellant not, helm 'aboard'. */
     defaultLendPolicy: LendPolicy;
     /** Hard limits of an assembly: a capture that would exceed them is refused. Defaults 32 craft, 600 parts. */
     maxCraftPerAssembly: number;
@@ -561,9 +561,8 @@ export interface UniverseRules {
     pingsPerSecond: number;
     timeSyncsPerSecond: number;
     handshakeMessages: number;
-    /** Per-type limits: plans (at most 1 Hz), quick-comms, targets, seat requests (spawn, attach, detach, spawn cancel). */
+    /** Per-type limits: plans (at most 1 Hz), targets, seat requests (spawn, attach, detach, spawn cancel). */
     plansPerSecond: number;
-    quicksPerSecond: number;
     targetsPerSecond: number;
     seatRequestsPerSecond: number;
     /** `names` requests per second, and ids one request may ask for (vessel names and account callsigns). */
@@ -844,7 +843,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     linkBreakTime: 0.2,
     portCooldownTime: 10,
     portCooldownDistance: 1,
-    defaultLendPolicy: { lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' },
+    defaultLendPolicy: { lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'aboard' },
     maxCraftPerAssembly: 128,
     maxPartsPerAssembly: 600,
     islandVesselBudget: 64,
@@ -920,7 +919,6 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     timeSyncsPerSecond: 2,
     handshakeMessages: 8,
     plansPerSecond: 1,
-    quicksPerSecond: 1,
     targetsPerSecond: 5,
     seatRequestsPerSecond: 2,
     nameRequestsPerSecond: 2,
@@ -1277,8 +1275,8 @@ export interface LobbySummary {
   buildCompatible: boolean;
 }
 
-/** Who may take the seat of a vehicle nobody sits in: its owner, the owner's crew (pilots linked with them), or anybody, who then owns it. */
-export type BoardAccess = 'owner' | 'crew' | 'anyone';
+/** Who may take the seat of a vehicle that was made ready and nobody sits in: its owner, or anybody, who then owns it. */
+export type BoardAccess = 'owner' | 'anyone';
 
 /** One pad of a site as the pad-selection screen and the directory see it. */
 export interface PadState {
@@ -1368,6 +1366,8 @@ export interface ShipRecord {
   padUntilTick: number | null;
   /** What broke parts off the ship while its owner was not aboard; null when nothing did, and once the owner has taken its seat again. */
   damaged: ShipDamage | null;
+  /** What its owner lets others do with it. */
+  access: Access;
 }
 
 /** Parts of a ship were lost to the heat of an atmosphere, to another craft, to the ground, or in a break-up; the wall time, ms since the Unix epoch. */
@@ -1434,7 +1434,7 @@ export interface FeedEvent {
   wallMs: number;
   /** Universe tick of the event; null for out-of-fiction notices. */
   tick: number | null;
-  kind: 'online' | 'launch' | 'orbit' | 'docked' | 'undocked' | 'collision' | 'landing' | 'splashdown' | 'removed' | 'rules' | 'notice' | 'quick';
+  kind: 'online' | 'launch' | 'orbit' | 'docked' | 'undocked' | 'collision' | 'landing' | 'splashdown' | 'removed' | 'rules' | 'notice';
   text: string;
   /** Vessels and callsigns it names (the map can focus them). */
   vesselIds: string[];
@@ -1551,7 +1551,6 @@ export const WIRE_LIMIT_DEFAULTS = {
   timeSyncsPerSecond: DEFAULT_UNIVERSE_RULES.limits.timeSyncsPerSecond,
   handshakeMessages: DEFAULT_UNIVERSE_RULES.limits.handshakeMessages,
   plansPerSecond: DEFAULT_UNIVERSE_RULES.limits.plansPerSecond,
-  quicksPerSecond: DEFAULT_UNIVERSE_RULES.limits.quicksPerSecond,
   targetsPerSecond: DEFAULT_UNIVERSE_RULES.limits.targetsPerSecond,
   seatRequestsPerSecond: DEFAULT_UNIVERSE_RULES.limits.seatRequestsPerSecond,
   nameRequestsPerSecond: DEFAULT_UNIVERSE_RULES.limits.nameRequestsPerSecond,
@@ -1589,7 +1588,7 @@ export function wireLimits(rules: Pick<UniverseRules, 'limits'>): WireLimits {
 
 /**
  * Ranges of the numbers clients send (the codec refuses a value outside them). Distances m,
- * rates kg/s, durations s. Ids are printable ASCII of at most `maxIdBytes`; names and phrases at most
+ * rates kg/s, durations s. Ids are printable ASCII of at most `maxIdBytes`; names at most
  * `maxNameBytes` of UTF-8 without control characters.
  */
 export const WIRE_RANGES = {
@@ -1636,8 +1635,6 @@ export const WIRE_CONSTANTS = {
    * same list is the rule `expiry.accountRetention`.
    */
   removedShipsMax: 64,
-  /** Most ships of its crews and crewmates one `ships` message states to an account. */
-  sharedShipsMax: 64,
 } as const;
 
 // --------------------------------------------------------------------------------------- shared parts
@@ -1775,39 +1772,6 @@ export interface TimeMessage {
 export interface TargetMessage {
   type: 'target';
   ref: TargetRef | null;
-}
-
-/**
- * What pilots can say to each other, by the id on the wire. A fixed list: strangers share the universe and nobody
- * moderates it, so there is no free text.
- */
-export const QUICK_PHRASES: Readonly<Record<string, string>> = {
-  hello: 'Hello!',
-  yes: 'Yes.',
-  no: 'No.',
-  thanks: 'Thanks!',
-  coming: 'On my way.',
-  wait: 'Wait for me.',
-  follow: 'Follow me.',
-  dock: "Let's dock.",
-  ready: 'Ready.',
-  go: 'Go!',
-  launching: 'Launching.',
-  hold: 'Hold still, I am docking.',
-  help: 'I need help.',
-  nice: 'Nice flying!',
-  sorry: 'Sorry!',
-  bye: 'Goodbye!',
-};
-
-/**
- * Client -> server: a phrase of `QUICK_PHRASES` to one pilot, or to everybody online (null). It arrives, at the sender
- * too, as a `feed` line of kind 'quick' with the sender's callsign.
- */
-export interface QuickMessage {
-  type: 'quick';
-  phrase: string;
-  toAccountId: string | null;
 }
 
 /** Either side: keep-alive (every `disconnect.pingInterval`); answered by `pong` with the same `seq`. */
@@ -2226,20 +2190,13 @@ export interface MovedShip {
   movedWallMs: number;
 }
 
-/** A ship of others that the account may fly: a crew's of its own, or a crewmate's. */
-export interface SharedShip {
-  ship: ShipRecord;
-  ownerId: string;
-  access: Access;
-}
-
 export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
-  /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged: a ship given to a crew still takes one of whoever launched it. */
+  /** Of `UniverseRules.expiry.shipSlots` so many are taken, as a launch is judged. */
   slots: number;
-  /** Its crews' first; absent: none, and at most `WIRE_CONSTANTS.sharedShipsMax`. */
-  shared?: SharedShip[];
+  /** The craft the account sits in and may fly that is somebody else's: a page that is loaded anew finds the way back to it here. Absent: none. */
+  borrowed?: ShipRecord;
   /**
    * The ships lost since the account's last session began, oldest first; empty or absent when none was.
    * Stated in the first `ships` of a session and until that session ends (a resume states it again). BOUNDED,

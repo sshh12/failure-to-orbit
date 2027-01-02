@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import type { BrowserContext } from '@playwright/test';
 import { v3 } from '../../../src/core/math/vec3';
 import { appUrl, assertDiscreteGpu, expect, saveScreenshot } from '../harness';
-import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
+import { key, settle, waitMain, waitState } from '../app/menuDriver';
 import { flight, press, test as amongPlayers } from '../multiplayer/players';
 import { begin, comeIn, firstVisit, LINK, stands, whereabouts } from './arrive';
 import { emulate, LINES } from './line';
@@ -34,7 +34,7 @@ const named = (name: string): string => `${name}-${Date.now() % 1e5}`;
 
 const told = <T>(file: string): T => JSON.parse(fs.readFileSync(process.env[file]!, 'utf8')) as T;
 
-/** Neither the bucket nor the page's own server hands out a file of the planet; what was asked for in vain. */
+/** Neither the bucket nor the page's own server hands out a file of the planet: the one refuses, the other cannot be reached. What was asked for in vain. */
 async function blocked(context: BrowserContext): Promise<string[]> {
   const bucket = new URL(told<{ urls: { bucket: string } }>('STACK_STATE').urls.bucket).origin;
   const first = told<{ bootPack: { url: string } }>('STACK_ENDPOINTS').bootPack.url;
@@ -42,8 +42,9 @@ async function blocked(context: BrowserContext): Promise<string[]> {
   await context.route(
     (url) => url.origin === bucket || url.href === first || url.pathname.startsWith('/p/'),
     (route) => {
-      inVain.push(route.request().url());
-      return route.abort('connectionrefused');
+      const url = route.request().url();
+      inVain.push(url);
+      return new URL(url).pathname.startsWith('/p/') ? route.abort('connectionrefused') : route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, body: '' });
     },
   );
   return inVain;
@@ -77,10 +78,6 @@ test('with none of the planet\'s files to be had a player comes in, walks, and l
     await press(page, 'fm-leave');
     await waitMain(page, 'hub');
     await settle(page, 6);
-    if ((await hooks(page)).modal === 'offerCode') {
-      await page.waitForFunction(() => window.__menu!.hooks()['modalReady']);
-      await press(page, 'modal-secondary');
-    }
     await press(page, 'launch');
     await waitState(page, 'deploy/vehicle');
     await key(page, 'Enter', 'deploy/pad');

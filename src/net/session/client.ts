@@ -376,10 +376,6 @@ export class ClientSession {
     if (this.phase === 'online') this.send({ type: 'target', ref });
   }
 
-  quick(phrase: string, toAccountId: string | null): void {
-    if (this.phase === 'online') this.send({ type: 'quick', phrase, toAccountId });
-  }
-
   /**
    * Ask for the pilot's island again (protocol 7): the replica made from the `islandEnter` of `island` at
    * `epoch` stands at `tick` and cannot be reconciled. The answer is the server's next `islandEnter`. False
@@ -543,6 +539,8 @@ export class ClientSession {
     this.rates = m.rates;
     this.attempt = 0;
     this.lostAt = null;
+    // (Whoever waited for it behind another page has the time to come back to it.)
+    if (this.queues()) this.needed();
     this.admissionQueue = null;
     this.refusal = null;
     this.nextCandidate = false;

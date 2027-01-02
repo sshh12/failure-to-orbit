@@ -18,7 +18,7 @@
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
+import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, SCALE_HEIGHT, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
 import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb, type Outlook } from '../guidance';
 import { LaunchGuide } from '../launchGuide';
 import { besidePlane, headingFor, launchWindow, turnDeltaV } from '../launchPlane';
@@ -87,8 +87,6 @@ const PAD_TIME = 60;
 const LOAD_SHARE = 0.45;
 /** The load that is in sight this long ahead counts, s: a ship that falls meets thicker air every second. */
 const LOAD_AHEAD = 4;
-/** The air's height in which it thins by e is taken as no more than this, m. */
-const SCALE_HEIGHT = 7500;
 /** From this dynamic pressure the throttle is eased, and at the second it is at its least, Pa. */
 const EASE_Q = 40_000;
 const LEAST_Q = 50_000;
@@ -113,7 +111,7 @@ const ALIGNED = deg(4);
 const TURNS_ON_ENGINE = deg(40);
 /** A burn at an apsis gives the speed that is missing in no less than this, s. */
 const APSIS_EASE = 5;
-/** Above this altitude, m, a nose further off its way than this, rad, is turned before the engine pushes hard. */
+/** Above this altitude, m, or while it points down, a nose further off its way than this, rad, is turned before the engine pushes hard. */
 const HIGH = 90_000;
 const ASTRAY = deg(50);
 const TURN_LEVER = 0.1;
@@ -341,24 +339,29 @@ export class AscentPilot extends GenericPilot {
       const path = Math.asin(Math.max(-1, Math.min(1, verticalSpeed / speed)));
       pitch = Math.min(Math.PI / 2, pitch + Math.max(0, Math.min(RAISE, pitch - path - LAG)));
     }
-    this.out.throttle *= Math.max(0.3, Math.min(1, (LEAST_Q - q) / (LEAST_Q - EASE_Q)));
     const want = above(pitch, heading, up);
     const dir = this.fliesInto(want, air);
-    // (A dive is not to be made faster.)
-    if (dir !== want && verticalSpeed < -0.7 * speed) this.out.throttle = 0;
+    // (A dive is not to be made faster; a fall on the engines is stopped by nothing else.)
+    if (verticalSpeed >= 0 || v3.dot(dir, air) >= 0) this.out.throttle *= dir !== want && verticalSpeed < -0.7 * speed ? 0 : Math.max(0.3, Math.min(1, (LEAST_Q - q) / (LEAST_Q - EASE_Q)));
     this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up), trim: true });
   }
 
-  /** The way nearest to `want` on which the air does not break the ship. */
+  /** Tail first: the engines push against the fall. */
+  private fallsBackwards(): boolean {
+    return this.rd.verticalSpeed < 0 && v3.dot(this.nose(), this.surfaceVelocity()) < 0;
+  }
+
+  /** The way nearest to `want` on which the air does not break the ship. Wind along it bends it from neither end: one that falls tail first stays so while the air is too thick to turn in. */
   private fliesInto(want: Vec3, air: Vec3): Vec3 {
     const { dynamicPressure: q, verticalSpeed } = this.rd;
     const ahead = q * Math.exp((LOAD_AHEAD * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
     const room = airRoom(ahead, this.loadLimit, LOAD_SHARE);
-    if (v3.len(air) < 1 || v3.angle(want, air) <= room || (verticalSpeed < 0 && this.brakes())) return want;
-    return withinAirflow(want, air, room);
+    const along = this.fallsBackwards() ? v3.neg(air) : air;
+    if (v3.len(air) < 1 || v3.angle(want, along) <= room || (verticalSpeed < 0 && this.brakes())) return want;
+    return withinAirflow(want, along, room);
   }
 
-  /** A ship that falls tail first on its engines: whether they stop it before the air on its side would break it. */
+  /** A ship that falls, and is to turn onto its engines: whether they stop it before the air on its side would break it. */
   private brakes(): boolean {
     const { aero } = this.v;
     const r = v3.len(this.v.r);
@@ -366,10 +369,12 @@ export class AscentPilot extends GenericPilot {
     const push = Math.min(this.maxAccel, burnsLeft(stagesLeft(this.s))[0]?.accel ?? 0) - gravity;
     if (push <= 0 || !engineReady(this.v)) return false;
     let speed = -this.rd.verticalSpeed;
+    // (What it flies along the ground the engines do not take away meanwhile.)
+    const level = v3.lenSq(this.surfaceVelocity()) - speed * speed;
     let density = aero.airDensity;
     let peak = 0;
     for (let t = 0; t < 200 && speed > 0; t++) {
-      peak = Math.max(peak, 0.5 * density * speed * speed);
+      peak = Math.max(peak, 0.5 * density * (level + speed * speed));
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }
@@ -425,7 +430,9 @@ export class AscentPilot extends GenericPilot {
     const short = Math.max(goal.periapsis - periapsis, 0.5 * (goal.apoapsis - apoapsis));
     if (this.rd.altitudeAsl > 0.6 * this.entry && short < 60_000) this.out.throttle = Math.min(this.out.throttle, Math.max(0.25, short / 60_000));
     this.dropsWild(error);
-    if (error > ASTRAY && this.rd.altitudeAsl > HIGH && (verticalSpeed > 0 || periapsis > 0)) this.out.throttle = Math.min(this.out.throttle, TURN_LEVER);
+    // (Full thrust with the nose down stops no fall: it drives her into it.)
+    const downward = v3.dot(this.nose(), up) < 0;
+    if (error > ASTRAY && (downward || (this.rd.altitudeAsl > HIGH && (verticalSpeed > 0 || periapsis > 0)))) this.out.throttle = Math.min(this.out.throttle, TURN_LEVER);
   }
 
   /**
@@ -593,6 +600,11 @@ export class AscentPilot extends GenericPilot {
       this.press('orbit is in reach only without this stage');
       return false;
     }
+    // (The outlook knows one elevation up to the end: a fall that the engines can stop is judged once they have.)
+    if (enginesThrust(this.v) > 0 && (burns[0]?.accel ?? 0) > this.mu() / v3.dot(this.v.r, this.v.r) && (this.fallsBackwards() || (this.rd.verticalSpeed < 0 && this.brakes()))) {
+      this.look.badSince = Infinity;
+      return false;
+    }
     this.look.badSince = Math.min(this.look.badSince, this.ut);
     this.look.short = now.short;
     if (this.ut - this.look.badSince < CERTAIN || now.short < DOUBT) return false;
@@ -665,6 +677,7 @@ export class AscentPilot extends GenericPilot {
     if (this.ut - this.pressUt < PRESS_PERIOD) return;
     this.pressUt = this.ut;
     if (act.kind === 'stage') this.cmd.stage();
+    else if (act.kind === 'abort') this.cmd.abort();
     else if (act.kind === 'sas') this.ensureSas(true, act.mode);
     else if (act.kind === 'sasOn') this.ensureSas(true);
     else if (act.kind === 'rcsOn') this.ensureRcs(true);

@@ -74,14 +74,6 @@ export interface IdentityHost {
   generate(): string;
   rule(): string;
   create(name: string): Promise<unknown>;
-  /**
-   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The answer carries
-   * the account's new code, which ends the typed one and which the menu shows until the player confirms it is saved
-   * (null: the account is theirs and the new code did not arrive; the typed one may have ended all the same). Absent = the page cannot take a code.
-   */
-  recover?(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string | null } | { ok: false; reason: string }>;
-  /** A recovery code for this account; one made before stops working. Absent = the page offers none. */
-  renewRecoveryCode?(): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>;
 }
 
 /**
@@ -243,7 +235,7 @@ export interface FlightEnd {
    * 'notLetIn' the player could not come in at a place; 'practiceLost' the page had to be loaded anew under a practice flight.
    */
   cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'notLetIn' | 'practiceLost';
-  /** The craft's name as the snapshot had it (a player's string). */
+  /** The craft's name as the snapshot had it (a player's string); of somebody who was let in at a place and could not be again, that place. Null: they sat in no craft. */
   craftName: string | null;
   /** The server's own words, when it gave any. */
   reason: string | null;
@@ -334,12 +326,8 @@ export interface ShellDeps {
   padLimitTolerance: { massShare: number; diameter: number };
   settings: SettingsHost | null;
   identity: IdentityHost | null;
-  /** Friends by link: whose link the page was opened with (their callsign), the player's own link, and the clipboard. */
-  friends?: { join: string | null; link(callsign: string): string; copy(text: string): Promise<void> };
   /** The place the page was opened for: the player's first press leads there. */
   opensAt?: ComesIn;
-  /** The player's crews: the page's own panel, over the menu. Absent: there are none here. */
-  crews?: { open(): void };
   /** Take the account back from the tab or device that flies it (the link says 'takenOver'). Absent: the page cannot. */
   takeBack?(): void;
   /** The capacity report of the lobby, when one is published (the Universe screen's slot); null otherwise. */

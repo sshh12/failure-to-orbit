@@ -47,10 +47,11 @@ test('the first Play asks for a callsign, says what is wrong with one, offers fr
   await page.locator('[data-focus="callsign"]').fill('');
   await page.keyboard.type('heron-9');
   await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('✓ HERON-9');
+  await expect(page.locator('[data-testid="identity"]')).toContainText('Your pilot lives in this browser');
   await shot(page, 'identity-callsign-1280');
   expect(await clipped(page)).toEqual([]);
   await page.keyboard.press('Enter');
-  // Straight on: no code to save first (Settings > Callsign makes one when it is asked for).
+  // Straight on, with nothing between.
   await waitState(page, 'deploy/vehicle');
   expect((await hooks(page)).lock).toBeNull();
   await expect(page.locator('.sh-who')).toContainText('HERON-9');

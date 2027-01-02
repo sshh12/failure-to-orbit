@@ -43,7 +43,6 @@ async function entryOver(sim: FlightSession, lobby: ShellSession, comeBack = cre
     facts: { defsHash: '', library: menuLibraryOf(defs), capabilities: {}, padLimitTolerance: { massShare: 0, diameter: 0 } },
     link: { createUniverseLink: () => link, noUniverse: () => link },
     platform: () => ({}),
-    invitedBy: null,
     progress: () => ({ steps: [], pictureFinal: false }),
     trouble: null,
     comeBack,

@@ -347,12 +347,14 @@ async function fly(defs: DefLibrary, spec: Spec): Promise<Flight> {
     const last = hashLine[hashLine.length - 1];
     if (!last || last.compared !== bot.hashes.compared || last.different !== bot.hashes.different) hashLine.push({ atMs: now(), compared: bot.hashes.compared, different: bot.hashes.different });
   };
-  // THE FLIGHT. The pad: lift-off by staging, full throttle for `THRUST_S` seconds, then the throttle closed. The pile: no lever.
+  // THE FLIGHT. The pad: lift-off by staging, full throttle for `THRUST_S` seconds, then the throttle closed; the escape tower is off, or it
+  // would take her out of the wreck, and what is shown here is how her end is told. The pile: no lever.
   let k = 0;
   let staged = false;
   bot.pilot = (_s, commands) => {
     k++;
     if (spec.kind !== 'pad') return neutral(0);
+    if (k === 6) commands.armTower(false);
     if (!staged && k >= 12) {
       staged = true;
       commands.stage();

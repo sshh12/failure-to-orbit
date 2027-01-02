@@ -249,8 +249,11 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
         continue;
       }
       const alpha = tauMax / inertia;
-      // What the engines push the craft round by is known and taken out at once: an error that calls for it would have to come first.
-      const trim = clampUnit(-authority.push[i]! / tauMax);
+      // What the engines push the craft round by, and the air where it is to point, is known and taken out at once: an error that
+      // calls for it would have to come first. (A nose that is let go rides on the air elsewhere: what the air does at the target
+      // would roll the craft, and its lift with it.)
+      const push = authority.push[i]! + Math.min(sas.hold[i]!, 1 - released) * sas.externalTorque[i]!;
+      const trim = clampUnit(-push / tauMax);
       const damping = (rollFree && i === 1) || sas.inputActive[i];
       // An engine that takes longer to swing than twice the rate loop's time makes the craft answer late: the loop is slowed
       // by that much, and a turn is braked that much earlier. Otherwise the craft wags about its target through a whole burn.
@@ -266,8 +269,8 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
       let wDes = 0;
       if (!damping) {
         const th = (paid ? worthAPush(theta[i]!) : theta[i]!) * sas.hold[i]!;
-        // Engines that push the craft round the way it turns leave that much less to stop it with.
-        const left = 1 - (Math.sign(th) * authority.push[i]!) / tauMax;
+        // Engines or an air that push the craft round the way it turns leave that much less to stop it with.
+        const left = 1 - (Math.sign(th) * push) / tauMax;
         const brake = SAS_ACCEL_MARGIN * alpha * Math.max(LEAST_BRAKE, left);
         const wLim = Math.min(st.maxRate, stoppable(brake, lag, Math.PI));
         if (paid) mark += Math.max(-wLim, Math.min(wLim, turn[i]! * sas.hold[i]!));

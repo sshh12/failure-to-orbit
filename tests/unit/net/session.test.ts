@@ -67,7 +67,7 @@ describe('the gateway session', () => {
   });
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(40);
+    expect(WIRE_PROTOCOL_VERSION).toBe(42);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
@@ -554,6 +554,30 @@ describe('the downstream budget', () => {
     expect(share).toBeGreaterThan(0.09);
     expect(share).toBeLessThan(0.11);
     expect(s.stats.sentBytes[1] + s.stats.sentBytes[3]).toBeLessThanOrEqual(6000 * 100 + 6000 + 3000);
+  });
+
+  it('an island sent again is paid for, and the own craft moves ten times a second behind it; asked for without end it gets no more than the rate', () => {
+    const [ISLAND, DELTA, RATE] = [50_000, 400, 30_000];
+    /** So many seconds of a phone in a crowd that is sent the island again every so many of them: its bytes, and the longest it was told nothing of its craft, ms. */
+    const flown = (seconds: number, every: number): { bytes: number; silence: number } => {
+      const b = new DownstreamBudget();
+      b.ask(RATE, 15);
+      let [bytes, last, silence] = [0, 0, 0];
+      for (let tick = 0; tick < seconds * 30; tick++) {
+        const t = tick * (1000 / 30);
+        if (tick % (every * 30) === 0) b.offer(rec(ISLAND), 1, null, t, { islandEnter: true, enterCharged: true });
+        b.offer(rec(DELTA), 1, 'islandDelta:1', t);
+        for (const { record, key } of b.take(t)) {
+          bytes += record.length;
+          if (key === null) continue;
+          silence = Math.max(silence, t - last);
+          last = t;
+        }
+      }
+      return { bytes, silence };
+    };
+    expect(flown(30, 5).silence).toBeLessThanOrEqual(101);
+    expect(flown(600, 0.5).bytes).toBeLessThan(RATE * 600 + 256 * 1024);
   });
 
   it('control records go first but into a bounded debt', () => {

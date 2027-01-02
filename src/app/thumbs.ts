@@ -15,7 +15,7 @@ import { ACTIONS, AXES, HOLDS, whyNoHold, type ControlNames, type FlightInputFra
 import { listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, type Device, type HandsFrame } from '@/input/hands';
 import { glassOf, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, noSecondTap, type PlacedItem, type SheetAct, springReach } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, noSecondTap, type PlacedItem, type SheetAct, springReach, towerArmed } from '@/ui';
 import { createDockHands, type Beside } from './dockHands';
 import type { GameFrame, GameScene } from './gamePart';
 import { answers } from './handPlace';
@@ -59,6 +59,7 @@ const HURRIED = 0.6;
 const SETTLES = 1000;
 const FULL_SCREEN = 'page.full';
 const BALL = 'view.navball';
+const TOWER = 'tower';
 
 export interface Thumbs {
   /** The page is held in the hands. */
@@ -89,6 +90,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const { touch, hands } = input;
   const scheme = (): Scheme => g.embodiment?.seat?.place.scheme ?? g.places.craft;
   const flies = (): boolean => g.embodiment?.seat?.kind === 'craft';
+  /** At controls of any kind. */
+  const sits = (): boolean => flies() || g.embodiment?.seat?.kind === 'station';
 
   /** What everything is called at a place, by its scheme. */
   const known = new Map<Scheme, { in: (mode: string) => ThumbWords; called: Called }>();
@@ -302,7 +305,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       showsBall = !showsBall;
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
-    else if (name === 'auto' && flies()) {
+    else if (name === TOWER) g.sim.commands.armTower(towerArmed(g.snapshot()) !== true);
+    else if (name === 'auto' && sits()) {
       if ((again = frames - pressed.in < 2)) return true;
       const plan = planned();
       // (A second tap in a hurry is still the first one's. But where Auto has the ship before and after that one, it only asked.)
@@ -320,7 +324,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (!hud) return;
     const other = g.embodiment?.friends.view;
     if (!hud.visible) hud.setVisible(true);
-    else if (other?.phrases) input.trigger('openQuickComms');
     else if (other?.list) input.trigger('toggleRoster');
     else hud.phone.open = !hud.phone.open;
   };
@@ -347,7 +350,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (c.kind === 'dial') return showsBall && g.view?.camera.kind !== 'interior';
     if (c.act === null) return true;
     if (c.act === 'use') return g.embodiment?.use?.wanted ?? false;
-    if (c.act === 'auto') return flies() && g.embodiment?.assist.autopilot != null;
+    if (c.act === 'auto') return sits() && g.embodiment?.auto != null;
     // (`still` only lets go of the controls, and a ship drifts on after that: no button says that it stops.)
     return does(c.act) || c.act === 'mode.next' || c.act === 'view.sheet' || c.act === 'ring:holdMode';
   };
@@ -360,7 +363,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const can: Record<string, boolean> = {
       'view.accept': others?.prompt != null,
       'view.people': others?.online != null,
-      'view.talk': others?.online != null,
       'view.centre': g.view?.camera.mode === 'chase',
       'view.screen1': kind === 'interior',
       'view.screen2': kind === 'interior',
@@ -370,6 +372,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     };
     const acts = sheetActs(schemeOf(defs, scheme().id), 'touch', mode);
     const list = acts.filter((a) => (does(a.act) || (a.act === BALL && flies())) && (can[a.act] ?? (!a.show || hands.now.has(a.show)))).map(({ act: id, label, icon }) => ({ act: id, label, icon }));
+    if (flies() && towerArmed(g.snapshot()) !== null) list.push({ act: TOWER, label: 'Tower', icon: 'abort' });
     if (document.fullscreenEnabled) list.push({ act: FULL_SCREEN, label: input.fullscreen ? 'Window' : 'Full', icon: 'expand' });
     return list;
   };
@@ -378,7 +381,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
   const isOn = (name: string | null): boolean => {
     const s = g.snapshot();
     const r = s.readouts;
-    if (name !== null && !flies() && !name.startsWith('view.')) {
+    if (name !== null && name !== 'auto' && !flies() && !name.startsWith('view.')) {
       const { station, person } = s.viewer ?? {};
       if (name === 'lamp' || name === 'helmet' || name === 'boots') return person?.body[name] ?? false;
       const at = g.embodiment?.seat?.place.profile?.channels.findIndex((c) => c.id === name) ?? -1;
@@ -388,7 +391,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       case 'assist':
         return r.sasEnabled;
       case 'auto':
-        return g.embodiment?.assist.autopilot?.on ?? false;
+        return g.embodiment?.auto?.on ?? false;
       case 'rcs':
         return r.rcsEnabled;
       case 'fine':
@@ -403,6 +406,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         return mapped();
       case 'view.guide':
         return g.embodiment?.assist.card != null;
+      case TOWER:
+        return towerArmed(g.snapshot()) === true;
       case BALL:
         return showsBall;
       case FULL_SCREEN:
@@ -443,7 +448,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const abort = held.screen.width < held.screen.height ? items.findIndex((c) => c.act === 'abort') : -1;
     if (abort >= 0) items[abort] = { ...items[abort]!, at: 'head' };
     const others = g.embodiment?.friends.view;
-    const lies = hud?.visible && (hud.phone.open || others?.list != null || others?.phrases != null);
+    const lies = hud?.visible && (hud.phone.open || others?.list != null);
     const placed = glass.lay(items, held.screen, lies ? (hud?.phone.boxes?.sheet ?? null) : null);
     if (placed === laid) return;
     laid = placed;
@@ -588,7 +593,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         presses.delete(`sas:${mode!}`);
         g.notify(why, 'caution');
       }
-      if (h.page.includes('auto') && flies()) ui.delete('ui:autopilot');
+      if (h.page.includes('auto') && sits()) ui.delete('ui:autopilot');
       for (const word of h.page) onPage(word);
       if (asksAuto) ui.add('ui:autopilot');
       asksAuto = false;
@@ -619,7 +624,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       glass.draw({
         grips: touch.grips,
         pushes,
-        levers: flies() && !slides ? { lever: { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } } : leversOf(s),
+        levers: flies() && !slides ? { lever: { asked, applied: s.readouts.throttle, other: plan } } : leversOf(s),
         on,
         lead: lead?.slot ?? null,
         way,

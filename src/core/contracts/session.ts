@@ -16,12 +16,11 @@ import type { Access } from './assembly';
 import type { ActionArg, Controls } from './control';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
-import type { AccountId, OwnerId } from './ids';
-import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, SharedShip, ShipRecord, TargetRef, UniverseRules } from './net';
+import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
-import type { Crew, EnterRequest, LoadRequest } from './things';
-import type { CrewsMessage, EnteredMessage, ManageMessage } from './wire';
+import type { EnterRequest, LoadRequest } from './things';
+import type { EnteredMessage } from './wire';
 
 // ------------------------------------------------------------------------------------------------ stores
 
@@ -36,15 +35,6 @@ export interface Store<T> {
   subscribe(listener: () => void): () => void;
 }
 
-/** The crews the player is in and those that ask them in, as the server last said it. */
-export interface CrewsState {
-  me: AccountId;
-  mine: readonly Crew[];
-  invited: CrewsMessage['invited'];
-  /** What the people in them are called, as far as it is known yet. */
-  names: ReadonlyMap<AccountId, string>;
-}
-
 /**
  * The stores the DOM panels, the map and the menu read. A `LocalSession` fills
  * them from its in-process directory; a `NetSession` from the socket and the public documents.
@@ -56,6 +46,8 @@ export interface ClientStores {
   pads: Store<readonly PadState[]>;
   /** The account's ships (My Ships). */
   ships: Store<readonly ShipRecord[]>;
+  /** The craft of another owner the account sits in and may fly (`ShipsMessage.borrowed`); null: none. Absent: a session where everything is the player's. */
+  borrowed?: Store<ShipRecord | null>;
   /**
    * The ships of the account that ended, or stopped being its own, WHILE THE PLAYER WAS NOT ABOARD
    * (`RemovedShip` of the wire: `ShipsMessage.removed`): oldest first, at most
@@ -81,12 +73,8 @@ export interface ClientStores {
    * next session is told only what was moved after that.
    */
   movedShips?: Store<readonly MovedShip[]>;
-  /** What the account may fly through its crews; absent: a session without crews. */
-  sharedShips?: Store<readonly SharedShip[]>;
   /** Ship slots of the account that are taken (`ShipsMessage.slots`); absent: a session that counts none. */
   shipSlots?: Store<number>;
-  /** Null until the server has said it; absent: a session without crews. */
-  crews?: Store<CrewsState | null>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */
   assembly: Store<AssemblyView | null>;
   /** The other pilots who are online. */
@@ -112,8 +100,8 @@ export interface ClientStores {
 
 // ---------------------------------------------------------------------------------------------- universe
 
-/** A launch slot: now on the live clock, a cohort bucket, or a friend's clock. */
-export type SpawnSlot = { kind: 'live' } | { kind: 'cohort'; tick: number } | { kind: 'clock'; clockId: string };
+/** A launch slot: now on the live clock, or a cohort bucket. */
+export type SpawnSlot = { kind: 'live' } | { kind: 'cohort'; tick: number };
 
 export interface SpawnRequest {
   vehicleId: VehicleId;
@@ -122,8 +110,6 @@ export interface SpawnRequest {
   slot: SpawnSlot;
   /** Name of the new craft. */
   name: string;
-  /** Whose it is to be, the account's or one of its crews'; absent: the account's. */
-  owner?: OwnerId;
   /** What its owner lets others do with it; absent: as its definition says. */
   access?: Access;
   /** What goes up in its bays, each a craft of its own. */
@@ -157,7 +143,7 @@ export type SeatResult =
  *   withdrawn  the player called `UniverseCommands.cancelSpawn()`: the promise resolves
  *              `{ ok: false, reason, alternative: null }` with a reason that says the player withdrew the
  *              request.
- * Choosing another offer while waiting (a cohort slot, another site, a friend's clock: the menu keeps
+ * Choosing another offer while waiting (a cohort slot, another site: the menu keeps
  * offering them beside the queue) is withdrawing the request and spawning again.
  *
  * What `cancelSpawn` withdraws (lead decision of 2026-11-30). ANY pending spawn of
@@ -236,9 +222,6 @@ export interface PrepareVehicleRequest {
 /** Every way into the world but a launch. */
 export type StandRequest = Exclude<EnterRequest, { kind: 'craft' }>;
 
-/** One act on a crew; `crew` null with a name: a new one. */
-export type CrewAsk = Omit<Extract<ManageMessage['ask'], { kind: 'crew' }>, 'kind'>;
-
 /**
  * Everything a player does to the universe from outside the seat: spawn, attach,
  * detach, subscriptions, rename, abandon. What a pilot does from the seat is `PlayerCommands`.
@@ -296,11 +279,8 @@ export interface UniverseCommands {
    * the `prepared…` values.
    */
   prepare(request: PrepareVehicleRequest): Promise<CommandResult>;
-  crew(ask: CrewAsk): Promise<CommandResult>;
-  /** Give a craft to a crew the player is in, or keep it for themselves again. */
-  give(craftId: string, owner: OwnerId): Promise<CommandResult>;
-  /** Say one of `QUICK_PHRASES` to a pilot, or to everybody (null). The sender hears it too, as a line of the feed: that is how it knows it was said. */
-  quick(phrase: string, toAccountId: string | null): void;
+  /** What others may do with a craft of the player's. */
+  setAccess(craftId: string, access: Access): Promise<CommandResult>;
 }
 
 // ---------------------------------------------------------------------------------------------- planning

@@ -96,6 +96,11 @@ Then, on what a phone showed, and on graphics and physics:
 - The live universe may be wiped whenever that makes an update clean: accounts and ships there are not kept for now.
 - The game stays non-commercial for now, so the launch sites' CC BY-NC-SA imagery and the cloud map stay. A layer of our
   own may replace them; it has to before the game earns money in any way.
+- Players see who is online, join or invite each other to a time, meet, dock and lend a ship to anyone. Messages, crews and
+  links to friends are out for now.
+- A flight is flown by hand or by Auto, and a launch has its help card. Nobody is led key by key through a goal.
+- A pilot lives in the browser they began in, without a code that brings them back, for now.
+- There is one game, the shared one: no offline practice for players. The performance test and the local simulation stay.
 - Never touch the Railway project `haulpoint-tms`, or Modal apps outside the environment `fsp`.
 
 ## The original brief (2026-11)

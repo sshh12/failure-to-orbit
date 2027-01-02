@@ -171,11 +171,11 @@ describe('fuzz: the decoders never throw, never read out of bounds, never alloca
     results.push(['client asking for 64 documents', allocationOf(want, 'client')]);
     const input = encodeFrame([{ type: 'input', presence: false, samples: Array.from({ length: 64 }, (_, i) => ({ seq: i, applyTick: 1000 + i, station: 1, controls: new Uint8Array(MAX_CONTROLS_BYTES) })) }]);
     results.push(['client input of 64 samples', allocationOf(input, 'client')]);
-    // A 64 KiB string of 3-byte characters in a quick message is refused by its length limit before decoding.
+    // An account id of 65 characters is refused by its length limit before decoding, with 64 KiB behind it.
     const big = new Uint8Array(65_000).fill(0x41);
     big[0] = 1;
-    big[1] = 13;
-    results.push(['client frame of 65 kB claiming a quick message', allocationOf(big, 'client')]);
+    big[1] = 2;
+    results.push(['client frame of 65 kB claiming a long account id', allocationOf(big, 'client')]);
     // A count that claims more elements than the bytes hold is refused before any allocation.
     const claim = new Uint8Array([1, 11, 8, 1, 0xff, 0xff, 0xff, 0x0f, 1, 2]);
     results.push(['subscribe claiming 33 million body ids', allocationOf(claim, 'client')]);

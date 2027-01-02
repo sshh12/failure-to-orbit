@@ -123,7 +123,6 @@ export class AccountLimits {
       away: new RateWindow(PER_SECOND.away, 1000),
       names: new RateWindow(l.nameRequestsPerSecond, 1000),
       subscribe: new RateWindow(l.subscriptionsPerSecond, 1000),
-      quick: new RateWindow(l.quicksPerSecond, 1000),
       target: new RateWindow(l.targetsPerSecond, 1000),
       ping: new RateWindow(l.pingsPerSecond, 1000),
       timeSync: new RateWindow(l.timeSyncsPerSecond, 1000),
@@ -271,7 +270,7 @@ export class ServerSession {
   readonly refusals: ServerRefusalRecord[] = [];
   /** Requests handled, by id (bounded: the last `requestMemory`), with their answer once known. */
   private readonly seen = new Map<number, ServerMessage | null>();
-  readonly dropped: Record<LimitedKind | 'repeats' | 'stamp', number> = { input: 0, act: 0, time: 0, enter: 0, manage: 0, goal: 0, view: 0, want: 0, rates: 0, away: 0, resync: 0, subscribe: 0, quick: 0, target: 0, names: 0, ping: 0, timeSync: 0, repeats: 0, stamp: 0 };
+  readonly dropped: Record<LimitedKind | 'repeats' | 'stamp', number> = { input: 0, act: 0, time: 0, enter: 0, manage: 0, goal: 0, view: 0, want: 0, rates: 0, away: 0, resync: 0, subscribe: 0, target: 0, names: 0, ping: 0, timeSync: 0, repeats: 0, stamp: 0 };
   /** `resync` requests forwarded, by the reason the client gave. */
   readonly resyncs: Record<Extract<ClientMessage, { type: 'resync' }>['reason'], number> = { ring: 0, checksum: 0, bound: 0, operation: 0 };
 
@@ -731,7 +730,6 @@ export class ServerSession {
         if (!this.account.windows.names.admit(this.now) || m.vessels.length + m.accounts.length > this.limits.namesPerRequest) return this.noteDrop('names', 1, []);
         this.out({ kind: 'forward', message: m });
         return;
-      case 'quick':
       case 'target':
       case 'view':
       case 'want':

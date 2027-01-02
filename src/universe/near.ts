@@ -14,7 +14,6 @@ import type { FrameRef } from '@/core/contracts/frames';
 import type { PersonDoc } from '@/core/contracts/person';
 import { craftOfView, type View } from '@/core/contracts/view';
 import type { FramesMessage, NearArc, NearMessage, NearSample, NearSetMessage, NearSupported } from '@/core/contracts/wire';
-import { conicApsides } from '@/core/math/conic';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { sayPieces } from '@/sim/modules/told';
@@ -532,20 +531,10 @@ export class NearView {
     // The craft may be no more, broken up or taken away. WHAT WAS ABOUT IT IS STILL THERE TO BE SEEN, from the same place, until
     // whoever looks says from where they do now.
     if (now !== null || this.last === null) return (this.last = now);
-    const { clockId } = this.last;
-    if (!u.clocks.has(clockId) || (rode && u.up - this.aboardMs > STAYS_MS)) return (this.last = null);
-    return this.after(this.last, interests.tickOf(clockId));
-  }
-
-  /** Where a craft that is no more leaves whoever looked from it: on along its way when that clears the ground, else over the ground where it was. */
-  private after(last: Eye, tick: number): Eye {
-    const { bodyId, r, v } = last;
-    const { frames, u } = this.host;
-    const { mu, radius } = u.system.body(bodyId);
-    const way = makeOrbit(bodyId, mu, r, v, last.tick / TPS);
-    if (conicApsides(way.conic).rp > radius) return { ...last, tick, ...propagate(way, tick / TPS), followed: new Set() };
-    const at = quat.rotate(frames.orientAt(bodyId, tick / TPS), quat.rotateInv(frames.orientAt(bodyId, last.tick / TPS), r));
-    return { ...last, tick, r: at, v: v3.cross(u.system.spin(bodyId), at), followed: new Set() };
+    const { last } = this;
+    if (!u.clocks.has(last.clockId) || (rode && u.up - this.aboardMs > STAYS_MS)) return (this.last = null);
+    const tick = interests.tickOf(last.clockId);
+    return { ...last, tick, ...host.frames.afterEnd(last.bodyId, last, last.tick / TPS, tick / TPS), followed: new Set() };
   }
 
   /** Somebody of the session's own who is up and about, and in no seat; null: there is nobody. */

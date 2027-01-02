@@ -7,7 +7,7 @@
  * at once holds its pad. The session is put on it when the program brings what a flight is made of (`flightReady`).
  *
  * The page has ONE set of stores for its life (its panels subscribe once); sessions come and go behind them: a new
- * one when an account is made or recovered, when another tab gave the account back, when the server came back as
+ * one when an account is made or has arrived, when another tab gave the account back, when the server came back as
  * another build. The socket is open while the page has an account, in the menu too: My Ships are the server's word.
  *
  * WHAT THE PLAYER IS TOLD is `stores.link` and nothing else: a page without an account is 'online' as soon as the
@@ -34,7 +34,7 @@ import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument, 
 import type { ClientStores, FlightSession, SeatResult, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
-import { flyableShips } from '@/core/crews';
+import { shipsToFly } from '@/core/ships';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { Vessel } from '@/sim/vessel';
 import type { FlightEnd, IdentityHost, WatchedFrom } from '@/shell';
@@ -141,8 +141,6 @@ const PATIENCE_MS = 10_000;
 const RETRY_MS = 5_000;
 const RELOADED_FOR = 'fto.reloadedFor';
 
-/** What a flight that could not be taken up again was: a ship flew on without its pilot, somebody on foot left nothing behind. */
-const notBack = (into: InUniverse): FlightEnd['cause'] => (into.vesselId === null ? 'notLetIn' : 'sessionLost');
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
@@ -195,6 +193,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   let drawn: FlightSession | null = null;
   const retired: NetSession[] = [];
   let flying: (InUniverse & { token: string | null; checking: boolean }) | null = null;
+  /** What a flight that cannot be taken up again was: a ship flies on without its pilot; whoever came to a place, or has got up from their seat since, left none behind. */
+  const notBack = (f: InUniverse): Pick<FlightEnd, 'cause' | 'craftName'> => {
+    if (f.vesselId === null) return { cause: 'notLetIn', craftName: f.name };
+    return net?.onFoot ? { cause: 'notLetIn', craftName: null } : { cause: 'sessionLost', craftName: f.name };
+  };
   /** The link was lost since the server's status was last read. */
   let away = false;
   /** The account between a browser and the page installed from it; null where they are one. */
@@ -376,9 +379,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     countdown = null;
     if (link.state === 'reconnecting' && link.graceRemaining !== null) count(link, scheduler.now());
     if (link.state === 'takenOver' && flying) {
-      const { name } = flying;
+      const craftName = flying.vesselId === null ? null : notBack(flying).craftName;
       flying = null;
-      o.onFlightEnd({ cause: 'takenOver', craftName: name, reason: null });
+      o.onFlightEnd({ cause: 'takenOver', craftName, reason: null });
     }
     if (link.state === 'reconnecting') away = true;
     if (link.state === 'online') {
@@ -417,11 +420,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     const reason = line!.client.refusal?.reason ?? null;
     if (reason === 'auth') {
       forgotten = true;
+      const was = flying && notBack(flying);
       close();
-      if (flying) {
-        const was = flying;
+      if (was) {
         flying = null;
-        o.onFlightEnd({ cause: notBack(was), craftName: was.name, reason: link.reason });
+        o.onFlightEnd({ ...was, reason: link.reason });
       }
       o.reportError(`universe: ${link.reason ?? 'the server does not know this account'}`);
       say('online');
@@ -465,10 +468,11 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     if (f.token === token) return;
     f.token = token;
     f.checking = true;
+    const was = notBack(f);
     const lost = (reason: string | null): void => {
       if (flying !== f) return;
       flying = null;
-      o.onFlightEnd({ cause: notBack(f), craftName: f.name, reason });
+      o.onFlightEnd({ ...was, reason });
     };
     const back = async (): Promise<string | null> => {
       if (f.vesselId !== null && !net?.replica.island?.person(on.accountId)) {
@@ -546,12 +550,6 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       if (!r.ok) throw new Error(r.reason);
       adopt();
     },
-    async recover(code) {
-      const r = await (device ?? noDevice()).recover(code);
-      if (r.ok) adopt();
-      return r;
-    },
-    renewRecoveryCode: () => (device ?? noDevice()).renewRecoveryCode(),
   };
 
   platform.openIdentity(httpIdentityApi(endpoints)).then(
@@ -581,7 +579,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   };
   /** One seat at a time: a craft the account still sits in (this page's before a reload, a pad nobody flew from) is left first. */
   const vacated = async (s: ClientLink, next: string | null): Promise<void> => {
-    const sits = flyableShips(stores).find((x) => x.sessionState === 'flownHere')?.vesselId ?? (net === null ? s.sitsIn : net.seated ? net.activeVesselId : null);
+    const sits = shipsToFly(stores).find((x) => x.sessionState === 'flownHere')?.vesselId ?? (net === null ? s.sitsIn : net.seated ? net.activeVesselId : null);
     if (sits !== null && sits !== next) await s.universe.detach();
   };
   const seat = async (next: string | null, ask: (s: ClientLink) => Promise<SeatResult>): Promise<SeatResult> => {
@@ -608,9 +606,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     rename: async (craftId, name) => live().universe.rename(craftId, name),
     abandon: async (craftId) => live().universe.abandon(craftId),
     prepare: async (request) => live().universe.prepare(request),
-    crew: async (ask) => live().universe.crew(ask),
-    give: async (craftId, owner) => live().universe.give(craftId, owner),
-    quick: (phrase, toAccountId) => line?.universe.quick(phrase, toAccountId),
+    setAccess: async (craftId, access) => live().universe.setAccess(craftId, access),
   };
   const orders: Orders = {
     goals: stores.goals,
@@ -735,5 +731,5 @@ export function noUniverse(): { stores: ClientStores; universe: UniverseCommands
   const stores = createNetStores();
   stores.link.set({ ...OFFLINE_LINK, reason });
   const no = (): Promise<never> => Promise.reject(new Error(reason));
-  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, crew: no, give: no, quick: () => undefined } };
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, enter: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, setAccess: no } };
 }
