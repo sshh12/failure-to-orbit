@@ -178,7 +178,7 @@ async function founder(): Promise<{ ann: Player; settlement: string }> {
   const slot = { accepts: ['node'], at: null, headingDeg: 0, after: [] };
   const plan: TownPlan = { id: 'pair', name: 'A pair', sites: [], orbit: { body: 'earth', altitude: 300e3, inclinationDeg: 20 }, slots: [{ ...slot, id: 'one', join: [] }, { ...slot, id: 'two', join: [{ slot: 'one', socket: 'b', own: 'b' }] }], spots: [] };
   const ann = await Player.in({ defs: { ...defs, plans: { ...defs.plans, pair: plan } } });
-  ann.says({ type: 'manage', cmdId: 900, ask: { kind: 'settlement', settlement: null, op: { op: 'found', plan: 'pair', at: null, name: 'Pair', owner: 'acc-ann' } } });
+  ann.says({ type: 'manage', cmdId: 900, ask: { kind: 'settlement', settlement: null, op: { op: 'found', plan: 'pair', at: null, name: 'Pair' } } });
   await ann.rig.run(1);
   const [settlement] = [...ann.rig.stored.rows.get('settlement')!.keys()];
   return { ann, settlement: settlement! };

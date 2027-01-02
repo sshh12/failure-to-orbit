@@ -15,6 +15,7 @@ import { solesOf } from '@/sim/person/afloat';
 import { facing } from '@/sim/person/heading';
 import { craftToFly, findCraft, linked, may } from './access';
 import type { UniverseCore } from './core';
+import { isStructure } from './kinds';
 import { crowded, hipsAt, partOf, personOf, seatsIn, seatTaken, standAt, vehicleOf, type SeatPlace, type Standing } from './persons';
 import { arriveAt } from './places';
 import { mayHandle, mayHave } from './prepared';
@@ -123,7 +124,7 @@ function atPlace(u: UniverseCore, who: AccountId, id: PlaceId, why: string | nul
   const { world } = u.defs;
   if (!world || !u.rules.enter) return refuse('This universe has no places to come in at');
   const at = arriveAt(world, u.roster, id, u.rules.enter.start, {
-    may: (place) => mayUse(who, { owner: WORLD_OWNER, access: { ...WORLD_ACCESS, use: place.for } }, 'use', u.crews),
+    may: (place) => mayUse(who, { owner: WORLD_OWNER, access: { ...WORLD_ACCESS, use: place.for } }, 'use'),
     crowded: (spot, reach) => crowded(u, who, spot, reach),
     clear: (spot) => clockFor(u, who, spot.frame) !== null && isClear(u, spot),
   });
@@ -238,6 +239,7 @@ function besideSeat(u: UniverseCore, key: PartKey, item: string): Standing | nul
 
 // --------------------------------------------------------------------------------------------- beside somebody
 
+/** Beside somebody: in a house as its doors are open, aboard a ship only for whoever may fly it. Everybody else gets there on their own feet. */
 function beside(u: UniverseCore, pilot: PilotRec, account: AccountId): Entry | AwaitGround {
   const who = pilot.accountId;
   if (account === who) return refuse('That is you', LAST);
@@ -249,7 +251,7 @@ function beside(u: UniverseCore, pilot: PilotRec, account: AccountId): Entry | A
   const found = frame.kind === 'part' ? craftNow(u, frame.craft) : null;
   const clockId = frame.kind === 'orbit' ? null : clockFor(u, who, frame);
   let why = `${callsign} is where you cannot follow`;
-  if (found && !mayBoard(u, who, found.craft)) why = `You may not board ${found.name}, where ${callsign} is`;
+  if (found?.row && !may(u, who, isStructure(u, found.row.craft) ? 'board' : 'drive', found.row.rec, found.row.craft)) why = `You may not board ${found.name}, where ${callsign} is`;
   else if (clockId === null) why = `${callsign} is at another time`;
   else {
     const sits = doc.mode === 'station' && doc.hold !== null ? besideSeat(u, doc.hold.key, doc.hold.item) : null;
@@ -269,7 +271,7 @@ function nearestPlace(u: UniverseCore, who: AccountId, frame: FrameRef, p: Vec3)
   const from = inBody(u, frame, p);
   let best: { id: PlaceId; far: number } | null = null;
   for (const place of from ? Object.values(u.defs.world?.places ?? {}) : []) {
-    if (!mayUse(who, { owner: WORLD_OWNER, access: { ...WORLD_ACCESS, use: place.for } }, 'use', u.crews)) continue;
+    if (!mayUse(who, { owner: WORLD_OWNER, access: { ...WORLD_ACCESS, use: place.for } }, 'use')) continue;
     const spot = u.roster.spot(place, 0);
     if ('away' in spot) continue;
     const at = 'unloaded' in spot ? { body: spot.unloaded.body, p: v3.scale(spot.unloaded.dir, u.system.body(spot.unloaded.body).radius) } : inBody(u, spot.frame, spot.p);

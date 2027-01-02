@@ -9,13 +9,13 @@ import type { SimSnapshot } from './sim';
 export type AudioBusName = 'engines' | 'aero' | 'reentry' | 'events' | 'cabin' | 'ui' | 'master';
 
 /**
- * v2 buses: menu and flight music, and quick-comms.
+ * v2 bus: menu and flight music.
  *
- * Not yet members of `AudioBusName`: `AudioProbe.buses` has one entry per bus and the engine builds it
+ * Not yet a member of `AudioBusName`: `AudioProbe.buses` has one entry per bus and the engine builds it
  * (src/audio), so the lead joins this type to `AudioBusName` in the lead step before wave 4.1, when
- * `shell-menu` adds the buses.
+ * `shell-menu` adds the bus.
  */
-export type AudioBusNameV2 = 'music' | 'comms';
+export type AudioBusNameV2 = 'music';
 
 export interface AudioListener {
   mode: ViewMode;

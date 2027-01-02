@@ -306,10 +306,10 @@ export class Settlements implements Settled {
     return once(this.texts, state, () => ({ revision: state.seq, text: writeDocument(STATE_DOCUMENT, { format: 1, ...state }) }));
   }
 
-  /** Modules on an account's quota: whoever placed one has it there, whoever owns it now. */
-  placedBy(account: AccountId): number {
+  /** Modules on an account's quota: those it owns. */
+  ownedBy(account: AccountId): number {
     let n = 0;
-    for (const { doc } of this.all.values()) for (const m of doc.modules) if (m.placedBy === account) n++;
+    for (const { doc } of this.all.values()) for (const m of doc.modules) if (m.owner === account) n++;
     return n;
   }
 
@@ -526,9 +526,9 @@ export class Settlements implements Settled {
     return typeof said === 'string' ? no(said) : this.commit(k, said);
   }
 
-  /** (What was founded for a crew counts for each of them, or a crew of one keeps strangers off without end.) */
+  /** (What is still empty counts as a module, or somebody keeps others off without end.) */
   private found(who: Principal, op: Extract<SettlementAsk, { op: 'found' }>): SettlementOpResult {
-    const doc = this.founded(who, op, this.room(who.accountId) - this.documents().filter((d) => isEmpty(d) && d.owner !== null && (d.owner === who.accountId || this.u.crews.role(d.owner, who.accountId) !== null)).length);
+    const doc = this.founded(who, op, this.room(who.accountId) - this.documents().filter((d) => isEmpty(d) && d.owner === who.accountId).length);
     return typeof doc === 'string' ? no(doc) : this.done(this.open(doc));
   }
 
@@ -536,7 +536,7 @@ export class Settlements implements Settled {
     const { u } = this;
     const ground = { solid: (body: BodyId) => Object.hasOwn(u.defs.bodies, body) && u.defs.bodies[body]!.surface !== 'none', radius: (body: BodyId) => u.system.body(body).radius };
     // (Its number is taken only once it stands.)
-    const doc = found(op, '', this.documents(), ground, { account: who.accountId, crews: u.crews, plan: this.planOf(op.plan), nameOf: this.nameOf, room });
+    const doc = found(op, '', this.documents(), ground, { account: who.accountId, plan: this.planOf(op.plan), nameOf: this.nameOf, room });
     return typeof doc === 'string' ? doc : { ...doc, id: `settlement-${u.nextNumber()}` };
   }
 
@@ -567,9 +567,7 @@ export class Settlements implements Settled {
     const room = this.room(who.accountId) + own;
     let doc = k?.doc;
     if (doc === undefined) {
-      const mine = rec.crafts[0]!.ownerId;
-      const owner = mine !== null && u.crews.role(mine, who.accountId) !== null ? mine : who.accountId;
-      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, stood.q) }, name: op.name ?? rec.crafts[0]!.name, owner }, room);
+      const said = this.founded(who, { op: 'found', plan: null, at: { body: rec.bodyId, ...placeUnder(at, stood.q) }, name: op.name ?? rec.crafts[0]!.name }, room);
       if (typeof said === 'string') return no(said);
       doc = said;
     }
@@ -699,7 +697,7 @@ export class Settlements implements Settled {
     const rec = u.vessels.get(host.enter(vessel, k.doc.body, tick).id)!;
     // (What a module says of whose it is no vessel can say: its row does.)
     u.unindexOwners(rec);
-    Object.assign(rec.crafts[0]!, { ownerId: m.owner, access: m.access }, m.placedBy !== null && m.placedBy !== m.owner ? { placedBy: m.placedBy } : {});
+    Object.assign(rec.crafts[0]!, { ownerId: m.owner, access: m.access });
     u.indexOwners(rec);
     u.writeRow(rec);
     return answer;
@@ -752,7 +750,7 @@ export class Settlements implements Settled {
       const c = u.carriers.of(craft);
       return c?.kind === 'vessel' ? (u.vessels.get(c.vesselId) ?? null) : null;
     };
-    const facts = { classOf: this.classOf, upMs: u.up, accountOf: this.accountOf, crews: u.crews };
+    const facts = { classOf: this.classOf, upMs: u.up, accountOf: this.accountOf };
     const craftOf = (id: CraftId): Pick<CraftDoc, 'vehicle' | keyof Owned> | null => {
       const at = findCraft(u, id);
       return at ? { vehicle: at.craft.vehicleId, owner: at.craft.ownerId, access: accessOf(u, at.craft) } : null;
@@ -826,7 +824,7 @@ export class Settlements implements Settled {
     if (at) return mayHandle(u, account, act, at.rec, at.craft);
     const on = u.carriers.of(craft);
     const m = on?.kind === 'settlement' ? this.all.get(on.settlement)?.doc.modules.find((x) => x.craft === craft) : undefined;
-    return m === undefined || mayUse(account, m, act, u.crews);
+    return m === undefined || mayUse(account, m, act);
   }
 
   private drive(k: Kept, { key, joint, to }: Extract<SettlementDeed, { op: 'drive' }>): SettlementOpResult {
@@ -868,7 +866,7 @@ export class Settlements implements Settled {
       if (change === null) continue;
       const { name, modules } = k.doc;
       this.commit(k, change);
-      for (const m of modules) if (m.owner !== null && change.remove?.includes(m.craft)) this.u.effect({ kind: 'notice', accountIds: [...ownersBehind(this.u, m.owner)], notice: 'info', text: `${m.name} in ${name} is destroyed`, vesselIds: [], untilUpMs: null });
+      for (const m of modules) if (m.owner !== null && change.remove?.includes(m.craft)) this.u.effect({ kind: 'notice', accountIds: [...ownersBehind(m.owner)], notice: 'info', text: `${m.name} in ${name} is destroyed`, vesselIds: [], untilUpMs: null });
     }
     this.blows.clear();
   }
@@ -878,7 +876,7 @@ export class Settlements implements Settled {
   private readonly planOf = (id: string | null): TownPlan | null => (id !== null && this.u.defs.plans && Object.hasOwn(this.u.defs.plans, id) ? this.u.defs.plans[id]! : null);
   private readonly accountOf = (by: PrincipalId): AccountId => this.u.pilots.get(by)?.accountId ?? (by as string);
   private readonly classOf = (c: Pick<CraftDoc, 'vehicle' | 'design'>): string | null => ((c.design as VehicleDef | undefined) ?? this.u.defs.vehicles[c.vehicle])?.slotClass ?? null;
-  private readonly nameOf = (owner: OwnerId | PrincipalId): string => (owner === WORLD_OWNER ? 'the world' : this.u.crews.has(owner) ? 'another crew' : this.u.callsignOf(this.accountOf(owner as string)));
+  private readonly nameOf = (owner: OwnerId | PrincipalId): string => (owner === WORLD_OWNER ? 'the world' : this.u.callsignOf(this.accountOf(owner as string)));
 
   private room(account: AccountId): number {
     return this.u.rules.expiry.structureSlots - slotsUsed(this.u, account, true);
@@ -887,7 +885,7 @@ export class Settlements implements Settled {
   /** A craft of a vessel counts among the account's structures already. */
   private counts(rec: VesselRec, i: number, account: AccountId): boolean {
     const c = rec.crafts[i];
-    return c !== undefined && isStructure(this.u, c) && (c.placedBy ?? c.ownerId) === account;
+    return c !== undefined && isStructure(this.u, c) && c.ownerId === account;
   }
 
   private facts(who: Principal, doc: SettlementDoc | null, k: Kept | null, body: BodyId | null = doc?.body ?? null): Facts {
@@ -896,7 +894,6 @@ export class Settlements implements Settled {
     return {
       by: who.principal,
       account: who.accountId,
-      crews: u.crews,
       upMs: u.up,
       live: clockId === null || clockId === u.live.id,
       plan: this.planOf(doc?.plan ?? null),
@@ -975,7 +972,7 @@ export class Settlements implements Settled {
   private shipName(vesselId: string, asker: AccountId): string {
     const c = this.u.vessels.get(vesselId)?.crafts[0];
     if (!c) return 'Something';
-    return c.ownerId === null || c.ownerId === asker || c.ownerId === WORLD_OWNER || this.u.crews.has(c.ownerId) ? c.name : `${this.u.callsignOf(c.ownerId)}'s ${c.name}`;
+    return c.ownerId === null || c.ownerId === asker || c.ownerId === WORLD_OWNER ? c.name : `${this.u.callsignOf(c.ownerId)}'s ${c.name}`;
   }
 
   /** How far the clock of a vessel, or the vessel at rest, is ahead of the live one, s. */

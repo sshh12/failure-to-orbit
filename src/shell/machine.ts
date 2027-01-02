@@ -112,7 +112,8 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
     case 'launch':
       return state.main === 'hub' ? at({ main: 'deploy', step: 'vehicle', overlay: null, entry: 'launch' }) : null;
     case 'resume':
-      return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
+      // (From a pad's row the player boards the craft that stands ready there.)
+      return state.main === 'hub' || (state.main === 'deploy' && state.step === 'pad') ? at({ main: 'transit', overlay: null, entry: 'resume' }) : null;
     case 'comeIn':
       return state.main === 'hub' ? at({ main: 'transit', overlay: null, entry: 'place' }) : null;
     case 'step':

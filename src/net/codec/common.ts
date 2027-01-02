@@ -4,7 +4,7 @@
  * A list is the wire's order: the index is the code. `exhaustive` holds it to its type: a member added to a contract's union
  * does not compile here until it has a code.
  */
-import type { AccessLevel } from '@/core/contracts/assembly';
+import type { Access, AccessLevel } from '@/core/contracts/assembly';
 import type { FrameRef } from '@/core/contracts/frames';
 import type { PartKey } from '@/core/contracts/ids';
 import type { SpawnSlot } from '@/core/contracts/session';
@@ -40,6 +40,7 @@ import type { Presence } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
+import { accessBits, accessOf } from '@/core/rights';
 import { WireEncodeError } from './bytes';
 import {
   array,
@@ -186,7 +187,7 @@ const helmPolicy: Codec<LendPolicy['helm']> = {
   min: 1,
   write(w, v) {
     if (v === 'owner') w.u8(0);
-    else if (v === 'crew') w.u8(1);
+    else if (v === 'aboard') w.u8(1);
     else {
       w.u8(2);
       array(id, 256).write(w, v);
@@ -195,14 +196,14 @@ const helmPolicy: Codec<LendPolicy['helm']> = {
   read(r) {
     const k = r.u8();
     if (k === 0) return 'owner';
-    if (k === 1) return 'crew';
+    if (k === 1) return 'aboard';
     if (k !== 2) {
       r.fail('badEnum');
       return 'owner';
     }
     return array(id, 256).read(r);
   },
-  random: (g) => (g.chance(0.33) ? 'owner' : g.chance(0.5) ? 'crew' : array(id, 256).random(g)),
+  random: (g) => (g.chance(0.33) ? 'owner' : g.chance(0.5) ? 'aboard' : array(id, 256).random(g)),
 };
 
 const lendPolicy: Codec<LendPolicy> = struct<LendPolicy>({ lendAttitude: bool, lendEngines: bool, lendPropellant: bool, helm: helmPolicy });
@@ -309,7 +310,28 @@ export const conjunction: Codec<Conjunction> = struct<Conjunction>({
 export const PAD_CLASSES = exhaustive<PadClass>()(['light', 'medium', 'heavy'] as const);
 export const padClass = enumOf<PadClass>(PAD_CLASSES);
 
-export const accessLevel = enumOf<AccessLevel>(exhaustive<AccessLevel>()(['owner', 'crew', 'anyone'] as const));
+export const accessLevel = enumOf<AccessLevel>(exhaustive<AccessLevel>()(['owner', 'anyone'] as const));
+
+export const accessCode: Codec<number> = {
+  min: 1,
+  write(w, v) {
+    if (!Number.isInteger(v) || accessOf(v) === null) throw new WireEncodeError(`access: ${v} are not the bits of an access`);
+    w.u8(v);
+  },
+  read(r) {
+    const v = r.u8();
+    if (accessOf(v) === null) r.fail('badEnum');
+    return v;
+  },
+  random: (g) => g.int(0, 1) + 4 * g.int(0, 1) + 16 * g.int(0, 1),
+};
+
+export const access: Codec<Access> = {
+  min: 1,
+  write: (w, v) => accessCode.write(w, accessBits(v)),
+  read: (r) => accessOf(accessCode.read(r)) ?? { use: 'owner', take: 'owner', edit: 'owner' },
+  random: (g) => ({ use: accessLevel.random(g), take: accessLevel.random(g), edit: accessLevel.random(g) }) satisfies Record<keyof Access, AccessLevel>,
+};
 
 export const padState: Codec<PadState> = struct<PadState>({
   siteId: id,
@@ -357,6 +379,7 @@ export const shipRecord: Codec<ShipRecord> = struct<ShipRecord>({
   liftoffTick: nullable(tick),
   padUntilTick: nullable(tick),
   damaged: nullable(struct<ShipDamage>({ cause: enumOf(DAMAGE_CAUSES), wallMs: f64 })),
+  access,
 });
 
 const LAUNCH_DELAY_KINDS = exhaustive<LaunchDelay['kind']>()(['padOccupied', 'stayExtended', 'padWithdrawn'] as const);
@@ -435,7 +458,7 @@ export const rosterEntry: Codec<RosterEntry> = struct<RosterEntry>({
   aboard: bool,
 });
 
-const FEED_KINDS = exhaustive<FeedEvent['kind']>()(['online', 'launch', 'orbit', 'docked', 'undocked', 'collision', 'landing', 'splashdown', 'removed', 'rules', 'notice', 'quick'] as const);
+const FEED_KINDS = exhaustive<FeedEvent['kind']>()(['online', 'launch', 'orbit', 'docked', 'undocked', 'collision', 'landing', 'splashdown', 'removed', 'rules', 'notice'] as const);
 export const feedEvent: Codec<FeedEvent> = struct<FeedEvent>({
   id,
   wallMs: f64,
@@ -459,7 +482,7 @@ export const prompt: Codec<Prompt> = struct<Prompt>({
 
 // ----------------------------------------------------------------------------------------------- slots
 
-export const spawnSlot: Codec<SpawnSlot> = union<SpawnSlot, 'kind'>('kind', { live: {}, cohort: { tick }, clock: { clockId: id } });
+export const spawnSlot: Codec<SpawnSlot> = union<SpawnSlot, 'kind'>('kind', { live: {}, cohort: { tick } });
 
 // ----------------------------------------------------------------------------------------------- rules
 
@@ -666,7 +689,6 @@ const carriedRules: Codec<Omit<R, 'support' | 'person' | 'enter'>> = struct<Omit
     timeSyncsPerSecond: f64,
     handshakeMessages: f64,
     plansPerSecond: f64,
-    quicksPerSecond: f64,
     targetsPerSecond: f64,
     seatRequestsPerSecond: f64,
     nameRequestsPerSecond: f64,

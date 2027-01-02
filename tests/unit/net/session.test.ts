@@ -67,7 +67,7 @@ describe('the gateway session', () => {
   });
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(41);
+    expect(WIRE_PROTOCOL_VERSION).toBe(42);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();

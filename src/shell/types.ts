@@ -326,12 +326,8 @@ export interface ShellDeps {
   padLimitTolerance: { massShare: number; diameter: number };
   settings: SettingsHost | null;
   identity: IdentityHost | null;
-  /** Friends by link: whose link the page was opened with (their callsign), the player's own link, and the clipboard. */
-  friends?: { join: string | null; link(callsign: string): string; copy(text: string): Promise<void> };
   /** The place the page was opened for: the player's first press leads there. */
   opensAt?: ComesIn;
-  /** The player's crews: the page's own panel, over the menu. Absent: there are none here. */
-  crews?: { open(): void };
   /** Take the account back from the tab or device that flies it (the link says 'takenOver'). Absent: the page cannot. */
   takeBack?(): void;
   /** The capacity report of the lobby, when one is published (the Universe screen's slot); null otherwise. */

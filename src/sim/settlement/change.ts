@@ -62,7 +62,6 @@ function setModule(m: SettlementModule, s: Setting): SettlementModule {
   const next = { ...m };
   if (s.name !== undefined) next.name = s.name;
   if (s.access !== undefined) next.access = s.access;
-  if (s.owner !== undefined) next.owner = s.owner;
   if (s.part !== undefined) {
     const part = setPart(m.parts[s.part] ?? {}, s);
     const { [s.part]: _was, ...others } = m.parts;
@@ -93,7 +92,7 @@ function setPart(was: PartDoc, s: Setting): PartDoc {
 
 /**
  * Which modules can be TOUCHED otherwise in `after` than in `before`: come, gone, moved, changed in shape or damage, or with a
- * tunnel at one of their ports that came or went. A new name or owner wakes nobody. In the order of their ids.
+ * tunnel at one of their ports that came or went. A new name wakes nobody. In the order of their ids.
  */
 export function diffKeys(before: SettlementDoc | null, after: SettlementDoc | null): CraftId[] {
   const out = new Set<CraftId>();

@@ -40,10 +40,10 @@ beforeAll(async () => {
 });
 
 const SOFT_DIGESTS: Record<string, string> = {
-  '0 deg 2.5 m/s': '50d56130b43f308b',
-  '0 deg 3.8 m/s': '03271ecddcdc0962',
-  '10 deg 2.5 m/s': '3fc83a52353dc69d',
-  '10 deg 3.8 m/s': '8ba67daba94e567e',
+  '0 deg 2.5 m/s': 'd479246f433f7544',
+  '0 deg 3.8 m/s': '6a798759477f0d53',
+  '10 deg 2.5 m/s': 'dbf1330fae4803c2',
+  '10 deg 3.8 m/s': '32ac887d43bb1635',
 };
 
 const table: string[] = [];

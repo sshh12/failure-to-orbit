@@ -1,4 +1,4 @@
-/** Where another pilot is, in words: the pilot list in flight and the menu's card of a friend say it alike. */
+/** Where another pilot is, in words, as the list of pilots says it. */
 import type { RosterEntry } from './contracts/net';
 
 /** "in orbit around Earth", "on the pad at Cape Meridian". */

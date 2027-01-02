@@ -27,7 +27,6 @@ import type { GameFrame, GamePart, GameScene } from './gamePart';
 import { goalAssist } from './goalDesk';
 import type { Seat } from './handPlace';
 import { handOverPresented, type StartView } from './handOverView';
-import { joinLink } from './joinLink';
 import { createLookingOn, FIRST_SPEED, type LookingOn } from './lookingOn';
 import { mixAbout } from './poseMath';
 import { seatName } from './seat';
@@ -126,15 +125,12 @@ export function createEmbodiment(g: GameScene): Embodiment {
   const friends = createFriends({
     defs,
     net: link,
-    crews: g.deps.menu?.entry.crews ?? null,
     shared: () => link !== null && inShared(),
     me: () => link?.identity?.callsign() ?? null,
     commands,
     names,
     storage: pageStorage(),
     notify: g.notify,
-    inviteLink: (name) => joinLink(location, name),
-    copy: (text) => navigator.clipboard.writeText(text),
   });
   const axisKeys = (...axes: [PushAxis, 1 | -1][]): string => axes.map(([a, sign]) => names.axis(a, sign) ?? '').join(' ');
   /** The view the player looked from before the docking port's. */
@@ -379,10 +375,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
       const onMap = !f.inMenu && camera?.kind === 'map';
       features?.map.setActive(onMap);
       pointed = onMap && features ? features.map.update(s, camera, sim.commands, keys.pointer, [canvas.clientWidth, canvas.clientHeight]) : NO_MAP;
-      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) {
-        features?.map.setObstacles(g.hud?.obstacles() ?? []);
-        features?.map.setCompany(new Set((sim.active.stores?.crews?.get()?.mine ?? []).flatMap((c) => [c.id, ...Object.keys(c.members)])));
-      }
+      if (onMap && g.frames % OBSTACLE_INTERVAL === 0) features?.map.setObstacles(g.hud?.obstacles() ?? []);
       g.timings.mark('map');
       // The hands (and the test API's held axes) unless the scripted pilot flies; nothing while paused.
       if (camera && !g.paused && !f.held && !pilotFlies() && !f.inMenu) {

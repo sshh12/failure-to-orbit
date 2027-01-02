@@ -34,7 +34,7 @@ import { nearCodec, nearSetEntries } from './near';
 import { islandOp, roleOf, type OperationRole } from './operations';
 import { peopleCodec, personKeyFields, personOpFields, personsEntries } from './people';
 import { array, blob, bool, enumOf, f64, id, nullable, opt, ranged, sint, str, struct, text, tick, u32, u8, uint, union, varUint, type Codec, type Fields, type Gen } from './schema';
-import { access, actionArg, crews, documentFields, enterRequest, enterResult, frameEntries, goalAsk, goalsFields, manageAsk, rosterSlots, view, wanted } from './things';
+import { actionArg, documentFields, enterRequest, enterResult, frameEntries, goalAsk, goalsFields, manageAsk, rosterSlots, view, wanted } from './things';
 
 /** Who sends a message. */
 export type Sender = 'client' | 'server' | 'both' | 'role' | 'document';
@@ -255,7 +255,7 @@ type Resumed = NonNullable<WelcomeMessage['resumed']>;
 const resumed: Codec<Resumed> = struct<Resumed>({ clockId: id, craft: nullable(id), station: u8, queued: nullable(struct<Queued>(queued)), lastInputSeq: uint, relevantSeq: nullable(uint) });
 
 const INPUT_DROP_REASONS = exhaustive<InputDropReason>()(['future', 'past', 'rate', 'noClock', 'refused', 'station'] as const);
-const LIMITED = exhaustive<RateLimitedMessage['what']>()(['enter', 'manage', 'input', 'act', 'time', 'target', 'subscribe', 'quick', 'names', 'resync', 'view', 'goal', 'want', 'rates'] as const);
+const LIMITED = exhaustive<RateLimitedMessage['what']>()(['enter', 'manage', 'input', 'act', 'time', 'target', 'subscribe', 'names', 'resync', 'view', 'goal', 'want', 'rates'] as const);
 /** Most ranges one `inputDropped` carries; the sender cuts a longer list. */
 export const MAX_DROP_RANGES = 256;
 
@@ -295,7 +295,6 @@ plain('act', 8, 'client', 'reliable', { cmdId: uint, tick: sint, station: u8, ac
 plain('time', 9, 'client', 'reliable', { cmdId: uint, tick, request: timeRequest });
 plain('target', 10, 'client', 'reliable', { ref: nullable(targetRef) });
 plain('subscribe', 11, 'client', 'reliable', { change: struct<SubscribeMessage['change']>({ censusBodies: opt(array(id, 64)), relevantDistance: opt(ranged(0, WIRE_RANGES.relevantDistanceMax)) }) });
-plain('quick', 13, 'client', 'reliable', { phrase: id, toAccountId: nullable(id) });
 plain('timeSync', 14, 'client', 'reliable', { seq: uint, clientMs: f64 });
 plain('names', 18, 'client', 'reliable', { vessels: array(id, MAX_NAMES_PER_MESSAGE), accounts: array(id, MAX_NAMES_PER_MESSAGE) });
 // (Answered by the next `islandEnter`.)
@@ -341,7 +340,7 @@ add('relevantDelta', 51, 'server', 'reliable', relevantDelta);
 plain('conjunctions', 53, 'server', 'latest', { list: array(conjunction, 4096) });
 plain('durable', 54, 'server', 'latest', { tick });
 plain('pads', 55, 'server', 'latest', { pads: array(padState, 4096) });
-plain('ships', 56, 'server', 'latest', { ships: array(shipRecord, 1024), slots: uint, shared: opt(array(struct({ ship: shipRecord, ownerId: id, access }), WIRE_CONSTANTS.sharedShipsMax)), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) });
+plain('ships', 56, 'server', 'latest', { ships: array(shipRecord, 1024), slots: uint, borrowed: opt(shipRecord), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) });
 plain('assembly', 57, 'server', 'latest', { view: nullable(assemblyView) });
 plain('roster', 58, 'server', 'latest', { entries: array(rosterEntry, 4096) });
 plain('prompts', 59, 'server', 'latest', { prompts: array(prompt, 256) });
@@ -361,7 +360,6 @@ add('document', 72, 'server', 'reliable', documentFields);
 add('goals', 73, 'server', 'reliable', goalsFields);
 plain('worldThings', 74, 'server', 'reliable', { seq: uint, slots: rosterSlots });
 plain('nearSet', 75, 'server', 'reliable', { tick, entries: nearSetEntries });
-add('crews', 76, 'server', 'reliable', crews);
 
 // From role to role, and what is published for everybody.
 plain('route', 96, 'role', 'reliable', { route: uint, payload: blob(MAX_ROUTE_BYTES) });

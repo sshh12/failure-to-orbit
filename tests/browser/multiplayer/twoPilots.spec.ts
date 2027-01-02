@@ -50,8 +50,13 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   // Nothing that was said of the lost ship is read over the new one.
   await expect(page.locator('.hud:not(.hud-warm) .toasts')).not.toContainText('destroyed');
   await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
-  // The autopilot flies it off the pad over the network, with no other key.
+  // Auto asks where to, and flies it off the pad over the network.
+  const panel = page.getByTestId('goal-panel');
   await page.keyboard.press('F4');
+  await expect(panel).toContainText('Where to?');
+  await page.locator('[data-row="body earth orbit"] .pick').click();
+  await expect(panel).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  await page.locator('[data-focus="goal-auto"]').click();
   await expect.poll(() => page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'the autopilot climbs' }).toBeGreaterThan(2000);
   // Nothing of the suborbital path runs out of its panel.
   expect(await page.locator('.hud .orbit .apsis > *').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().right > e.closest('.panel')!.getBoundingClientRect().right - 2).map((e) => e.textContent))).toEqual([]);

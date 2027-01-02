@@ -89,7 +89,7 @@ function seenCraft(c: CraftDoc, built: Vessel): CraftDoc {
     if (Object.keys(doc).length > 0) parts[id] = doc;
   }
   const { lends: _lends, joined: _joined, last: _last, ...rest } = c;
-  return { ...rest, owner: null, access: DEFAULT_ACCESS.structure, placedBy: null, parts };
+  return { ...rest, owner: null, access: DEFAULT_ACCESS, parts };
 }
 
 /** What anybody may see of a vessel that flies. */

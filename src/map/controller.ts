@@ -389,7 +389,6 @@ const rectsOverlap = (a: BlockedRect, b: BlockedRect): number => Math.max(0, Mat
 export class MapController implements MapView {
   private active = false;
   private debrisOrbits = false;
-  private company: ReadonlySet<string> = new Set();
   private readonly builder: SceneBuilder;
   private scene: MapScene | null = null;
   private sceneCssSize: [number, number] = [0, 0];
@@ -528,14 +527,6 @@ export class MapController implements MapView {
   /** The map is pointed at by finger, not with a mouse. */
   setFinger(on: boolean): void {
     this.finger = on;
-  }
-
-  /** Account and crew ids whose ships keep their orbits in the picture, as the pilot's own do. */
-  setCompany(ids: ReadonlySet<string>): void {
-    if (ids.size !== this.company.size || [...ids].some((id) => !this.company.has(id))) {
-      this.company = ids;
-      this.scene = null;
-    }
   }
 
   get debrisOrbitsShown(): boolean {
@@ -840,7 +831,7 @@ export class MapController implements MapView {
       return s;
     }
     this.cssScale = k;
-    this.scene = this.builder.build(snapshot, camera, { width: w, height: h, pxScale: k * ui, cssScale: k }, { debrisOrbits: this.debrisOrbits, highlightVesselId: highlight, company: this.company });
+    this.scene = this.builder.build(snapshot, camera, { width: w, height: h, pxScale: k * ui, cssScale: k }, { debrisOrbits: this.debrisOrbits, highlightVesselId: highlight });
     return this.scene;
   }
 

@@ -3,7 +3,6 @@
  * else; what an island flies has the one it goes back to when a later build cannot read the island. So at every batch the craft of
  * all documents together are the craft there are, each once.
  */
-import { WORLD_OWNER } from '@/core/contracts/ids';
 import type { CraftRow, StoredValue } from '@/core/contracts/universe';
 import type { VesselDoc } from '@/core/contracts/versions';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -72,10 +71,8 @@ export interface Documented {
   write(vesselId: string, doc: string | null): void;
 }
 
-/** What only the directory knows of a craft: whose it is now, on whose quota it is, and what its owner allows. */
-export function holdingOf({ ownerId, placedBy, access }: CraftRow): Holding {
-  return { owner: ownerId, placedBy: placedBy ?? (ownerId === WORLD_OWNER ? null : ownerId), ...(access ? { access } : {}) };
-}
+/** What only the directory knows of a craft: whose it is now, and what its owner allows. */
+export const holdingOf = ({ ownerId, access }: CraftRow): Holding => ({ owner: ownerId, ...(access ? { access } : {}) });
 
 export class VesselDocuments {
   private readonly kept = new Map<string, Kept>();

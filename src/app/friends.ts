@@ -1,20 +1,19 @@
 /**
  * The other pilots, between the frame loop and the HUD: who is online and how to get to the same time, their ships as
- * targets, what they say, and the words for all of it. It reads the server's word (the roster, the prompts, the feed)
+ * targets, and the words for all of it. It reads the server's word (the roster, the prompts, the feed)
  * and the snapshot, and acts through the player's own commands.
  */
 import { activeVesselOf, isShip, partKeyOf, shipTitle, targetVesselOf } from '@/core/access/snapshotAccess';
 import type { ButtonAction, CommandResult, PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { QUICK_PHRASES, TICKS_PER_SECOND, type FeedEvent, type RosterEntry, type TargetRef } from '@/core/contracts/net';
-import type { ClientStores, UniverseCommands } from '@/core/contracts/session';
+import { TICKS_PER_SECOND, type FeedEvent, type RosterEntry, type TargetRef } from '@/core/contracts/net';
+import type { ClientStores } from '@/core/contracts/session';
 import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { placeText } from '@/core/pilots';
 import { spanText, whenText } from '@/core/spans';
 import type { ControlNames, FlightInputFrame } from '@/input';
 import { formatDeg, formatDistance, formatDuration, formatSpeed, type FriendsView, type PilotRowView, type TargetView } from '@/ui';
-import type { CrewDesk } from './crews';
 
 export const WARP_WARNING_KEY = 'fto.warpWarning.v1';
 
@@ -28,9 +27,7 @@ export const TIME_RULES = [
 export interface FriendsOptions {
   defs: DefLibrary;
   /** The shared universe; null in a page without one. */
-  net: { stores: Pick<ClientStores, 'link' | 'roster' | 'prompts' | 'feed' | 'rules'>; universe: Pick<UniverseCommands, 'quick'> } | null;
-  /** The player's crews; absent: the page has none. */
-  crews?: Pick<CrewDesk, 'open' | 'invitation' | 'answer'> | null;
+  net: { stores: Pick<ClientStores, 'link' | 'roster' | 'prompts' | 'feed' | 'rules'> } | null;
   /** The flight is one in the shared universe (not Practice). */
   shared(): boolean;
   me(): string | null;
@@ -39,13 +36,10 @@ export interface FriendsOptions {
   names: ControlNames;
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   notify(message: string, tone?: 'caution' | 'info'): void;
-  /** The link that brings a friend to this pilot, and the clipboard. */
-  inviteLink(callsign: string): string;
-  copy(text: string): Promise<void>;
 }
 
 export interface Friends {
-  /** Before anything reads the frame's keys: takes those that are for the list, the phrases and the prompts. */
+  /** Before anything reads the frame's keys: takes those that are for the list and the prompts. */
   input(f: FlightInputFrame, s: SimSnapshot, now: number): FlightInputFrame;
   /** After the advance. `flying`: the player has a ship; `now`: the page's clock, s. */
   update(s: SimSnapshot, now: number, flying: boolean): void;
@@ -61,11 +55,6 @@ export interface Friends {
   /** On the way there: asked for, away between the two clocks (no ship is in view), arrived in this frame. The picture is blended over the step. */
   readonly homing: 'asked' | 'away' | 'arrived' | null;
   answer(promptId: string, accept: boolean): void;
-  copyLink(): void;
-  openCrews(): void;
-  openPhrases(open: boolean): void;
-  say(index: number): void;
-  sayTo(): void;
 }
 
 /** How long a line of the feed stands, s, and how many do at once. */
@@ -75,19 +64,15 @@ const LINES = 4;
 const VIEW_PERIOD = 0.1;
 /** How long the picture waits for the ship on the live clock, s: with others aboard it takes their answers, and no picture is kept for those. */
 const HOMING_TIME = 5;
-/** Phrases on a page of the palette; the key behind them turns the page. */
-const PAGE = 8;
 /** Pilots named one by one; more are counted. */
 const NAMED = 3;
 /** From here a docking port can be aimed at, and read-outs of the approach are shown, m. */
 const PORT_RANGE = 500;
 
-const NOBODY = 'Nobody else is online. Send a friend the link below: it launches them next to you.';
+const NOBODY = 'Nobody else is online now.';
 const OFFLINE = 'Practice is offline: nobody else is here. Choose Launch in the menu to fly with others.';
 
-const EMPTY: FriendsView = { time: null, online: null, list: null, prompt: null, phrases: null, feed: [], target: null };
-
-const PHRASES = Object.entries(QUICK_PHRASES);
+const EMPTY: FriendsView = { time: null, online: null, list: null, prompt: null, feed: [], target: null };
 
 const names = (all: readonly string[]): string => {
   const said = all.length > NAMED ? [...all.slice(0, NAMED - 1), `${all.length - NAMED + 1} others`] : all;
@@ -109,9 +94,6 @@ export function createFriends(o: FriendsOptions): Friends {
   let view = EMPTY;
   let viewDue = 0;
   let listOpen = false;
-  let link: string | null = null;
-  let phrases: { page: number; to: string | null } | null = null;
-
   /** The pilot whose ship the player wants to aim at: it comes into view when the two share a time. */
   let wanted: string | null = null;
   /** Requests on their way to the server, by id: what to say to the answer. */
@@ -177,72 +159,22 @@ export function createFriends(o: FriendsOptions): Friends {
     if (aim(next ? { kind: 'vessel', id: next.id } : null)) o.notify(next ? `Target: ${titleOf(next, s)}` : 'No target', 'info');
   };
 
-  /** An invitation into a crew waits behind what has to be answered soon. */
-  const crewPrompt = (): { id: string; crew: string; text: string } | null => {
-    const asks = o.crews?.invitation;
-    return asks ? { ...asks, id: `crew ${asks.crew}` } : null;
-  };
   const promptNow = (): FriendsView['prompt'] => {
     const p = net?.stores.prompts.get()[0];
-    if (p) return { id: p.id, text: p.text, yes: p.kind === 'invite' ? 'Join them' : p.kind === 'notice' ? 'Understood' : 'Agree' };
-    const crew = crewPrompt();
-    return crew && { id: crew.id, text: crew.text, yes: 'Join' };
+    return p ? { id: p.id, text: p.text, yes: p.kind === 'invite' ? 'Join them' : p.kind === 'notice' ? 'Understood' : 'Agree' } : null;
   };
 
   const answer = (promptId: string, accept: boolean): void => {
-    const crew = crewPrompt();
-    if (crew?.id === promptId) {
-      void o.crews!.answer(crew.crew, accept).then((no) => {
-        if (no !== null) o.notify(no);
-        viewDue = 0;
-      });
-      return;
-    }
     const p = net?.stores.prompts.get().find((x) => x.id === promptId);
     if (!p) return;
     const from = p.fromCallsign;
     send('An answer', o.commands().replyProposal?.(promptId, accept), { yes: accept && p.kind === 'invite' && from !== null ? `You are at ${from}'s time now` : null });
   };
 
-  const openPhrases = (open: boolean): void => {
-    if (!open || phrases) phrases = null;
-    else if (roster().length === 0) o.notify(o.shared() ? 'Nobody else is online to talk to' : OFFLINE, 'info');
-    else {
-      const other = inView(aimed())?.helm.accountId ?? null;
-      phrases = { page: 0, to: other !== null && pilot(other) ? other : null };
-    }
-    viewDue = 0;
-  };
-
-  const say = (index: number): void => {
-    if (!phrases) return;
-    if (index === PAGE) phrases = { ...phrases, page: phrases.page + 1 };
-    else {
-      const said = PHRASES[(phrases.page * PAGE) % PHRASES.length + index];
-      if (said) net?.universe.quick(said[0], phrases.to);
-      phrases = null;
-    }
-    viewDue = 0;
-  };
-
-  const sayTo = (): void => {
-    if (!phrases) return;
-    const to = [null, ...roster().map((e) => e.accountId)];
-    phrases = { ...phrases, to: to[(to.indexOf(phrases.to) + 1) % to.length] ?? null };
-    viewDue = 0;
-  };
-
   const openList = (open: boolean): void => {
     if (open && !o.shared()) return o.notify(OFFLINE, 'info');
     listOpen = open;
-    if (!open) link = null;
     viewDue = 0;
-  };
-
-  /** The digit on an action's key, 1 to 9: while the phrases are open it says one of them. */
-  const digitOf = (action: ButtonAction): number | null => {
-    const digit = Number(o.names.key(action));
-    return digit >= 1 && digit <= 9 ? digit : null;
   };
 
   /** The pilots a warp would leave behind: those who fly at the player's time, the nearest first. */
@@ -326,23 +258,13 @@ export function createFriends(o: FriendsOptions): Friends {
     // (A schedule a moment off the live clock's is the live clock's to a reader.)
     const live = s.time.relation === 'live' || Math.abs(ahead) < 1;
     const cut = net.stores.link.get().state !== 'online';
-    const to = phrases?.to ? pilot(phrases.to) : undefined;
     const order = (e: RosterEntry): number => (e.clockId === null ? 2 : sameTime(e) ? 0 : 1);
     return {
       time: cut ? { live: false, label: 'No connection', home: false } : { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live`, home: !live && ahead > 0 },
       online: others.length,
-      list: listOpen ? { rows: [...others].sort((a, b) => order(a) - order(b) || a.callsign.localeCompare(b.callsign)).map((e) => rowOf(e, s)), empty: NOBODY, link } : null,
+      list: listOpen ? { rows: [...others].sort((a, b) => order(a) - order(b) || a.callsign.localeCompare(b.callsign)).map((e) => rowOf(e, s)), empty: NOBODY } : null,
       prompt: promptNow(),
-      phrases: phrases
-        ? {
-            to: to ? to.callsign : 'everybody',
-            items: [...PHRASES.slice((phrases.page * PAGE) % PHRASES.length, ((phrases.page * PAGE) % PHRASES.length) + PAGE).map(([, text], i) => ({ key: String(i + 1), text })), { key: String(PAGE + 1), text: 'More' }],
-          }
-        : null,
-      feed: feed.map(({ event: e }) => {
-        const who = e.kind === 'quick' ? (e.callsigns[0] ?? null) : null;
-        return { id: e.id, who: who !== null && who === o.me() ? 'You' : who, text: e.text };
-      }),
+      feed: feed.map(({ event: e }) => ({ id: e.id, text: e.text })),
       target,
     };
   };
@@ -360,8 +282,8 @@ export function createFriends(o: FriendsOptions): Friends {
       read.add(e.id);
       // (An invitation that came to nothing can be made again.)
       if (e.kind === 'notice') for (const c of roster()) if (e.text.startsWith(c.callsign)) invited.delete(c.accountId);
-      // What the player does is no news to the player; what the player says is: it was heard.
-      if (e.kind !== 'quick' && me !== null && e.callsigns.length === 1 && e.callsigns[0] === me) continue;
+      // What the player does is no news to the player.
+      if (me !== null && e.callsigns.length === 1 && e.callsigns[0] === me) continue;
       feed.push({ event: e, until: now + LINE_TIME });
       viewDue = 0;
     }
@@ -405,18 +327,7 @@ export function createFriends(o: FriendsOptions): Friends {
       now = at;
       const pressed = new Set(f.pressed);
       const take = (a: ButtonAction): boolean => pressed.delete(a);
-      if (phrases) {
-        for (const a of f.pressed) {
-          const digit = digitOf(a);
-          if (digit === null) continue;
-          pressed.delete(a);
-          say(digit - 1);
-          break;
-        }
-        if (phrases && take('toggleNavballMode')) sayTo();
-        if (phrases && (take('flightMenu') || take('openQuickComms'))) openPhrases(false);
-      } else if (listOpen && take('flightMenu')) openList(false);
-      if (take('openQuickComms')) openPhrases(true);
+      if (listOpen && take('flightMenu')) openList(false);
       if (take('toggleRoster')) openList(!listOpen);
       if (take('cycleTarget')) nextTarget(s);
       if (take('acceptPrompt')) {
@@ -448,8 +359,6 @@ export function createFriends(o: FriendsOptions): Friends {
         read = null;
         feed = [];
         listOpen = false;
-        link = null;
-        phrases = null;
         wanted = null;
         asked.clear();
         invited.clear();
@@ -551,19 +460,5 @@ export function createFriends(o: FriendsOptions): Friends {
       return homing;
     },
     answer,
-    copyLink() {
-      const callsign = o.me();
-      if (callsign === null) return;
-      link = o.inviteLink(callsign);
-      viewDue = 0;
-      o.copy(link).then(
-        () => o.notify('Link copied. Whoever opens it launches next to you.', 'info'),
-        () => o.notify('The browser did not copy the link: select it in the list and copy it', 'caution'),
-      );
-    },
-    openCrews: () => o.crews?.open(),
-    openPhrases,
-    say,
-    sayTo,
   };
 }

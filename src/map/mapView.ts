@@ -48,8 +48,6 @@ export interface MapViewApi extends MapView {
   /** Toggle: draw every debris orbit (default off: debris are dots, the hovered one shows its orbit). */
   setDebrisOrbits(on: boolean): void;
   readonly debrisOrbits: boolean;
-  /** The pilot's crews and crewmates (account and crew ids): their ships keep their orbits in the picture, as the pilot's own do. */
-  setCompany(ids: ReadonlySet<string>): void;
   /**
    * Screen areas (CSS px of the canvas) that other UI covers, e.g. the HUD panels. Map labels, the node panel
    * and tooltips keep clear of them. Call again whenever the HUD layout changes; [] clears them.
@@ -160,7 +158,6 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
     get debrisOrbits() {
       return controller.debrisOrbitsShown;
     },
-    setCompany: (ids) => controller.setCompany(ids),
     setObstacles: (rects) => controller.setObstacles(rects),
     get isActive() {
       return controller.isActive;

@@ -11,7 +11,6 @@ export { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame
 export { DocumentStrings, HandleTableIn, HandleTableOut, MAX_HANDLES } from './codec/handles';
 export { deltaMatchesKey, farDeltaKey, isControlFrame, MAX_DROP_RANGES, MESSAGE_SPECS, obsoletedKeys, operationRole, randomMessage, specByCode, specOf, supersedeKey, type Delivery, type MessageSpec, type Sender as MessageSender } from './codec/messages';
 export { canonicalPoseOp, isCanonicalPoseOp, type OperationRole } from './codec/operations';
-export { accessBits, accessOf } from './codec/census';
 export { MAX_WANTED } from './codec/things';
 export { canonicalConic, canonicalRadius, expandConic } from './codec/census';
 export {

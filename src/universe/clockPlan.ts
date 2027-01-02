@@ -27,7 +27,6 @@ import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './removal';
 import { armFateTimer, repaceFrom } from './fates';
 import { emptied, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
-import { dropQueued } from './pads';
 import { clockEnds } from './persons';
 import { craftText } from './pilotList';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
@@ -375,12 +374,12 @@ export function slowTo(u: UniverseCore, clock: ClockRec, rate: number): void {
   }
 }
 
-/** Somebody needs the clock to run: a pilot at the levers of a ship on it, or one who waits for a pad at that time. */
+/** Somebody needs the clock to run: a pilot at the levers of a ship on it. */
 export function isFlown(u: UniverseCore, clock: ClockRec): boolean {
   for (const id of clock.members.keys()) {
     if (atLevers(u, id) && !u.pilots.get(id)!.holding) return true;
   }
-  return u.queue.some((q) => q.clockId === clock.id);
+  return false;
 }
 
 /**
@@ -840,8 +839,6 @@ export function dropClockIfEmpty(u: UniverseCore, clock: ClockRec): boolean {
   u.disarm(`fate:${clock.id}`);
   u.fateWatch.delete(clock.id);
   u.write({ kind: 'clock', clockId: clock.id, clock: null });
-  // A launch that waited for a pad at that time has nobody to join.
-  for (const entry of u.queue.filter((q) => q.clockId === clock.id)) dropQueued(u, entry, 'Nobody is at that time any more');
   return true;
 }
 

@@ -40,9 +40,9 @@ export function block(site: Site, x0: number, y0: number, across: number, along:
     const x = x0 + 4.4 * ((k % across) - (across - 1) / 2);
     const y = y0 + 6.5 * (Math.floor(k / across) - (along - 1) / 2);
     const p = inSite(site, x, y, STANDS);
-    return { ...moduleOfClass('room', `room-${k}`, 'crew', [0.9, 0.9, 0.9, 0.9]), p: [p.x, p.y, p.z] as [number, number, number], q: [site.q.x, site.q.y, site.q.z, site.q.w] as [number, number, number, number] };
+    return { ...moduleOfClass('room', `room-${k}`, 'ann', [0.9, 0.9, 0.9, 0.9]), p: [p.x, p.y, p.z] as [number, number, number], q: [site.q.x, site.q.y, site.q.z, site.q.w] as [number, number, number, number] };
   });
-  return { format: 1, id: TOWN, name: 'First Light', body: site.body, revision, plan: null, site: null, owner: 'crew', access: modules[0]?.access, modules, links: [], claims: [], ...more } as unknown as SettlementDoc;
+  return { format: 1, id: TOWN, name: 'First Light', body: site.body, revision, plan: null, site: null, owner: 'ann', access: modules[0]?.access, modules, links: [], claims: [], ...more } as unknown as SettlementDoc;
 }
 
 /** Documents as a host or a page holds them: by id and revision. */

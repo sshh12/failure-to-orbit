@@ -1,6 +1,6 @@
 import type { Access, AccessLevel } from './assembly';
 import type { BodyId, ResourceId, SiteId, VehicleId, VehicleKind } from './defs';
-import type { AccountId, CraftId, CrewId, OwnerId, PersonId, PlaceId, PrincipalId, RosterEntryId, SettlementId } from './ids';
+import type { AccountId, CraftId, OwnerId, PersonId, PlaceId, PrincipalId, RosterEntryId, SettlementId } from './ids';
 import type { PlaceRef } from './plan';
 import type { SpawnSlot } from './session';
 import type { FrameRef } from './frames';
@@ -10,38 +10,14 @@ export type { VehicleKind };
 /** How long a thing is kept. Worked out by `keepClass(thing)`, one function; first line that fits. */
 export type KeepClass = 'world' | 'structure' | 'station' | 'vehicle' | 'wreck' | 'debris';
 
-export interface Crew {
-  format: 1;
-  id: CrewId;
-  name: string;
-  members: Record<AccountId, 'lead' | 'member'>;
-  /** Asked, not yet answered; until which up-time. */
-  invited: Record<AccountId, number>;
-}
-
-/** Who is in what. `crewView(crews)` of src/core/rights.ts makes it from records: the server from all, a client from its own crews, which is enough. */
-export interface CrewView {
-  /** Null also when `owner` is no crew. */
-  role(owner: OwnerId, account: AccountId): 'lead' | 'member' | null;
-  /** Both are members of one crew. False when `a` is no account. */
-  share(a: OwnerId, b: AccountId): boolean;
-}
 /** The one question about rights. Session, executor, sweep and HUD ask it; nobody compares owner ids. */
-export type MayUse = (account: AccountId, thing: { owner: OwnerId | null; access: Access }, act: keyof Access, crews: CrewView) => boolean;
+export type MayUse = (account: AccountId, thing: { owner: OwnerId | null; access: Access }, act: keyof Access) => boolean;
 
 /**
- * Who may do what with a player's thing until its owner says otherwise; `VehicleDef.access` wins. A vehicle of any size is
- * for its owner and their crew: nobody comes back to an empty stand because a stranger drove off. What stands and is no
- * vehicle (a tower, a room) lets anybody in, but nobody else carries it away.
+ * Who may do what with a player's thing until its owner says otherwise; `VehicleDef.access` wins. Anybody may dock with a
+ * craft and come aboard; only its owner flies it: nobody comes back to an empty stand because a stranger drove off.
  */
-export const DEFAULT_ACCESS: Record<VehicleKind, Access> = {
-  launcher: { use: 'crew', take: 'crew', edit: 'owner' },
-  spacecraft: { use: 'crew', take: 'crew', edit: 'owner' },
-  aircraft: { use: 'crew', take: 'crew', edit: 'owner' },
-  ground: { use: 'crew', take: 'crew', edit: 'owner' },
-  sea: { use: 'crew', take: 'crew', edit: 'owner' },
-  structure: { use: 'anyone', take: 'crew', edit: 'crew' },
-};
+export const DEFAULT_ACCESS: Access = { use: 'anyone', take: 'owner', edit: 'owner' };
 /** Things of the world: whoever comes by. */
 export const WORLD_ACCESS: Access = { use: 'anyone', take: 'anyone', edit: 'owner' };
 
@@ -118,8 +94,8 @@ export interface WorldDefs {
 
 /** How anybody comes into the world, on foot or in a seat. */
 export type EnterRequest =
-  /** `owner`: the account or one of its crews. `access` absent: as the definition. A tanker sent for others goes up with `take: 'crew'`. */
-  | { kind: 'craft'; vehicle: VehicleId; site: SiteId; pad: string | null; slot: SpawnSlot; name: string; owner?: OwnerId; access?: Access; load?: LoadRequest[] }
+  /** `access` absent: as the definition. A tanker sent for others goes up with `take: 'anyone'`. */
+  | { kind: 'craft'; vehicle: VehicleId; site: SiteId; pad: string | null; slot: SpawnSlot; name: string; access?: Access; load?: LoadRequest[] }
   | { kind: 'place'; place: PlaceId }
   /** Where the account's person is; the start place of a new account. */
   | { kind: 'last' }

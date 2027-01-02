@@ -361,8 +361,8 @@ describe('in a town', () => {
   const PITCH = 6.6;
   const HIGH = 2.4;
   function street(site: Site): SettlementDoc {
-    const modules = KINDS.map((kind, i): SettlementModule => ({ ...moduleOfClass(kind, `m${i}`, 'crew'), p: v3.toTuple(inSite(site, 0, i * PITCH, HIGH)), q: quat.toTuple(site.q) }));
-    return { format: 1, id: TOWN, name: 'First Light', body: site.body, revision: 1, plan: null, site: null, owner: 'crew', access: modules[0]!.access, modules, links: [], claims: [] } as unknown as SettlementDoc;
+    const modules = KINDS.map((kind, i): SettlementModule => ({ ...moduleOfClass(kind, `m${i}`, 'ann'), p: v3.toTuple(inSite(site, 0, i * PITCH, HIGH)), q: quat.toTuple(site.q) }));
+    return { format: 1, id: TOWN, name: 'First Light', body: site.body, revision: 1, plan: null, site: null, owner: 'ann', access: modules[0]!.access, modules, links: [], claims: [] } as unknown as SettlementDoc;
   }
   /** A town whose keeper does what the island orders, as the server's does. */
   function town(body: string): { island: Island; drives: Map<string, JointDrive>; live(seconds: number): void } {

@@ -9,13 +9,13 @@ import type { Pose } from '@/core/contracts/frames';
 import type { AccountId, CraftId, OwnerId, PartKey, PrincipalId, SettlementId } from '@/core/contracts/ids';
 import { WIRE_RANGES } from '@/core/contracts/net';
 import type { CraftDoc, LinkDoc, SettlementAsk, SettlementChange, SettlementDeed, SettlementDoc, SettlementModule, SettlementReport } from '@/core/contracts/settlement';
-import { DEFAULT_ACCESS, type CrewView } from '@/core/contracts/things';
+import { DEFAULT_ACCESS } from '@/core/contracts/things';
 import type { PlanSite, PlanSlot, TownPlan } from '@/core/contracts/townPlan';
 import { dirToLatLon, latLonToDir } from '@/core/geo/cubeSphere';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
-import { mayUse, ownerAsked } from '@/core/rights';
+import { mayUse } from '@/core/rights';
 import { spanText } from '@/core/spans';
 import { modulesOf, type DocumentOf } from './anchor';
 import type { Vessel } from '../vessel/types';
@@ -71,7 +71,6 @@ export interface Facts {
   /** Who asks: an account, or one of its goals. */
   by: PrincipalId;
   account: AccountId;
-  crews: CrewView;
   upMs: number;
   /** Whoever asks is on the live clock. */
   live: boolean;
@@ -80,7 +79,7 @@ export interface Facts {
   bodyRadius: number;
   /** `VehicleDef.slotClass` of a craft. */
   classOf(craft: Pick<CraftDoc, 'vehicle' | 'design'>): string | null;
-  /** An account, a crew, a goal's account, the world, as players call them. */
+  /** An account, a goal's account, the world, as players call them. */
   nameOf(owner: OwnerId | PrincipalId): string;
   /** A goal acts for the account that gave it. */
   accountOf(by: PrincipalId): AccountId;
@@ -163,7 +162,7 @@ const kindOf = (doc: SettlementDoc): string => (doc.site === null ? 'station' : 
 
 /** Why somebody may not do this to a thing; null = they may. */
 function noRight(facts: Facts, thing: Owned, act: keyof Access, what: string): string | null {
-  if (mayUse(facts.account, thing, act, facts.crews)) return null;
+  if (mayUse(facts.account, thing, act)) return null;
   return thing.owner === null ? 'Take it first' : `${what} belongs to ${facts.nameOf(thing.owner)}`;
 }
 
@@ -220,15 +219,13 @@ export interface Ground {
 }
 
 /** A new town or station, still empty; a sentence when it may not be. `id`: a new one. `towns`: all there are. */
-export function found(ask: Extract<SettlementAsk, { op: 'found' }>, id: SettlementId, towns: readonly SettlementDoc[], ground: Ground, facts: Pick<Facts, 'account' | 'crews' | 'plan' | 'nameOf' | 'room'>): SettlementDoc | string {
+export function found(ask: Extract<SettlementAsk, { op: 'found' }>, id: SettlementId, towns: readonly SettlementDoc[], ground: Ground, facts: Pick<Facts, 'account' | 'plan' | 'nameOf' | 'room'>): SettlementDoc | string {
   const wrong = badName(ask.name);
   if (wrong !== null) return wrong;
-  const owner = ownerAsked(facts.account, ask.owner, facts.crews);
-  if (owner === null) return 'It can be yours or belong to a crew you are in';
   if (facts.room <= 0) return 'You have as many modules as one player may have';
   const plan = ask.plan === null ? null : facts.plan;
   if (ask.plan !== null && plan?.id !== ask.plan) return 'There is no such plan';
-  const make = (body: BodyId, site: SettlementDoc['site']): SettlementDoc => ({ format: 1, id, name: ask.name.trim(), body, revision: 1, plan: plan?.id ?? null, site, owner, access: { ...DEFAULT_ACCESS.structure }, modules: [], links: [], claims: [], ...(site === null ? { filled: {} } : {}) });
+  const make = (body: BodyId, site: SettlementDoc['site']): SettlementDoc => ({ format: 1, id, name: ask.name.trim(), body, revision: 1, plan: plan?.id ?? null, site, owner: facts.account, access: { ...DEFAULT_ACCESS }, modules: [], links: [], claims: [], ...(site === null ? { filled: {} } : {}) });
 
   if (plan !== null && plan.orbit !== null) return ask.at === null ? make(plan.orbit.body, null) : 'This plan is for a station in orbit: it needs no place on the ground';
 
@@ -236,7 +233,7 @@ export function found(ask: Extract<SettlementAsk, { op: 'found' }>, id: Settleme
     const at = v3.scale(latLonToDir(lat, lon), ground.radius(body));
     for (const t of towns) {
       if (t.body !== body || !(fromTown(t, at, ground.radius(body)) <= SETTLEMENT_RULES.townReach)) continue;
-      if (!mayUse(facts.account, t, 'edit', facts.crews)) return `${t.name} is too near: it belongs to ${t.owner === null ? 'nobody' : facts.nameOf(t.owner)}`;
+      if (!mayUse(facts.account, t, 'edit')) return `${t.name} is too near: it belongs to ${t.owner === null ? 'nobody' : facts.nameOf(t.owner)}`;
     }
     return null;
   };
@@ -591,18 +588,13 @@ function edit(doc: SettlementDoc, op: Order<'edit'>, facts: Facts): Verdict {
   if (m === undefined) return `It does not stand in ${doc.name}`;
   const no = noRight(facts, m ?? doc, 'edit', m?.name ?? `This ${kindOf(doc)}`);
   if (no !== null) return no;
-  const set: { name?: string; access?: Access; owner?: OwnerId } = {};
+  const set: { name?: string; access?: Access } = {};
   if (op.name !== undefined) {
     const wrong = badName(op.name);
     if (wrong !== null) return wrong;
     set.name = op.name.trim();
   }
   if (op.access !== undefined) set.access = op.access;
-  if (op.owner !== undefined) {
-    const owner = ownerAsked(facts.account, op.owner, facts.crews);
-    if (owner === null) return 'It can be yours or belong to a crew you are in';
-    set.owner = owner;
-  }
   if (Object.keys(set).length === 0) return 'Nothing to change';
   return change(doc, m === null ? { doc: set } : { set: [{ craft: m.craft, ...set }] });
 }
@@ -659,9 +651,9 @@ function offOrbit(orbit: Flyer['orbit'], plan: NonNullable<TownPlan['orbit']>): 
 
 /**
  * The slot that a dock of these two ports has filled; null = none. A slot that somebody has reserved is filled only by a craft they may
- * change, their own or their crew's: anybody may dock at a station, and a guest at the port does not end a reservation.
+ * change: anybody may dock at a station, and a guest at the port does not end a reservation.
  */
-export function filledByDock(doc: SettlementDoc, plan: TownPlan, ends: readonly [PartKey, PartKey], facts: Pick<Facts, 'classOf' | 'upMs' | 'accountOf' | 'crews'>, craftOf: (id: CraftId) => Pick<CraftDoc, 'vehicle' | 'design' | keyof Owned> | null): SettlementChange | null {
+export function filledByDock(doc: SettlementDoc, plan: TownPlan, ends: readonly [PartKey, PartKey], facts: Pick<Facts, 'classOf' | 'upMs' | 'accountOf'>, craftOf: (id: CraftId) => Pick<CraftDoc, 'vehicle' | 'design' | keyof Owned> | null): SettlementChange | null {
   if (doc.site !== null || doc.plan !== plan.id) return null;
   for (const [own, host] of [ends, [ends[1], ends[0]] as const]) {
     const craft = craftOf(own.craft);
@@ -669,7 +661,7 @@ export function filledByDock(doc: SettlementDoc, plan: TownPlan, ends: readonly 
     for (const s of plan.slots) {
       if (inSlot(doc, s.id) !== null || !s.accepts.includes(facts.classOf(craft) ?? '')) continue;
       const by = claimOf(doc, s.id, facts.upMs);
-      if (by !== null && !mayUse(facts.accountOf(by), craft, 'edit', facts.crews)) continue;
+      if (by !== null && !mayUse(facts.accountOf(by), craft, 'edit')) continue;
       if (s.join.some((j) => j.own === own.part && j.socket === host.part && inSlot(doc, j.slot) === host.craft)) return filling(doc, s, own.craft, facts.upMs);
     }
   }

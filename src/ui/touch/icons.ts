@@ -33,7 +33,6 @@ const ICONS: Readonly<Record<string, IconDef>> = {
   hud: { stroke: 'M3,8V4.5H7M17,4.5H21V8M21,16V19.5H17M7,19.5H3V16M8,12H16' },
   expand: { stroke: 'M14,10L20.5,3.5M14.8,3.5H20.5V9.2M10,14L3.5,20.5M9.2,20.5H3.5V14.8' },
   help: { stroke: 'M8.6,8.8a3.5,3.5 0 1,1 5.2,3.1c-1.3,.7-1.8,1.4-1.8,2.9', fill: dot(12, 18.6, 1.4), width: 2.3 },
-  talk: { stroke: 'M4,4.5H20V16H11.5L7,20V16H4ZM8,8.5H16M8,12H13' },
   people: { stroke: `${ring(8.6, 8, 3.2)}M2.5,19.5c0-7.5 12.2-7.5 12.2,0M15,5.2a3.2,3.2 0 1,1 .8,5.9M17.3,13.8c2.6,.5 4.2,2.5 4.2,5.7` },
   yes: { stroke: 'M4.5,12.5L9.7,17.7L19.5,7', width: 2.6 },
   slower: { stroke: 'M11.5,5.5L5,12L11.5,18.5M19,5.5L12.5,12L19,18.5', width: 2.4 },

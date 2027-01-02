@@ -18,10 +18,8 @@
 import { DIRECTORY_TABLES, DOCUMENT_TABLES, HOST_TABLES, type DirectoryTable, type DirectoryWrite, type StoredUniverse, type StoredValue, type VesselLive, type VesselRow } from '@/core/contracts/universe';
 import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
-import { crewsOf } from './access';
 import { BOOKING_DOCUMENT } from './bookings';
 import type { Timer, UniverseCore } from './core';
-import { CREW_DOCUMENT } from './crews';
 import { footCopy } from './footprint';
 import { readDocument, writeDocument } from './documents';
 import { padsOf } from './pads';
@@ -55,7 +53,7 @@ const SMALL_CLOCK = 32;
 const UNCOMPARED: readonly DirectoryTable[] = ['mirror', 'look'];
 
 /** The documents whose records are the directory's own. */
-export const OWN_DOCUMENTS = ['person', 'crew', 'rosterSlot', 'booking'] as const;
+export const OWN_DOCUMENTS = ['person', 'rosterSlot', 'booking'] as const;
 
 /** The key of an interval's document: its pad and its name (`intervalName`: the vehicle in it, or `#` and its first tick; a pad's key holds no `@`). */
 const intervalKey = (padKey: string, interval: PadInterval): string => `${padKey}@${intervalName(interval)}`;
@@ -164,10 +162,6 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
     case 'person': {
       const person = u.persons.get(key);
       return person ? writeDocument(PERSON_DOCUMENT, person.doc) : null;
-    }
-    case 'crew': {
-      const crew = u.crewBook.get(key);
-      return crew ? writeDocument(CREW_DOCUMENT, crew) : null;
     }
     case 'rosterSlot': {
       const slot = u.slots.get(key);
@@ -426,13 +420,6 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   u.lastSweepWallMs = sweep ? sweep.lastSweepWallMs : null;
   const effects = meta.get('effects');
   if (effects !== undefined) u.effects = decodeDoc(effects) as Effect[];
-
-  // The crews before the rows: whoever is behind an owner is asked for each. One that this build cannot read stays in the store as it is.
-  for (const [id, text] of table('crew')) {
-    const read = readDocument(CREW_DOCUMENT, String(text));
-    if (read.ok) u.crewBook.set(id, read.doc);
-  }
-  u.crews = crewsOf(u.crewBook.values());
 
   // Accounts before rows (an owner the directory had never heard of would be put on record as seen now).
   for (const [id, doc] of table('account')) u.accounts.set(id, { ...(decodeDoc(doc) as AccountRec), cpuSpent: [] });

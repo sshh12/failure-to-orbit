@@ -123,7 +123,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
   const padLines: RuleLine[] = [
     line('pads.reservationHold', `A pad you choose is held for you for ${span(p.reservationHold)}: the briefing and the flight down.`),
     line('pads.maxStay', `On the pad you have ${span(p.maxStay)}, and ${span(p.stayExtension)} more while your engines run. Stay longer and the craft is rolled back to the hangar: nothing is lost, the pad goes to the next launch.`),
-    line('pads.preparedStay', `Step out of a craft that still stands on its pad and it stands ready there for you, for ${span(p.preparedStay)} at a time. You can also have one stood ready ahead of time, for you, your linked pilots or anyone: ${n(p.preparedPerAccount)} at a time. When launches wait for the pad you are told, and have ${span(p.preparedNotice)} to board one you ordered.`),
+    line('pads.preparedStay', `Step out of a craft that still stands on its pad and it stands ready there for you, for ${span(p.preparedStay)} at a time. You can also have one stood ready ahead of time, for you or for anyone: ${n(p.preparedPerAccount)} at a time. When launches wait for the pad you are told, and have ${span(p.preparedNotice)} to board one you ordered.`),
     line('pads.disconnectGrace', `Lose the connection before you have reached the craft and it is rolled back after ${span(p.disconnectGrace)}.`),
     line('pads.clearAltitude', `The pad is free again once you are above ${reach(p.clearAltitude)} and ${reach(p.clearDistance)} away, plus ${span(p.safingTime)} to make it safe.`),
     line('pads.classLimits', `Pads come in three sizes. Light: up to ${tonnes(p.classLimits.light.maxLiftoffMass)} and ${metres(p.classLimits.light.maxDiameter)} across. Medium: ${tonnes(p.classLimits.medium.maxLiftoffMass)} and ${metres(p.classLimits.medium.maxDiameter)}. Heavy: ${tonnes(p.classLimits.heavy.maxLiftoffMass)} and ${metres(p.classLimits.heavy.maxDiameter)}. A pad takes its size and anything smaller.`),
@@ -187,7 +187,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
               : `Every ship you own is kept for ${keptFor} after your last visit. Nothing expires while you are online: a ship's entry then says "kept while its owner is online", and the ${keptFor} begin when your visit ends. Any visit renews all of them at once: you do not have to fly each one.`,
           ),
           line('expiry.structureRetention', isNever(e.structureRetention) ? 'Stations and structures are kept for ever.' : `Stations and structures, and what is docked to one, are kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`),
-          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. A ship you give to a crew still counts as one of yours, and one you abandon while it is docked until its station is gone. One launch more is refused and told which of them you left longest ago; nothing is removed for it.`),
+          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. One you abandon while it is docked counts until its station is gone. One launch more is refused and told which of them you left longest ago; nothing is removed for it.`),
           line('', 'A docked ship is never removed alone, and the visits of any owner aboard keep all of it.'),
           line('', "A ship past its time stays where it is: come back before anybody has taken it and it is simply yours again. A ship you abandon is gone at once; one that is docked, or that another pilot sits in, stays and is nobody's. Whoever boards a ship that is nobody's has it."),
           line(
@@ -233,6 +233,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         summary: `Up to ${n(k.maxCraftPerAssembly)} craft in one station`,
         lines: [
           line('docking.hardDockDwell', `Ports latch when they are held together for ${span(k.hardDockDwell)}: within ${n(k.hardDockOffset * 1000)}${NBSP}mm, ${n(k.hardDockAngleDeg)}° and ${n(k.hardDockSpeed * 1000)}${NBSP}mm/s.`),
+          line('', 'Anybody may dock with your ship and come aboard. Only you fly it, until you let anyone: My ships, “Who may fly it”.'),
           line('', 'One pilot flies a docked station. When they leave it, the helm passes to another pilot aboard.'),
           line('docking.maxCraftPerAssembly', `A station holds at most ${n(k.maxCraftPerAssembly)} craft and ${n(k.maxPartsPerAssembly)} parts.`),
           line('docking.portCooldownTime', `After undocking, the two ports refuse each other for ${span(k.portCooldownTime)} or until they are ${metres(k.portCooldownDistance)} apart.`),

@@ -196,7 +196,6 @@ export function budgetClassOf(m: WireMessage): BudgetClass {
     case 'rules':
     case 'goals':
     case 'worldThings':
-    case 'crews':
       return 3;
     // (A wall that is there now goes in front of the operation that lets somebody run into it.)
     case 'document':

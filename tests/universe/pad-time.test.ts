@@ -3,14 +3,12 @@
  * launch, and a rocket that has lifted off is taken off no pad.
  */
 import { describe, expect, it } from 'vitest';
-import { WARP_LEVELS } from '@/core/contracts/defs';
 import { padsOf } from '@/universe/pads';
 import type { VesselRec } from '@/universe/records';
-import { circular, fly, LIGHT_FACTS, pick, rig, ship, TPS, type Rig } from './fixtures';
+import { LIGHT_FACTS, pick, rig, TPS, type Rig } from './fixtures';
 
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
 const ask = (rg: Rig, accountId: string, request: Parameters<Rig['u']['timeRequest']>[2]) => rg.u.timeRequest(accountId, rg.u.tickOf(clockOf(rg, accountId)), request);
-const warp = (rg: Rig, accountId: string, rate: number) => expect(ask(rg, accountId, { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(rate as (typeof WARP_LEVELS)[number]) })).toMatchObject({ ok: true });
 const shipOf = (rg: Rig, accountId: string): VesselRec | null => {
   const id = rg.u.pilots.get(accountId)!.vesselId;
   return id === null ? null : rg.u.vessels.get(id)!;
@@ -21,90 +19,57 @@ function lightPad(rg: Rig): { site: string; pad: string } {
   return { site: pad.siteId, pad: pad.padId };
 }
 
-/** Ann in a high orbit an hour ahead of everybody. */
-async function ahead(warmsPads: boolean): Promise<Rig> {
+/** Dan's rocket on a pad of the live clock, and he at its controls; he is seated when the ground of the pad is ready. */
+async function onPad(warmsPads = false): Promise<Rig> {
   const rg = await rig(undefined, undefined, undefined, null, true, warmsPads);
-  ship(rg, 'kestrel', 'ann', circular(rg.mu, 12_000_000));
-  fly(rg, 'ann', 'kestrel');
-  expect(ask(rg, 'ann', { kind: 'jumpToTick', tick: rg.u.liveTick() + 3600 * TPS })).toMatchObject({ ok: true });
-  return rg;
-}
-
-/** Dan launches at Ann's time: seated when the ground of the pad is ready, and at the controls five seconds later. */
-function launchAtAnns(rg: Rig): void {
   rg.u.connect('dan', 'DAN');
   const at = lightPad(rg);
-  expect(rg.u.spawn('dan', 1, { vehicleId: LIGHT_FACTS.vehicleId, name: 'Finch', ...at, slot: { kind: 'clock', clockId: clockOf(rg, 'ann').id } }, LIGHT_FACTS).state).not.toBe('refused');
+  expect(rg.u.spawn('dan', 1, { vehicleId: LIGHT_FACTS.vehicleId, name: 'Finch', ...at, slot: { kind: 'live' } }, LIGHT_FACTS).state).not.toBe('refused');
   rg.wait(2);
   rg.u.padWarm(`${at.site}/${at.pad}`);
   expect(shipOf(rg, 'dan')?.pad).toBe(`${at.site}/${at.pad}`);
+  rg.u.noteInput('dan', rg.u.liveTick());
+  return rg;
 }
-const atTheControls = (rg: Rig): void => rg.u.noteInput('dan', rg.u.tickOf(clockOf(rg, 'dan')));
 
-describe('a launch at the time of a friend', () => {
+/** For so long, s, the server does not get to step what stands there; then it holds real time again. */
+function behind(rg: Rig, seconds: number): void {
+  const { islandId } = shipOf(rg, 'dan')!;
+  rg.u.fallBehind(islandId!, 0);
+  rg.wait(seconds);
+  rg.u.holdsAgain(islandId!);
+  rg.wait(1);
+  expect((rg.u.liveTick() - rg.u.tickOf(clockOf(rg, 'dan'))) / TPS).toBeGreaterThanOrEqual(seconds);
+}
+
+describe('a pilot on his pad whose time fell behind', () => {
   for (const warmsPads of [false, true]) {
-    it(`who warps: the rocket stands on its pad for the whole stay, at 1x (${warmsPads ? 'seated once the ground is ready' : 'seated at once'})`, async () => {
-      const rg = await ahead(warmsPads);
-      warp(rg, 'ann', 1000);
-      rg.wait(2);
-      launchAtAnns(rg);
-      rg.wait(5);
-      atTheControls(rg);
-      const { maxStay, safingTime } = rg.u.rules.pads;
-      rg.wait(maxStay - 5);
+    it(`has it for the whole stay, at 1x, and no longer (${warmsPads ? 'seated once the ground is ready' : 'seated at once'})`, async () => {
+      const rg = await onPad(warmsPads);
+      behind(rg, 30);
+      const { maxStay, maxStayUpTime, safingTime } = rg.u.rules.pads;
+      rg.wait(maxStay - 31 - 5);
       expect(shipOf(rg, 'dan')?.pad ?? null, 'the pad under his rocket').not.toBeNull();
       expect(clockOf(rg, 'dan').rate).toBe(1);
       const pad = padsOf(rg.u).get(shipOf(rg, 'dan')!.pad!)!;
       expect(pad.timetable.at(rg.u.tickOf(clockOf(rg, 'dan')))?.accountId, 'the pad is booked for him at the time he stands there').toBe('dan');
       rg.effects();
-      rg.wait(5 + safingTime);
+      rg.wait(maxStayUpTime - maxStay + 36 + safingTime);
       expect(shipOf(rg, 'dan')).toBeNull();
       expect(pick(rg.effects(), 'notice').map((n) => n.text)).toContain('The longest stay on the pad has passed');
     });
   }
 
-  it('who begins to warp before the pilot is at the controls', async () => {
-    const rg = await ahead(false);
-    launchAtAnns(rg);
-    warp(rg, 'ann', 1000);
-    rg.wait(5);
-    atTheControls(rg);
-    rg.wait(rg.u.rules.pads.maxStay - 5);
-    expect(shipOf(rg, 'dan')?.pad ?? null, 'the pad under his rocket').not.toBeNull();
-  });
-
-  it('who leaves before the pilot is at the controls', async () => {
-    const rg = await ahead(false);
-    warp(rg, 'ann', 1000);
-    launchAtAnns(rg);
-    expect(rg.u.leave('ann')).toMatchObject({ ok: true });
-    rg.wait(5);
-    atTheControls(rg);
-    rg.wait(rg.u.rules.pads.maxStay - 5);
-    expect(shipOf(rg, 'dan')?.pad ?? null, 'the pad under his rocket').not.toBeNull();
-  });
-
-  it('who is back at 1x a little ahead: he may come to their time from his pad while it is booked for him there, and not after', async () => {
-    const rg = await ahead(false);
-    warp(rg, 'ann', 10);
-    launchAtAnns(rg);
-    atTheControls(rg);
-    rg.wait(5);
-    warp(rg, 'ann', 1);
-    rg.wait(1);
-    const gap = rg.u.tickOf(clockOf(rg, 'ann')) - rg.u.tickOf(clockOf(rg, 'dan'));
-    expect(gap / TPS).toBeGreaterThan(30);
-    rg.u.account('dan').cooldowns.clear();
-    expect(ask(rg, 'dan', { kind: 'jumpToClock', clockId: clockOf(rg, 'ann').id })).toMatchObject({ ok: true });
+  it('goes back to the present while the pad is booked for him there, and not after', async () => {
+    const rg = await onPad();
+    const toLive = () => ask(rg, 'dan', { kind: 'jumpToClock', clockId: 'live' });
+    behind(rg, 30);
+    expect(toLive()).toMatchObject({ ok: true });
     rg.wait(60);
+    expect(clockOf(rg, 'dan').id).toBe('live');
     expect(shipOf(rg, 'dan')?.pad ?? null, 'the pad under his rocket').not.toBeNull();
-    // Ann goes ten minutes ahead: his booking ends before that.
-    warp(rg, 'ann', 100);
-    rg.wait(6);
-    warp(rg, 'ann', 1);
-    rg.wait(1);
-    rg.u.account('dan').cooldowns.clear();
-    expect(ask(rg, 'dan', { kind: 'jumpToClock', clockId: clockOf(rg, 'ann').id })).toMatchObject({ ok: false, reason: expect.stringMatching(/^On the pad/) });
+    behind(rg, rg.u.rules.pads.maxStay);
+    expect(toLive()).toMatchObject({ ok: false, reason: expect.stringMatching(/^On the pad/) });
     expect(shipOf(rg, 'dan')?.pad ?? null, 'the pad under his rocket').not.toBeNull();
   });
 });

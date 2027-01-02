@@ -85,23 +85,42 @@ describe('stepping out of a vehicle that stands on its pad', () => {
 });
 
 describe('a vehicle ordered to stand ready', () => {
-  it('is boarded by its owner alone, by the pilots linked with them, or by anyone, and is then the boarder\'s; stepping out gives it back', async () => {
+  it('is boarded by its owner alone, or by anyone, and is then the boarder\'s; stepping out gives it back', async () => {
     const rg = await rig();
     const mine = ordered(rg, 'ann');
     rg.u.connect('bob', 'BOB');
     expect(rg.u.attach('bob', mine.vesselId)).toMatchObject({ ok: false, reason: 'Only its owner may board it' });
-    const crew = ordered(rg, 'cat', 'crew');
-    expect(rg.u.attach('bob', crew.vesselId).ok).toBe(false);
-    rg.u.account('cat').links.add('bob');
-    rg.u.account('bob').links.add('cat');
+    const open = ordered(rg, 'cat', 'anyone');
     rg.effects();
-    expect(rg.u.attach('bob', crew.vesselId).ok).toBe(true);
-    expect(texts(rg, 'cat')).toEqual([`BOB has boarded your Ready on pad ${crew.padId}`]);
-    expect(rg.u.vessel(crew.vesselId)!.crafts[0]!.ownerId).toBe('bob');
+    expect(rg.u.attach('bob', open.vesselId).ok).toBe(true);
+    expect(texts(rg, 'cat')).toEqual([`BOB has boarded your Ready on pad ${open.padId}`]);
+    expect(rg.u.vessel(open.vesselId)!.crafts[0]!.ownerId).toBe('bob');
     expect(rg.u.removedWhileAway('cat')).toEqual([]);
     expect(rg.u.leave('bob').ok).toBe(true);
-    expect(rg.u.vessel(crew.vesselId)!.crafts[0]!.ownerId).toBe('cat');
-    expect(stateOf(rg, crew.padId)).toMatchObject({ state: 'prepared', accountId: 'cat', access: 'crew' });
+    expect(rg.u.vessel(open.vesselId)!.crafts[0]!.ownerId).toBe('cat');
+    expect(stateOf(rg, open.padId)).toMatchObject({ state: 'prepared', accountId: 'cat', access: 'anyone' });
+  });
+
+  it('has one word for who may fly it: what its owner says in My Ships holds on the pad, and the other way round', async () => {
+    const rg = await rig();
+    const fly = (take: BoardAccess) => {
+      const ship = shipsOf(rg.u, 'ann', []).ships[0]!;
+      expect(rg.u.manage('ann', { kind: 'thing', craft: ship.craftId, access: { ...ship.access, take } })).toEqual({ ok: true });
+    };
+    const says = (): BoardAccess => shipsOf(rg.u, 'ann', []).ships[0]!.access.take;
+    const { vesselId, padId } = ordered(rg, 'ann', 'anyone');
+    expect(says()).toBe('anyone');
+    fly('owner');
+    expect([says(), stateOf(rg, padId).access]).toEqual(['owner', 'owner']);
+    rg.u.connect('bob', 'BOB');
+    expect(rg.u.attach('bob', vesselId)).toMatchObject({ ok: false, reason: 'Only its owner may board it' });
+    fly('anyone');
+    expect([says(), stateOf(rg, padId).access]).toEqual(['anyone', 'anyone']);
+    expect(rg.u.attach('bob', vesselId).ok).toBe(true);
+    // It is his now, and his alone to fly until he says otherwise; he steps out, and it is hers as she left it.
+    expect(shipsOf(rg.u, 'bob', []).ships[0]!.access.take).toBe('owner');
+    expect(rg.u.leave('bob').ok).toBe(true);
+    expect([says(), stateOf(rg, padId).access]).toEqual(['anyone', 'anyone']);
   });
 
   it('is boarded in the present where another vehicle has its pad at the later time that was asked for', async () => {
@@ -315,5 +334,18 @@ describe('a craft that is nobody\'s', () => {
     expect(rg.u.vessel('jeep')!.crafts[0]!.ownerId).toBe('ann');
     rg.u.connect('bob');
     expect(rg.u.attach('bob', 'jeep').ok).toBe(false);
+  });
+
+  it('is flown by its finder alone, though whoever lost it had let anyone fly it', async () => {
+    const rg = await rig(rulesWith({ expiry: { craftRetention: 3600 } }));
+    const pad = padsOf(rg.u).get(`${SITE}/${padsFor(rg, 'light')[0]}`)!;
+    rg.u.connect('ann');
+    rg.u.addPassive({ id: 'jeep', kind: 'ship', crafts: [{ craftId: 'jeep', parent: null, ownerId: 'ann', vehicleId: 'jeep-test', name: 'Jeep', command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0, access: { use: 'anyone', take: 'anyone', edit: 'owner' } }], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + 0.001, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, radius: 3, massKg: 900 });
+    rg.u.socketLost('ann');
+    rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    rg.wait(3601);
+    rg.u.connect('bob');
+    expect(rg.u.attach('bob', 'jeep').ok).toBe(true);
+    expect(shipsOf(rg.u, 'bob', []).ships[0]).toMatchObject({ craftId: 'jeep', access: { take: 'owner' } });
   });
 });

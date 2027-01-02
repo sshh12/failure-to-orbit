@@ -1,6 +1,6 @@
 {
  "description": "The milestones of lunar-direct observed by the session of createSession (the objectives observer of src/universe): ids, times and data as float64 bit patterns. Recorded by tests/unit/session/recordMilestones.ts.",
- "hash": "0e4b9e2c83e0eeeb",
+ "hash": "445332cc557ae182",
  "steps": 574257,
  "milestones": [
   {

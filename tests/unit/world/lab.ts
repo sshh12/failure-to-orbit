@@ -107,8 +107,8 @@ export const FILES: WorldFiles = {
     quay: { id: 'quay', name: 'The quay', frame: { site: 'port', east: 200, north: 0 }, spots: { origin: [-1, -5, 0], count: 3, spacing: 1.5 }, headingDeg: 90, for: 'anyone', fallback: null, camera: null, picture: false },
     slope: { id: 'slope', name: 'The slope', frame: { site: 'port', east: 100, north: 50 }, spots: { origin: [0, 0, 0], count: 2, spacing: 5 }, headingDeg: 20, for: 'anyone', fallback: null, camera: null, picture: false },
     moorings: { id: 'moorings', name: 'Moorings', frame: { site: 'port', east: 900, north: 0 }, spots: { origin: [0, 0, 0], count: 1, spacing: 5 }, headingDeg: 180, for: 'anyone', fallback: null, camera: null, picture: false },
-    hop: { id: 'hop', name: 'Hop', frame: { site: 'port', east: 120, north: -80 }, spots: { origin: [0, 0, 0], count: 1, spacing: 5 }, headingDeg: 45, for: 'crew', fallback: 'quay', camera: null, picture: false },
-    town: { id: 'town', name: 'Town', frame: { settlement: 'town-1' }, spots: { origin: [10, 20, 0], count: 4, spacing: 2 }, headingDeg: 90, for: 'crew', fallback: 'quay', camera: null, picture: false },
+    hop: { id: 'hop', name: 'Hop', frame: { site: 'port', east: 120, north: -80 }, spots: { origin: [0, 0, 0], count: 1, spacing: 5 }, headingDeg: 45, for: 'owner', fallback: 'quay', camera: null, picture: false },
+    town: { id: 'town', name: 'Town', frame: { settlement: 'town-1' }, spots: { origin: [10, 20, 0], count: 4, spacing: 2 }, headingDeg: 90, for: 'owner', fallback: 'quay', camera: null, picture: false },
   },
 };
 

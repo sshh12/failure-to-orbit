@@ -1,7 +1,7 @@
 /** On a phone the title has one button and the page behind it another. What a launch needs before it can go is waited for, and nothing is launched that nobody asked for. */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { LinkState, LobbySummary, RosterEntry, ShipRecord, UniverseRules } from '@/core/contracts/net';
+import type { LinkState, LobbySummary, ShipRecord, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { createMenuFixture, menuShipsFixture } from '@/core/fakes/menuStores';
 import { MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
@@ -32,7 +32,6 @@ interface Phone {
   link(state: LinkState['state']): void;
   /** As many play as the lobby takes; or the server is being mended. */
   lobby(status: LobbySummary['status']): void;
-  meets(entry: Partial<RosterEntry>): void;
   press(focus: string): Promise<void>;
   /** A finger on it, with everything a browser makes of that. */
   tap(focus: string): Promise<void>;
@@ -47,7 +46,7 @@ interface Phone {
 const put = (store: unknown, v: unknown): void => (store as { set(v: unknown): void }).set(v);
 
 /** The menu on a phone, behind its title; the callsign is made as the game's own link makes it: the page is let in only after it. */
-async function phone({ callsign = null as string | null, taken = [] as string[], friend = null as string | null, link = 'online' as LinkState['state'], ships = [] as ShipRecord[], kept = null as ShipRecord[] | null, padLoad = 'free' as 'free' | 'busy' } = {}): Promise<Phone> {
+async function phone({ callsign = null as string | null, taken = [] as string[], link = 'online' as LinkState['state'], ships = [] as ShipRecord[], kept = null as ShipRecord[] | null, padLoad = 'free' as 'free' | 'busy' } = {}): Promise<Phone> {
   page = openPage('', { width: 393, height: 660 });
   const media = (q: string): unknown => ({ matches: q.includes('coarse'), addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('matchMedia', media);
@@ -68,8 +67,6 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
     lobby: universe,
     practice: createMenuFixture(defs, { rulesId: 'local', padLoad: 'free', link: 'local' }),
     spectate: true,
-    friends: friend === null ? null : { join: friend, link: () => '', copy: () => Promise.resolve() },
-    crews: null,
     publishScrim() {},
     boot: () => ({ steps: [], mayClick: true, pictureFinal: true, trouble: null }),
     heroShown: () => null,
@@ -120,7 +117,6 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
       if (state === 'online') put(universe.stores.ships, [...(kept ?? universe.stores.ships.get())]);
     },
     lobby: (status) => put(universe.stores.presence, { ...universe.stores.presence.get(), lobbies: universe.stores.presence.get().lobbies.map((l) => ({ ...l, status })) }),
-    meets: (entry) => put(universe.stores.roster, [{ accountId: 'f', callsign: friend, place: 'pad', clockId: 'live', timeOffset: 0, siteId: null, ...entry }]),
     async press(focus) {
       const at = control(focus);
       expect(at, `the button ${focus}`).not.toBeNull();
@@ -291,22 +287,6 @@ describe('the way to a flight on a phone', () => {
     await p.wait(0.5);
     expect(p.launches).toHaveLength(1);
   });
-
-  it('leads to the friend whose link was opened, once the server has said where they are', async () => {
-    const p = await phone({ callsign: 'PLOVER-7', friend: 'MIRA', link: 'connecting' });
-    await p.press('title-fly');
-    await p.press('launch-commit');
-    // However long the server took to wake.
-    await p.wait(4);
-    p.link('online');
-    await p.wait(0.5);
-    expect(p.launches).toEqual([]);
-    const sites = Object.keys(defs.sites);
-    const site = sites[sites.length - 1]!;
-    p.meets({ siteId: site });
-    await p.wait(0.5);
-    expect(p.launches.map((r) => r.site)).toEqual([site]);
-  });
 });
 
 describe('the way back to a ship on a phone', () => {
@@ -350,21 +330,6 @@ describe('the way back to a ship on a phone', () => {
     expect(p.resumed).toEqual(['ship-1']);
   });
 
-  it('and the friend whose link was opened is found again by who first flew alone', async () => {
-    const p = await phone({ callsign: 'PLOVER-7', friend: 'MIRA' });
-    await p.press('title-fly');
-    await p.press('fly-alone');
-    // (A pad of their own on the way does not keep them from the friend.)
-    await p.press('pad-change');
-    await p.press(p.all('pad-').filter((f) => f !== 'pad-change')[0]!);
-    await p.press('fly-with');
-    const site = Object.keys(defs.sites).pop()!;
-    p.meets({ siteId: site });
-    await p.wait(0.5);
-    await p.press('launch-commit');
-    expect(p.launches.map((r) => r.site)).toEqual([site]);
-  });
-
   it('starts in the one universe from the pad it offers, whatever was picked in the other', async () => {
     const p = await phone({ callsign: 'PLOVER-7' });
     await p.tap('title-fly');
@@ -379,13 +344,6 @@ describe('the way back to a ship on a phone', () => {
     await p.tap('launch-commit');
     expect(p.launches).toHaveLength(1);
     expect(p.launches.map((r) => `pad-${r.site}-${r.pad}`)).not.toEqual([picked]);
-  });
-
-  it('is there beside the friend whose link was opened', async () => {
-    const p = await phone({ callsign: 'PLOVER-7', friend: 'MIRA', ships: ships() });
-    await p.press('title-fly');
-    await p.press('return');
-    expect(p.resumed).toEqual(['ship-1']);
   });
 
   it('takes two taps on a ship in the list: the first one only shows it', async () => {

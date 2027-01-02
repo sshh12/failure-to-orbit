@@ -4,7 +4,7 @@ import type { EnterRequest } from '@/core/contracts/things';
 import type { EnteredMessage } from '@/core/contracts/wire';
 
 /** What a launch says of its craft beside where they stand, in both words. */
-const saidOf = ({ owner, access, load }: Pick<SpawnRequest, 'owner' | 'access' | 'load'>): Pick<SpawnRequest, 'owner' | 'access' | 'load'> => ({ ...(owner !== undefined ? { owner } : {}), ...(access ? { access } : {}), ...(load ? { load } : {}) });
+const saidOf = ({ access, load }: Pick<SpawnRequest, 'access' | 'load'>): Pick<SpawnRequest, 'access' | 'load'> => ({ ...(access ? { access } : {}), ...(load ? { load } : {}) });
 
 /** A vehicle from a pad, with the player in it. */
 export const launchOf = (r: SpawnRequest): EnterRequest => ({ kind: 'craft', vehicle: r.vehicleId, site: r.site, pad: r.pad === '' ? null : r.pad, slot: r.slot, name: r.name, ...saidOf(r) });

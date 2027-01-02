@@ -10,11 +10,11 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FrameRef } from '@/core/contracts/frames';
-import { WORLD_OWNER, type AccountId, type CrewId, type OwnerId, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
+import { WORLD_OWNER, type AccountId, type OwnerId, type PersonId, type PrincipalId, type SettlementId } from '@/core/contracts/ids';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
 import type { PersonDoc } from '@/core/contracts/person';
 import type { SettlementDoc } from '@/core/contracts/settlement';
-import type { Booking, Crew, RosterSlot } from '@/core/contracts/things';
+import type { Booking, RosterSlot } from '@/core/contracts/things';
 import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
@@ -23,7 +23,7 @@ import { TICK_FOR_EVER, chainStateAt, createChain, extendChain, orbitClearForEve
 import { craftIdOf, WorldRoster } from '@/sim/world/roster';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { crewsOf, ownersBehind, type Crews } from './access';
+import { ownersBehind } from './access';
 import { Carriers } from './carriers';
 import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
@@ -389,16 +389,13 @@ export class UniverseCore {
   readonly busy = new RecordMap<'removal' | 'fate' | 'attach'>().watched((id) => this.touch('busy', id));
   /** Islands that were denied a vessel's reservation, by vessel: the copy is admitted again when it is released (U4). */
   readonly denied = new RecordMap<Set<string>>().watched((id) => this.touch('denied', id));
-  /** Vessels by whoever owns a craft aboard, has it on their quota or abandoned it while it was docked (ship slots, renewal). */
+  /** Vessels by whoever owns a craft aboard or abandoned it while it was docked (ship slots, renewal). */
   readonly owned = new Map<OwnerId, Set<string>>();
   /** Where every craft is (./carriers.ts). */
   readonly carriers = new Carriers(
     (vesselId) => this.vessels.get(vesselId)?.crafts.map((c) => c.craftId) ?? [],
     (text) => this.effect({ kind: 'log', what: 'carrier', detail: text }),
   );
-  /** The crews, as they are written down (./crews.ts), and who is in one with whom as those say. */
-  readonly crewBook = new RecordMap<Crew, CrewId>().watched((id) => this.touch('crew', id));
-  crews: Crews = crewsOf([]);
   /** The world's things that are not as its data has them, by `<entry>/<k>` (./rosterKeeper.ts). */
   readonly slots = new RecordMap<RosterSlot>().watched((key) => this.touch('rosterSlot', key));
   /** Who is about to use a place (./bookings.ts). */
@@ -432,7 +429,8 @@ export class UniverseCore {
   hostJournals = false;
   /** Whoever keeps the towns (./settlements.ts); null: there are none. All places are in the axes of the body. */
   towns: {
-    placedBy(accountId: AccountId): number;
+    /** How many modules an account has in them. */
+    ownedBy(accountId: AccountId): number;
     /** A town or station as it stands now; null: there is none of that id. */
     now(id: SettlementId): { doc: SettlementDoc } | null;
     forget(id: SettlementId): void;
@@ -985,12 +983,10 @@ export class UniverseCore {
       // AN OWNER HAS AN ACCOUNT RECORD (review 1, finding 19's rest). A craft whose owner the directory had never
       // heard of (a vessel entered by a host, a row made before its owner's first session) read as "lapsed at 0":
       // the first sweep took it at once. The owner is on record from the moment a craft is its own, last seen now.
-      if (c.ownerId !== null) for (const account of ownersBehind(this, c.ownerId)) this.account(account);
-      for (const who of c.placedBy === undefined ? [id] : [id, c.placedBy]) {
-        let set = this.owned.get(who);
-        if (!set) this.owned.set(who, (set = new Set()));
-        set.add(rec.id);
-      }
+      if (c.ownerId !== null) for (const account of ownersBehind(c.ownerId)) this.account(account);
+      let set = this.owned.get(id);
+      if (!set) this.owned.set(id, (set = new Set()));
+      set.add(rec.id);
     }
   }
 
@@ -1000,11 +996,9 @@ export class UniverseCore {
       this.carriers.leaveVessel(c.craftId, rec.id);
       const id = c.ownerId ?? c.abandonedBy;
       if (id === null) continue;
-      for (const who of c.placedBy === undefined ? [id] : [id, c.placedBy]) {
-        const set = this.owned.get(who);
-        set?.delete(rec.id);
-        if (set?.size === 0) this.owned.delete(who);
-      }
+      const set = this.owned.get(id);
+      set?.delete(rec.id);
+      if (set?.size === 0) this.owned.delete(id);
     }
   }
 
@@ -1229,9 +1223,9 @@ export class UniverseCore {
   shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
     // (One of the world's things that is put away has gone home.)
     if (!isCraft(this, craft) || (craft.ownerId === WORLD_OWNER && reason === 'recovered')) return;
-    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null && !this.crews.has(craft.ownerId) ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
+    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
     if (craft.ownerId === null) return;
-    for (const owner of ownersBehind(this, craft.ownerId)) {
+    for (const owner of ownersBehind(craft.ownerId)) {
       // (A pad's roll-back is told at once to whoever has a session.)
       if (seen.has(owner) || (reason === 'rolledBack' && sessionOf(this, owner)?.connected)) continue;
       this.wentWhileAway(rec, craft, owner, reason);
@@ -1270,7 +1264,7 @@ export class UniverseCore {
    */
   rangeMoved(rec: VesselRec, awayFromVesselId: string, distance: number): void {
     for (const craft of rec.crafts) {
-      for (const ownerId of craft.ownerId === null ? [] : ownersBehind(this, craft.ownerId)) {
+      for (const ownerId of craft.ownerId === null ? [] : ownersBehind(craft.ownerId)) {
         if (sessionOf(this, ownerId)?.connected) continue;
         const list = (this.account(ownerId).movedShips ??= []);
         this.touch('account', ownerId);
@@ -1472,9 +1466,9 @@ export class UniverseCore {
     return !rec || !rec.integrated;
   }
 
-  /** The accounts behind the owned craft of a row: of a crew's its members, of the world's nobody. */
+  /** The accounts behind the owned craft of a row: of the world's, nobody. */
   ownersOf(rec: Parameters<typeof ownersOfRow>[0]): AccountId[] {
-    return [...new Set(ownersOfRow(rec).flatMap((id) => ownersBehind(this, id)))];
+    return [...new Set(ownersOfRow(rec).flatMap((id) => ownersBehind(id)))];
   }
 
   /** The advance policy of one craft, ticks (U2): its owner's value, else the default of its kind; never past the guard band. */

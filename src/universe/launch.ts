@@ -9,7 +9,6 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import type { LoadRequest } from '@/core/contracts/things';
 import type { CraftRow } from '@/core/contracts/universe';
 import { composeLaunch, type LaunchBuild } from '@/core/defs/loads';
-import { ownerAsked } from '@/core/rights';
 import { assemblyId } from '@/sim/vessel/ids';
 import type { UniverseCore } from './core';
 import { slotRefusal } from './keep';
@@ -17,7 +16,7 @@ import { kindOf } from './kinds';
 import type { VehicleFacts } from './records';
 
 /** What a launch says beside its vehicle and its pad. */
-export type Launched = Pick<SpawnRequest, 'owner' | 'access' | 'load'>;
+export type Launched = Pick<SpawnRequest, 'access' | 'load'>;
 
 interface Load extends Pick<LoadRequest, 'bay' | 'resources'> {
   vehicle: string;
@@ -39,15 +38,13 @@ export function loadsOf(defs: Pick<DefLibrary, 'vehicles'>, load: readonly LoadR
   return out;
 }
 
-/** The craft of a launch as the row of its vessel holds them. An owner is a wish, asked again when the pad is there: who has left the crew by then has it themselves. */
-export function craftsOfLaunch(u: UniverseCore, accountId: AccountId | null, name: string, facts: VehicleFacts, launched: Launched, tick: number): { id: string; crafts: CraftRow[] } {
+/** The craft of a launch as the row of its vessel holds them. */
+export function craftsOfLaunch(u: UniverseCore, ownerId: AccountId | null, name: string, facts: VehicleFacts, launched: Launched, tick: number): { id: string; crafts: CraftRow[] } {
   const loads = loadsOf(u.defs, launched.load);
   const ids = [facts, ...loads.map((l) => ({ vehicleId: l.vehicle }))].map((v) => u.craftIds.next(v.vehicleId));
-  const ownerId = accountId === null ? null : (ownerAsked(accountId, launched.owner, u.crews) ?? accountId);
   const row = (craftId: string, vehicleId: string, called: string, command: boolean): CraftRow => ({
     craftId, parent: null, ownerId, vehicleId, name: called, command, station: false, advanceLimit: null, abandonedBy: null, joinedTick: tick,
     ...(launched.access ? { access: launched.access } : {}),
-    ...(ownerId !== null && ownerId !== accountId ? { placedBy: accountId! } : {}),
   });
   const crafts = [row(ids[0]!, facts.vehicleId, name, facts.command)];
   loads.forEach((l, i) => crafts.push({ ...row(ids[i + 1]!, l.vehicle, l.name, isFlown(u.defs, l.vehicle)), stowed: { by: ids[l.by]!, bay: l.bay, ...(l.resources ? { resources: l.resources } : {}) } }));

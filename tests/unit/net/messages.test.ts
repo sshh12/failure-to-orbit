@@ -44,7 +44,7 @@ function readBack(s: MessageSpec, bytes: Uint8Array, names: Names): { message: W
 describe('every message', () => {
   it('has its code', () => {
     const codes = Object.fromEntries(MESSAGE_SPECS.map((s) => [s.type, s.code]));
-    expect(codes).toMatchObject({ hello: 1, auth: 2, enter: 3, manage: 4, exit: 5, enterCancel: 6, input: 7, act: 8, time: 9, view: 20, goal: 21, want: 22, away: 23, rates: 24, welcome: 33, refused: 34, entered: 36, enterQueued: 37, people: 69, personOp: 70, personKey: 71, document: 72, goals: 73, worldThings: 74, nearSet: 75, crews: 76 });
+    expect(codes).toMatchObject({ hello: 1, auth: 2, enter: 3, manage: 4, exit: 5, enterCancel: 6, input: 7, act: 8, time: 9, view: 20, goal: 21, want: 22, away: 23, rates: 24, welcome: 33, refused: 34, entered: 36, enterQueued: 37, people: 69, personOp: 70, personKey: 71, document: 72, goals: 73, worldThings: 74, nearSet: 75 });
     expect(new Set(Object.values(codes)).size).toBe(MESSAGE_SPECS.length);
     for (const w of WATCHER_MESSAGES) expect(['client', 'both']).toContain(specOf(w).sender);
   });

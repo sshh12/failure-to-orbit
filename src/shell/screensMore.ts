@@ -3,16 +3,16 @@
  * its confirmation), the rules ("How this universe works": four large read-outs, the detail behind them),
  * Credits and the controls reference (Settings is settingsScreen.ts). See screens.ts for how a screen is built and patched.
  */
-import type { PadClass, RemovedShip, SharedShip, ShipRecord } from '@/core/contracts/net';
-import { flyableShips, mayDo, ownerChoices, whose } from '@/core/crews';
+import type { AccessLevel } from '@/core/contracts/assembly';
+import type { PadClass, RemovedShip, ShipRecord } from '@/core/contracts/net';
 import { padsOf } from '@/core/defs/sites';
-import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
+import { clipText, el, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
 import { byHand } from './dom/hands';
 import { CREDITS_SECTION } from './library';
 import { damageWords, keptWords, newestFirst, removedWords } from './notices';
 import { PAD_CLASSES, padHosts } from './pads';
 import { formatSpan, isNever, retentionSentence, rulesView, type PadsByClass } from './rulesView';
-import { button, NAME_MAX, primary, readout, row, titles, vehicleTitle, type ScreenCtx, type ScreenView } from './screens';
+import { button, lendChoice, NAME_MAX, primary, readout, row, titles, vehicleTitle, type ScreenCtx, type ScreenView } from './screens';
 
 const cap = (s: string): string => (s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 export const isolate = (s: string, max = NAME_MAX): string => `⁨${clipText(s, max)}⁩`;
@@ -34,10 +34,10 @@ export function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): str
 }
 
 /** Another pilot flies it, or what it is docked to: one may come aboard all the same, and an owner undock the own craft. */
-function helmNote(s: ShipRecord, shared: boolean): string | null {
+function helmNote(s: ShipRecord): string | null {
   if (s.sessionState !== 'flownByOther') return null;
   const pilot = s.flownBy !== null ? isolate(s.flownBy) : 'another pilot';
-  return shared || !s.isAssembly ? `${cap(pilot)} flies it now. You can come aboard.` : `It is docked and ${pilot} has the helm. Come aboard and undock to fly it yourself.`;
+  return !s.isAssembly ? `${cap(pilot)} flies it now. You can come aboard.` : `It is docked and ${pilot} has the helm. Come aboard and undock to fly it yourself.`;
 }
 
 export function shipsScreen(ctx: ScreenCtx): ScreenView {
@@ -47,20 +47,8 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const span = (s: number): string => formatSpan(s, (x, d = 0) => deps.format.number(x, d));
   const offered = new Set(deps.defs.shown);
   const { stores } = deps.lobby;
-  const shipsNow = (): readonly ShipRecord[] => flyableShips(stores);
-  const sharedNow = (): readonly SharedShip[] => stores.sharedShips?.get() ?? [];
-  const sharedOf = (vesselId: string): SharedShip | undefined => sharedNow().find((x) => x.ship.vesselId === vesselId);
-  const crewsNow = () => stores.crews?.get() ?? null;
-  /** (What the server has not said of the crews it judges itself.) */
-  const may = (s: ShipRecord, act: 'take' | 'edit'): boolean => {
-    const [x, crews] = [sharedOf(s.vesselId), crewsNow()];
-    return !x || (crews ? mayDo({ owner: x.ownerId, access: x.access }, act, crews) : act === 'take');
-  };
-  const whoseIs = (s: ShipRecord): string => {
-    const [x, crews] = [sharedOf(s.vesselId), crewsNow()];
-    return x && crews ? whose(x.ownerId, crews) : '';
-  };
-  const blockOf = (s: ShipRecord): string | null => resumeBlock(s, offered.has(s.vehicleId), ctx.linkUp()) ?? (may(s, 'take') ? null : 'It is not lent to you now.');
+  const shipsNow = (): readonly ShipRecord[] => stores.ships.get();
+  const blockOf = (s: ShipRecord): string | null => resumeBlock(s, offered.has(s.vehicleId), ctx.linkUp());
   const ships = shipsNow();
   if (!ctx.sel.shipId || !ships.some((s) => s.vesselId === ctx.sel.shipId)) ctx.sel.shipId = ships[0]?.vesselId ?? null;
   const selected = (): ShipRecord | undefined => shipsNow().find((s) => s.vesselId === ctx.sel.shipId);
@@ -71,7 +59,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   };
   const rename = (): boolean => {
     const s = selected();
-    if (!s || !ctx.linkUp() || !may(s, 'edit')) return false;
+    if (!s || !ctx.linkUp()) return false;
     ctx.modal({
       name: 'rename',
       title: 'Rename this ship',
@@ -95,7 +83,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   };
   const abandon = (): boolean => {
     const s = selected();
-    if (!s || !ctx.linkUp() || !may(s, 'edit')) return false;
+    if (!s || !ctx.linkUp()) return false;
     // The rule's effect, in the player's words (frontend-ux 5.12): what happens, when, and that it cannot be undone.
     const standing = s.expiry.rule === 'pads';
     const effect = standing
@@ -123,35 +111,19 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     return true;
   };
 
-  /** Gives the ship to a crew, or takes it back. Asked first where the player could not take it back. */
-  const give = (s: ShipRecord, owner: string): void => {
-    const crew = crewsNow()?.mine.find((c) => c.id === owner);
-    const run = async (): Promise<string | null> => {
-      const r = await universe.give(s.craftId, owner).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }));
-      if (!r.ok) return r.reason ?? 'The ship keeps its owner.';
-      ctx.note(crew ? `${isolate(s.name)} belongs to ${isolate(crew.name)} now: everybody in it can fly it.` : `${isolate(s.name)} is yours alone again.`);
-      return null;
-    };
-    if (!crew || crew.members[crewsNow()!.me] === 'lead') {
-      void run().then((no) => no !== null && ctx.note(no));
-      return;
-    }
-    ctx.modal({
-      name: 'give',
-      tone: 'warn',
-      title: `Give it to ${isolate(crew.name)}?`,
-      body: ['Everybody in the crew can fly it then. Only the one who leads the crew can give it back to you.'],
-      primary: { text: 'Give it to the crew', run },
-      secondary: { text: 'Keep it' },
-    });
+  /** Lets everybody fly the ship, or its owner alone. */
+  const lend = async (take: AccessLevel): Promise<void> => {
+    const s = selected();
+    if (!s || !ctx.linkUp()) return;
+    const r = await universe.setAccess(s.craftId, { ...s.access, take }).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }));
+    ctx.note(!r.ok ? (r.reason ?? 'That could not be changed.') : take === 'anyone' ? `Anyone may fly ${isolate(s.name)} now.` : `Only you fly ${isolate(s.name)} now.`);
   };
 
   const slots = el('span', '', '');
   const list = el('div', 'sh-list');
-  const sharedList = el('div', 'sh-list');
   const parts = ships.map((s) => {
     const r = row(`ship-${s.vesselId}`, 'sh-none', playerText(s.name, NAME_MAX), '', '', '', () => (goneId === null && s.vesselId === ctx.sel.shipId ? resume(s) : choose(`ship-${s.vesselId}`)), false);
-    (sharedOf(s.vesselId) ? sharedList : list).append(r.row);
+    list.append(r.row);
     return { id: s.vesselId, parts: r };
   });
   const detail = el('div', 'sh-group');
@@ -160,28 +132,10 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const block = el('p', 'sh-body sh-dim', '');
   const facts = el('p', 'sh-body sh-dim', '');
   const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up for good.');
-  const owners = el('div', 'sh-seg');
-  const ownerGroup = el('div', 'sh-group', el('div', 'sh-label', 'Whose it is'), owners);
-  ownerGroup.dataset['testid'] = 'ship-owner';
-  /** "Me or my crew", for a ship the player may give: without a crew there is nothing to choose. */
-  const showOwners = (s: ShipRecord | undefined): void => {
-    const crews = crewsNow();
-    ownerGroup.hidden = !s || !crews || crews.mine.length === 0 || !may(s, 'edit');
-    if (ownerGroup.hidden) return;
-    const owner = sharedOf(s!.vesselId)?.ownerId ?? crews!.me;
-    const choices = ownerChoices(crews!);
-    const key = JSON.stringify([s!.craftId, owner, choices, ctx.linkUp()]);
-    if (owners.dataset['v'] === key) return;
-    owners.dataset['v'] = key;
-    owners.replaceChildren(
-      ...choices.map((c) => {
-        const b = focusable(el('button', 'sh-seg-b', c.owner === crews!.me ? c.name : playerText(c.name, NAME_MAX)), `owner-${c.owner}`, () => c.owner !== owner && give(s!, c.owner));
-        b.setAttribute('aria-pressed', String(c.owner === owner));
-        b.setAttribute('aria-disabled', String(!ctx.linkUp()));
-        return b;
-      }),
-    );
-  };
+  // (As the server has it: another answer shows when it is in force.)
+  const lending = lendChoice(() => selected()?.access.take ?? 'owner', (take) => void lend(take));
+  const lends = el('div', 'sh-group', el('div', 'sh-label', 'Who may fly it'), lending.root);
+  lends.dataset['testid'] = 'ship-lends';
   const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(deps.spectate ? [button('ship-track', 'Watch', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();
@@ -192,7 +146,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const harm = el('p', 'sh-body sh-warn');
   harm.dataset['testid'] = 'ship-damage';
   const detailLabel = el('div', 'sh-label', 'Why it is kept');
-  detail.append(harm, detailLabel, why, facts, block, ownerGroup, actions, says);
+  detail.append(harm, detailLabel, why, facts, block, lends, actions, says);
   const go = primary('ship-resume', 'Fly this ship', '', () => {
     const s = selected();
     const g = goneSelected();
@@ -222,10 +176,8 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   if (gone) gone.dataset['testid'] = 'ships-removed';
   /** Under fingers the title leads here before the server has said what there is. */
   const unsaid = (): boolean => byHand() && !ctx.linkUp() && ships.length === 0 && removed.length === 0;
-  const shared = ships.some((s) => sharedOf(s.vesselId)) ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you share'), sharedList) : null;
-  const none = el('p', 'sh-note', unsaid() ? 'Your ships are shown here when the server answers.' : removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : shared ? 'You have no ship of your own. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
-  if (shared) shared.dataset['testid'] = 'ships-shared';
-  const body = scrollBox('ships', ships.some((s) => !sharedOf(s.vesselId)) ? list : none, shared, ships.length > 0 || removed.length > 0 ? detail : null, gone);
+  const none = el('p', 'sh-note', unsaid() ? 'Your ships are shown here when the server answers.' : removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
+  const body = scrollBox('ships', ships.length > 0 ? list : none, ships.length > 0 || removed.length > 0 ? detail : null, gone);
   const main = el('div', 'sh-rail-body', titles('My ships', slots), body);
   const live = (): void => {
     const now = deps.wallNow();
@@ -238,10 +190,9 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       if (!s) continue;
       const k = keptWords(s.expiry, now, rules, deps.format);
       setText(p.parts.sub, `${s.damaged ? 'Damaged · ' : ''}${where(s, ctx)}`);
-      const others = whoseIs(s);
-      setText(p.parts.value, others === '' ? k.value : isolate(others));
-      setText(p.parts.caption, others === '' ? k.caption : k.soon ? `${k.value} ${k.caption}` : '');
-      p.parts.value.className = k.soon && others === '' ? 'sh-warn' : '';
+      setText(p.parts.value, k.value);
+      setText(p.parts.caption, k.caption);
+      p.parts.value.className = k.soon ? 'sh-warn' : '';
       p.parts.mark.className = `sh-mark ${s.sessionState === 'idle' ? 'sh-free' : 'sh-busy'}`;
       p.parts.row.classList.toggle('is-selected', s.vesselId === ctx.sel.shipId && goneId === null);
     }
@@ -259,9 +210,9 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     setText(harm, damaged ? damageWords(damaged, now, deps.format) : '');
     harm.hidden = damaged === null;
     setText(detailLabel, g ? 'What became of it' : 'Why it is kept');
-    const mine = selected();
-    actions.hidden = says.hidden = g !== undefined || (mine !== undefined && !may(mine, 'edit'));
-    showOwners(g ? undefined : mine);
+    actions.hidden = says.hidden = g !== undefined;
+    lends.hidden = g !== undefined || selected() === undefined;
+    lending.show(!ctx.linkUp());
     if (g) {
       const w = removedWords(g, now, rules, deps.format);
       const key = `${g.craftId}|${w.why}`;
@@ -287,13 +238,12 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     const s = selected();
     if (!s) return;
     const b = blockOf(s);
-    setText(go.text, may(s, 'take') ? 'Fly this ship' : isolate(whoseIs(s)));
     // What renews what, as ARCHITECTURE 15.5 has it: the server's own reason first, then the rule.
     const reason = s.expiry.reasonText.trim();
     why.replaceChildren(playerText(/[.!?]$/.test(reason) ? reason : `${reason}.`, 160), s.expiry.protectedBy !== null ? ` Kept by ${isolate(s.expiry.protectedBy)}'s visits too.` : '', ` ${retentionSentence(rules, deps.format)}`);
     const vehicle = deps.defs.vehicles[s.vehicleId];
     setText(facts, `${vehicle ? `${vehicleTitle(ctx, vehicle)} · ` : ''}${s.crew > 0 ? `${deps.format.number(s.crew)} crew · ` : ''}Δv left ${withUnit(deps.format.deltaV(s.deltaVRemaining))}${s.nodesSaved > 0 ? ` · ${deps.format.number(s.nodesSaved)} planned burns saved` : ''}`);
-    const note = b ?? helmNote(s, sharedOf(s.vesselId) !== undefined);
+    const note = b ?? helmNote(s);
     setText(block, note ?? '');
     block.hidden = note === null;
     go.root.setAttribute('aria-disabled', String(b !== null));
@@ -327,13 +277,13 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       // A craft that is gone offers nothing but the way back.
       if (!s || goneId !== null) return [{ action: 'menu:back', text: 'Back' }];
       const can = blockOf(s) === null;
-      return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() && may(s, 'edit') ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(deps.spectate ? [{ action: 'menu:secondary', text: 'Watch' }] : []), { action: 'menu:back', text: 'Back' }];
+      return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(deps.spectate ? [{ action: 'menu:secondary', text: 'Watch' }] : []), { action: 'menu:back', text: 'Back' }];
     },
     // The keys of a ship act on the selected ship, never while the focus is on a craft that is gone.
     actions: { 'menu:secondary': () => deps.spectate === true && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
     focus: ctx.sel.shipId ? `ship-${ctx.sel.shipId}` : removed[0] ? `gone-${removed[0].craftId}` : undefined,
     hero: () => ({ subject: 'earth' }),
-    key: () => `${unsaid()}${shipsNow().map((s) => `${s.vesselId}:${s.name}:${sharedOf(s.vesselId)?.ownerId ?? ''}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,
+    key: () => `${unsaid()}${shipsNow().map((s) => `${s.vesselId}:${s.name}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,
     live,
     onFocus: (id, picked) => picked && choose(id),
   };

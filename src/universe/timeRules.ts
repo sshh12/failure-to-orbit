@@ -96,10 +96,10 @@ export function timeCharge(u: UniverseCore, pilot: PilotRec, request: TimeReques
 
 /**
  * A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME (review 3, finding 11; request -55, F11): an account kept a key per clock
- * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account,
- * and every invitation of it into a crew, drops those whose time has come; what is left is bounded by what one window of requests can make.
+ * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account
+ * drops those whose time has come; what is left is bounded by what one window of requests can make.
  */
-export function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
+function dropLapsedCooldowns(u: UniverseCore, accountId: AccountId): void {
   const a = u.accounts.get(accountId);
   if (!a || a.cooldowns.size === 0) return;
   let dropped = false;
@@ -316,7 +316,7 @@ function leavesLive(u: UniverseCore, request: TimeRequest): boolean {
 }
 
 /**
- * A PILOT WHO STANDS ON HER PAD ON A CLOCK OF HER OWN (her island fell behind, the friend whose time she launched at warped on)
+ * A PILOT WHO STANDS ON HER PAD ON A CLOCK OF HER OWN (her island fell behind)
  * MAY GO TO A CLOCK THAT IS NOT BEHIND HER WHILE THE PAD IS BOOKED FOR HER THERE: she stands on it at that tick too, and
  * nobody else does.
  */
@@ -682,9 +682,9 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
   let carry: number | null = null;
   const unasked: AccountId[] = [];
   for (const c of carries ? rec.crafts : []) {
-    if (spokenFor(u, c.ownerId, accepting)) continue;
+    if (spokenFor(c.ownerId, accepting)) continue;
     const at = u.liveTick() + u.advancePolicyTicks(c);
-    if (toTick > at) unasked.push(...ownersBehind(u, c.ownerId!));
+    if (toTick > at) unasked.push(...ownersBehind(c.ownerId!));
     if (carry === null || at < carry) carry = at;
   }
   if (carry !== null && toTick > carry) return refuse(carryText(u, { vesselIds: [rec.id], accountIds: unasked }), Math.max(fromTick, carry));
@@ -1075,12 +1075,6 @@ function carryAgain(u: UniverseCore, ...accountIds: AccountId[]): void {
 export function completeLink(u: UniverseCore, a: AccountId, b: AccountId): TimeAnswer {
   u.account(a).links.add(b);
   u.account(b).links.add(a);
-  linkBegun(u, a, b);
-  return { ok: true };
-}
-
-/** Two accounts are linked from here on, by their own word or because they are in one crew now. */
-export function linkBegun(u: UniverseCore, a: AccountId, b: AccountId): void {
   carryAgain(u, a, b);
   const theirs = new Set(clocksOf(u, b));
   for (const clock of clocksOf(u, a)) {
@@ -1089,6 +1083,7 @@ export function linkBegun(u: UniverseCore, a: AccountId, b: AccountId): void {
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
+  return { ok: true };
 }
 
 function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer {
@@ -1100,28 +1095,25 @@ function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer 
   const theirs = u.account(other);
   mine.links.delete(other);
   theirs.links.delete(pilot.accountId);
-  linkEnded(u, pilot.accountId, other);
-  return { ok: true };
-}
-
-/** Two accounts are not linked any more, by their own word or because they are in no crew together now. */
-export function linkEnded(u: UniverseCore, a: AccountId, b: AccountId): void {
-  carryAgain(u, a, b);
+  carryAgain(u, pilot.accountId, other);
   // Follow needs the link: it ends with it, both ways (and with it an acceptance that was given only by following).
-  for (const [who, other] of [[a, b], [b, a]] as const) {
-    const account = u.accountRec(who);
-    if (account?.follow !== other) continue;
-    for (const p of principalsOf(u, who)) unfollowed(u, p, null);
-    account.follow = null;
+  if (mine.follow === other) {
+    for (const p of principalsOf(u, pilot.accountId)) unfollowed(u, p, null);
+    mine.follow = null;
+  }
+  if (theirs.follow === pilot.accountId) {
+    for (const p of principalsOf(u, other)) unfollowed(u, p, null);
+    theirs.follow = null;
   }
   // (What the one parked ahead waited there for the other to come to: it does so no longer.)
-  sendHome(u, a);
-  sendHome(u, b);
-  for (const clock of clocksOf(u, a)) {
+  sendHome(u, pilot.accountId);
+  sendHome(u, other);
+  for (const clock of clocksOf(u, pilot.accountId)) {
     rebind(u, clock);
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }
+  return { ok: true };
 }
 
 function askMeet(u: UniverseCore, pilot: PilotRec, clock: ClockRec, tick: number, other: AccountId, atTick: number): TimeAnswer {

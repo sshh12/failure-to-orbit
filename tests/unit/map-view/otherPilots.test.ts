@@ -69,15 +69,11 @@ describe('another pilot on the map', () => {
     expect(r.texts()).toEqual(expect.arrayContaining(['MIRA', expect.stringMatching(/^You · /)]));
   });
 
-  it('a target, and a ship of the crew, keep their orbits', () => {
+  it('a target keeps its orbit', () => {
     const r = map();
     const orbit = (): boolean => r.m.currentScene!.lines.some((l) => l.id === 'vessel:mira-ship');
     r.aim();
     expect(orbit()).toBe(true);
-    const q = map();
-    q.m.setCompany(new Set(['acc-MIRA']));
-    q.frame({});
-    expect(q.m.currentScene!.lines.some((l) => l.id === 'vessel:mira-ship')).toBe(true);
   });
 
   it('a click on the ship makes it the target once no second click followed; a double click only looks at it', () => {

@@ -5,8 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { scheduleTick } from '@/universe/clock';
-import { padsOf } from '@/universe/pads';
-import { circular, fly, LIGHT_FACTS, pick, rig, ship, TPS, type Rig } from './fixtures';
+import { circular, fly, pick, rig, ship, TPS, type Rig } from './fixtures';
 
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
 const ask = (rg: Rig, accountId: string, request: Parameters<Rig['u']['timeRequest']>[2]) => rg.u.timeRequest(accountId, rg.u.tickOf(clockOf(rg, accountId)), request);
@@ -90,43 +89,5 @@ describe('a friend who flies at the time of a pilot who warps', () => {
     expect(ask(rg, 'cat', { kind: 'jumpToClock', clockId: clockOf(rg, 'ann').id })).toMatchObject({ ok: true });
     rg.wait(60);
     expect((rg.u.tickOf(clockOf(rg, 'cat')) - stood) / TPS).toBeCloseTo(60, 0);
-  });
-});
-
-describe('a launch at the time of a friend who is away in her menu', () => {
-  /** Ann's time stands; Dan launches there. `safing`: every pad of the site is made safe there for the next minute. */
-  async function launch(warmsPads: boolean, safing: boolean): Promise<{ rg: Rig; at: { site: string; pad: string } }> {
-    const rg = await rig(undefined, undefined, undefined, null, true, warmsPads);
-    ship(rg, 'kestrel', 'ann', circular(rg.mu, 12_000_000));
-    fly(rg, 'ann', 'kestrel');
-    warp(rg, 'ann', 1000);
-    rg.wait(60);
-    AWAY['opens a second page'](rg, 'ann');
-    rg.wait(5);
-    expect(clockOf(rg, 'ann').rate).toBe(0);
-    const pad = [...padsOf(rg.u).values()].find((p) => p.class === 'light')!;
-    const slot = { kind: 'clock', clockId: clockOf(rg, 'ann').id } as const;
-    if (safing) for (const p of padsOf(rg.u).values()) if (p.siteId === pad.siteId) p.timetable.book(rg.u.tickOf(clockOf(rg, 'ann')), 60 * TPS, { vesselId: null, accountId: null, clockId: slot.clockId }).phase = 'safing';
-    rg.u.connect('dan', 'DAN');
-    expect(rg.u.spawn('dan', 1, { vehicleId: LIGHT_FACTS.vehicleId, name: 'Finch', site: pad.siteId, pad: pad.padId, slot }, LIGHT_FACTS).state).not.toBe('refused');
-    return { rg, at: { site: pad.siteId, pad: pad.padId } };
-  }
-
-  it.each([false, true])('his rocket flies: time runs while he sits in it (the ground of the pad made ready first: %s)', async (warmsPads) => {
-    const { rg, at } = await launch(warmsPads, false);
-    rg.wait(2);
-    rg.u.padWarm(`${at.site}/${at.pad}`);
-    const from = rg.u.tickOf(clockOf(rg, 'dan'));
-    rg.u.noteInput('dan', from);
-    rg.wait(60);
-    expect(rg.u.pilots.get('dan')!.vesselId).not.toBeNull();
-    expect((rg.u.tickOf(clockOf(rg, 'dan')) - from) / TPS).toBeCloseTo(60, 0);
-  });
-
-  it('and one who waits for a pad there gets it: a queue in a time that stands would never move', async () => {
-    const { rg } = await launch(false, true);
-    expect(rg.u.pilots.get('dan')!.vesselId).toBeNull();
-    rg.wait(65);
-    expect(rg.u.pilots.get('dan')!.vesselId).not.toBeNull();
   });
 });

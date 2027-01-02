@@ -324,7 +324,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     if (!hud) return;
     const other = g.embodiment?.friends.view;
     if (!hud.visible) hud.setVisible(true);
-    else if (other?.phrases) input.trigger('openQuickComms');
     else if (other?.list) input.trigger('toggleRoster');
     else hud.phone.open = !hud.phone.open;
   };
@@ -364,7 +363,6 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const can: Record<string, boolean> = {
       'view.accept': others?.prompt != null,
       'view.people': others?.online != null,
-      'view.talk': others?.online != null,
       'view.centre': g.view?.camera.mode === 'chase',
       'view.screen1': kind === 'interior',
       'view.screen2': kind === 'interior',
@@ -450,7 +448,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     const abort = held.screen.width < held.screen.height ? items.findIndex((c) => c.act === 'abort') : -1;
     if (abort >= 0) items[abort] = { ...items[abort]!, at: 'head' };
     const others = g.embodiment?.friends.view;
-    const lies = hud?.visible && (hud.phone.open || others?.list != null || others?.phrases != null);
+    const lies = hud?.visible && (hud.phone.open || others?.list != null);
     const placed = glass.lay(items, held.screen, lies ? (hud?.phone.boxes?.sheet ?? null) : null);
     if (placed === laid) return;
     laid = placed;

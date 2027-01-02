@@ -45,7 +45,7 @@ const FALLBACKS_DEEP = 4;
 export const ELBOW_ROOM = 0.8;
 /** The sharpest turn of a route, rad: a line that goes back on itself has no arc. */
 const SHARPEST = 170 * DEG;
-const LEVELS: readonly AccessLevel[] = ['owner', 'crew', 'anyone'];
+const LEVELS: readonly AccessLevel[] = ['owner', 'anyone'];
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
