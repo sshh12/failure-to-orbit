@@ -6,7 +6,7 @@
  */
 import { devices, type Page } from '@playwright/test';
 import { expect, saveScreenshot } from '../harness';
-import { heroSettled, key, settle, waitState } from '../app/menuDriver';
+import { heroSettled, hooks, key, settle, waitState } from '../app/menuDriver';
 import { arrive, choosesCallsign, flight, inFlight, leave, openShips, ops, press, SHOTS, test, type Player } from './players';
 
 const SCREEN = { width: 390, height: 844 };
@@ -14,6 +14,7 @@ const PHONE = { userAgent: devices['iPhone 14 Pro'].userAgent, viewport: SCREEN,
 const CRAFT = 'solstice-kestrel';
 /** The other site keeps a lander of its own ready, and has no second pad of its size to spare. */
 const SITE = 'site-madrakah';
+const NOT_HIS = { ok: false, reason: expect.stringContaining('is not yours to') };
 
 const picture = async ({ page }: Player, name: string): Promise<void> => {
   await page.bringToFront();
@@ -60,6 +61,7 @@ async function standsReady(p: Player): Promise<string> {
   await picture(p, 'lend-stand-ready');
   await press(page, 'modal-primary');
   await expect(page.locator('[data-shell]')).toContainText('stands ready on');
+  for (let i = 0; i < 4 && (await hooks(page)).state !== 'hub/play'; i++) await key(page, 'Escape');
   return pad;
 }
 
@@ -87,7 +89,7 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   const { made } = await ops<{ made: { vesselId: string; craftIds: string[] }[] }>('/ops/seed', { seeds: [{ form: 'vehicles', orbit, crafts: [{ vehicleId: CRAFT, stagesAlreadyFired: 4, ownerId: await idOfAnn(), name: 'Curlew' }] }] });
   const { vesselId, craftIds } = made[0]!;
   const sits = () => bob.page.evaluate((craft) => window.__test!.enter!({ kind: 'station', craft }), craftIds[0]!);
-  expect(await sits()).toMatchObject({ ok: false });
+  expect(await sits()).toMatchObject(NOT_HIS);
 
   // The one on the pad can be boarded, and whoever boards it has it.
   await tap(bob, 'pad-change');
@@ -105,7 +107,10 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   // She lets anyone fly the other one too.
   await ann.page.bringToFront();
   await openShips(ann);
-  await press(ann.page, `ship-${vesselId}`);
+  const row = ann.page.locator(`[data-focus="ship-${vesselId}"]`);
+  await row.waitFor({ timeout: 60_000 });
+  // (A click on the one that is chosen already flies it.)
+  if (!(await row.evaluate((e) => e.classList.contains('is-selected')))) await press(ann.page, `ship-${vesselId}`);
   await expect(chosen(ann.page)).toHaveText('Only me');
   await picture(ann, 'lend-ann-only-me');
   await press(ann.page, 'lend-anyone');
@@ -128,6 +133,6 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   await press(ann.page, 'lend-owner');
   await expect(chosen(ann.page)).toHaveText('Only me');
   await leaves(bob);
-  expect(await sits()).toMatchObject({ ok: false });
+  expect(await sits()).toMatchObject(NOT_HIS);
   expect([...ann.errors, ...bob.errors]).toEqual([]);
 });
