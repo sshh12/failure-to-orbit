@@ -260,18 +260,20 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
   | | slow 4G, 1.6 Mbit/s, 150 ms | 4G, 9 Mbit/s, 70 ms | home, 50 Mbit/s, 20 ms | office, 300 Mbit/s, 5 ms |
   |---|---|---|---|---|
-  | small phone | 2.5, 18, over 90; 9 | 0.9, 7.4, 55; 8.3 | 1.0, 13, 41; 8.8 | 0.9, 12, 36; 8.5 |
-  | good phone | 2.2, 13, over 90; 3.5 | 1.1, 4.5, 56; 3.4 | 1.2, 5.2, 17; 3.4 | 0.6, 4.5, 13; 3.2 |
-  | laptop, lite picture | 2.1, 13, over 90; 2.9 | 1.1, 5.2, 52; 3.1 | 1.2, 4.7, 13; 2.9 | 0.6, 3.5, 9; 3.0 |
-  | desktop | 2.2, 12, over 90; 1.9 | 0.9, 3.6, not taken; 1.8 | 1.1, 3.0, 15; 1.6 | 0.5, 2.9, 8; 1.5 |
+  | small phone | 2.4, 14, over 90; 5.8 | 0.9, 6.4, 54; 5.7 | 0.9, 8.2, 37; 6.7 | 0.7, 8.9, 28; 6.1 |
+  | good phone | 2.2, 12, over 90; 2.5 | 1.0, 3.7, 53; 2.5 | 0.5, 2.9, 14; 2.4 | 0.7, 3.1, 10; 2.3 |
+  | laptop, lite picture | 2.2, 12, over 90; 2.4 | 1.0, 4.1, 52; 2.4 | 0.5, 2.9, 11; 2.2 | 0.2, 3.0, 6; 2.2 |
+  | desktop | 2.1, 11, over 90; 1.7 | 0.9, 3.5, 76; 1.5 | 0.4, 2.1, 15; 1.3 | 0.3, 2.1, 6; 1.3 |
 
-  Over slow 4G the title takes 270 kB in 26 requests and the first step 2.1 MB in 45 (3 MB on a small phone, where the planet has begun
+  Over slow 4G the title takes 270 kB in 27 requests and the first step 2.0 MB in 45 (2.6 MB on a small phone, where the planet has begun
   to come by then). Most of that is the program (840 kB), the first picture's (240 kB) and the definitions (220 kB); limits hold them in
   `tools/dev/build-client.mjs` and `tests/browser/start/begin.spec.ts`. A desktop then goes on to the full renderer, which takes longer
   than the minute and a half that is watched. Six turns of up to ten minutes; `--lines=`, `--devices=` and `--times=` choose among them,
-  `--waterfall="slow 4G, laptop"` shows what was asked for when, and the results lie in `out/loading/<run>`. Two turns differ by a tenth,
-  a small phone's by a quarter: compare what ran side by side. What a launch waits for is measured by
+  `--waterfall="slow 4G, laptop"` shows what was asked for when, and the results lie in `out/loading/<run>`. Other jobs on the processor
+  make a small phone's times longer by a half and more: compare builds only when they ran side by side. What a launch waits for is measured by
   `tests/browser/app/start.perf.spec.ts`, and what is asked for when is the table in `src/app/arrivalTable.ts`.
+- A desktop page that is closed or loaded again 5 to 12 s after the player's first step leaves the browser compiling its full renderer: the
+  next page gets no graphics for 4 to 12 s, and gives up after eight (`ANSWER_MS` in `src/core/gpu/device.ts`). After 25 s it is over.
 - A server that slept answers nothing for some ten seconds. The title does not wait for it; who goes on reads "Connecting to the
   universe. One moment." and comes in when it is up.
 - Prices: $10 per GB-month of memory, $20 per vCPU-month, $0.05 per GB sent, volume $0.15 and bucket $0.015 per GB-month.
