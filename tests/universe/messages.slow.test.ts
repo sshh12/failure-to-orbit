@@ -127,7 +127,8 @@ describe('a replica fed only the host\'s messages, through the wire\'s codec, is
     await rg.fly(40, () => {
       const batch = ann.sync();
       for (const m of batch) if (m.type === 'islandOp') bodies.set(m.body.op, (bodies.get(m.body.op) ?? 0) + 1);
-      if (sameIsland(ann)) compared++;
+      // (What broke off strikes the ship and its like on its way.)
+      if (sameIsland(ann, true)) compared++;
     });
     expect(rg.events.some((e) => e.type === 'partDestroyed')).toBe(true);
     expect(bodies.get('destroy') ?? 0).toBeGreaterThan(0);

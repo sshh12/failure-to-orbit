@@ -228,6 +228,24 @@ describe('hands, assist and plan', () => {
     expect(flown(island)).toEqual({ by: PLANNED, throttle: 0.6, pitch: 0.4 });
   });
 
+  it('a plan that is told to let go while a hand is at the lever leaves it where the hand has put it, and one nobody touched where it was', () => {
+    const island = engaged({ throttle: 0.6, pitch: 0.4 });
+    const letsGo = (): void => {
+      give(island, { kind: 'engage', ...seatKey(island), goal: null, groups: 0, confirm: false }, GOAL);
+      run(island, 1);
+    };
+    // (Shut with one press, and the button for the ship pressed in the same moment.)
+    stick(island, { throttle: 0 });
+    run(island, 0.05);
+    letsGo();
+    expect(flown(island).throttle).toBe(0);
+    give(island, { kind: 'engage', ...seatKey(island), goal: GOAL, groups: EVERY, confirm: false }, GOAL);
+    byPlan(island, { throttle: 0.6 });
+    run(island, 0.5, () => stick(island, { throttle: 0.02 }));
+    letsGo();
+    expect(flown(island).throttle).toBe(0.6);
+  });
+
   it('a lever left open stays so when somebody sits down at it', () => {
     const island = ship();
     stick(island, { throttle: 0.8 });

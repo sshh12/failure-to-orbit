@@ -57,6 +57,10 @@ describe('the card', () => {
     expect(line(shown([...SAS_MODES, 'target']), 'Hold Port alignment')).toBeUndefined();
   });
 
+  it('calls everything by words, wherever the player is', () => {
+    for (const [id, scheme] of Object.entries(defs.schemes!)) for (const { text } of keyHelpEntries(joinScheme(scheme, defs.schemes!['common']!), { menu: true })) expect(text, id).toMatch(/^[A-Z][^.]*$/);
+  });
+
   it('on foot speaks of walking and not of a throttle', () => {
     const body = joinScheme(defs.schemes!['body']!, defs.schemes!['common']!);
     const lines = keyHelpEntries(body, { menu: true });

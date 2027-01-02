@@ -13,7 +13,8 @@
     { "id": "fine", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "gear", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
-    { "id": "reference", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
+    { "id": "reference", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "tower", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" }
   ],
   "actions": [
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
@@ -29,7 +30,8 @@
     { "id": "armPort", "does": "armPort", "arg": "partNumber", "authority": "craft", "predict": "now" },
     { "id": "undock", "does": "undock", "arg": "part", "authority": "craft", "predict": "none" },
     { "id": "controlPoint", "does": "controlPoint", "arg": "part", "optional": true, "authority": "craft", "predict": "now" },
-    { "id": "near", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "near" } }
+    { "id": "near", "does": "aim", "arg": "part", "optional": true, "authority": "station", "predict": "now", "params": { "set": "near" } },
+    { "id": "tower", "does": "switch", "arg": "number", "optional": true, "authority": "craft", "predict": "now", "params": { "channel": "tower" } }
   ],
   "assist": { "law": "attitude", "levels": ["direct", "hold", "velocity"], "default": "hold",
     "params": { "slideFar": 1.0, "slideNear": 0.12, "farAt": 50, "tilt": 0.52, "tiltLow": 0.35, "lowAt": 20, "across": 5, "sink": 3, "hoverUnder": 500 } } }

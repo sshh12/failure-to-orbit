@@ -15,7 +15,7 @@ import { ACTIONS, AXES, HOLDS, whyNoHold, type ControlNames, type FlightInputFra
 import { listenTouch, type TouchControl } from '@/input/devices/touch';
 import { CONDITIONS, type Device, type HandsFrame } from '@/input/hands';
 import { glassOf, type GlassControl, type Scheme } from '@/input/schemes';
-import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, noSecondTap, type PlacedItem, type SheetAct, springReach } from '@/ui';
+import { createGlass, createHolding, type DockingCardView, type GlassItem, type GuideCardView, type HudImpl, type LeverView, noSecondTap, type PlacedItem, type SheetAct, springReach, towerArmed } from '@/ui';
 import { createDockHands, type Beside } from './dockHands';
 import type { GameFrame, GameScene } from './gamePart';
 import { answers } from './handPlace';
@@ -59,6 +59,7 @@ const HURRIED = 0.6;
 const SETTLES = 1000;
 const FULL_SCREEN = 'page.full';
 const BALL = 'view.navball';
+const TOWER = 'tower';
 
 export interface Thumbs {
   /** The page is held in the hands. */
@@ -304,6 +305,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       showsBall = !showsBall;
       hud?.root.classList.toggle('ph-noball', !showsBall);
     } else if (name === FULL_SCREEN) g.hud?.toggleKeyboardCapture();
+    else if (name === TOWER) g.sim.commands.armTower(towerArmed(g.snapshot()) !== true);
     else if (name === 'auto' && sits()) {
       if ((again = frames - pressed.in < 2)) return true;
       const plan = planned();
@@ -372,6 +374,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
     };
     const acts = sheetActs(schemeOf(defs, scheme().id), 'touch', mode);
     const list = acts.filter((a) => (does(a.act) || (a.act === BALL && flies())) && (can[a.act] ?? (!a.show || hands.now.has(a.show)))).map(({ act: id, label, icon }) => ({ act: id, label, icon }));
+    if (flies() && towerArmed(g.snapshot()) !== null) list.push({ act: TOWER, label: 'Tower', icon: 'abort' });
     if (document.fullscreenEnabled) list.push({ act: FULL_SCREEN, label: input.fullscreen ? 'Window' : 'Full', icon: 'expand' });
     return list;
   };
@@ -405,6 +408,8 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
         return mapped();
       case 'view.guide':
         return g.embodiment?.assist.card != null;
+      case TOWER:
+        return towerArmed(g.snapshot()) === true;
       case BALL:
         return showsBall;
       case FULL_SCREEN:

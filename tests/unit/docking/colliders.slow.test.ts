@@ -5,12 +5,14 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CollisionShapeDef, DefLibrary } from '@/core/contracts/defs';
+import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { buildColliders, closestPair, collidersOf, newPairHit, queryCounters, resetQueryCounters, setPairPreTest, walkPairs } from '@/sim/vessel/collide/colliders';
+import { advance, newImpact, newMotion, type Motion } from '@/sim/contact/advance';
+import { buildColliders, closestPair, collidersOf, newNear, newPairHit, newRelPose, queryCounters, resetQueryCounters, setPairPreTest, walkPairs } from '@/sim/vessel/collide/colliders';
 import { newClosest, pieceDistance, transformPiece, newPiece, type Piece } from '@/sim/vessel/collide/convex';
 import { partPieces, PIECE_MARGIN } from '@/sim/vessel/collide/shapes';
-import { poseBetween, vesselDistance } from '@/sim/vessel/collide/vessels';
+import { poseBetween, vesselDistance, vesselsWithin } from '@/sim/vessel/collide/vessels';
 import { assembleVessel, seededCraftIds, splitForStage, vesselClearanceDetail, type Vessel } from '@/sim/vessel';
 import type { PartRuntime } from '@/sim/vessel/types';
 import { loadLibrary, setup } from '../sim-island/helpers';
@@ -307,14 +309,14 @@ describe('the pre-test of a distance query (a separating axis before GJK) is exa
   };
 
   /** Every hit of a query as numbers: the pair, the distance, the normal, the two points. */
-  function walk(A: ReturnType<typeof buildColliders>, B: ReturnType<typeof buildColliders>, pose: ReturnType<typeof poseBetween>, limit: number, shrink: boolean): number[] {
+  function walk(A: ReturnType<typeof buildColliders>, B: ReturnType<typeof buildColliders>, pose: ReturnType<typeof poseBetween>, limit: number, shrink: boolean, deep = Infinity): number[] {
     const out: number[] = [];
     walkPairs(A, B, pose, limit, (h) => {
       out.push(h.pieceA, h.pieceB, h.dist, h.nx, h.ny, h.nz, h.ax, h.ay, h.az, h.bx, h.by, h.bz);
       // (A search for the minimum hands its distance back as the limit; a search for every pair within reach keeps its own.)
       if (shrink && h.dist < limit) limit = h.dist;
       return limit;
-    });
+    }, deep);
     return out;
   }
 
@@ -365,5 +367,89 @@ describe('the pre-test of a distance query (a separating axis before GJK) is exa
     expect(hits).toBeGreaterThan(5000);
     // It is worth its name: four in five of the pairs whose spheres overlap and that do not come within the limit are parted.
     expect(parted).toBeGreaterThan(4 * beyond);
+  });
+
+  it('a pair told deeper than was asked lies deeper than that, and every other pair is told as before; whether two vessels stand closer than a limit is what their distance says: 1,200 seeded poses, most of them in each other', () => {
+    const sets = [...shedPieces(setup(defs)), craft('s2', 2, v3.zero()), craft('s4', 4, v3.zero())];
+    const colliders = sets.map((v) => buildColliders(v));
+    const rnd = seeded(7);
+    let sunk = 0;
+    let deeper = 0;
+    for (let n = 0; n < 1200; n++) {
+      const i = Math.floor(rnd() * sets.length);
+      const j = Math.floor(rnd() * sets.length);
+      const a = sets[i]!;
+      const b = sets[j]!;
+      const u = v3.normalize({ x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5 });
+      a.r = v3.zero();
+      a.q = quat.identity();
+      b.r = v3.scale(u, 0.6 * (colliders[i]!.radius + colliders[j]!.radius) * rnd());
+      b.q = quat.normalize({ x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5, w: rnd() - 0.5 });
+      const pose = poseBetween(a, b);
+      const plain = walk(colliders[i]!, colliders[j]!, pose, 0.06, false);
+      for (const deep of [-0.05, 0.05, 0.1, 0.5]) {
+        const told = walk(colliders[i]!, colliders[j]!, pose, 0.06, false, deep);
+        expect(told.length, `pose ${n}: the same pairs`).toBe(plain.length);
+        for (let k = 0; k < plain.length; k += 12) {
+          const row = told.slice(k, k + 12);
+          if (plain[k + 2]! < -deep) deeper++;
+          if (row[2] !== -Infinity) expect(row, `pose ${n}, deeper than ${deep}`).toEqual(plain.slice(k, k + 12));
+          else {
+            sunk++;
+            expect(row.slice(0, 2)).toEqual(plain.slice(k, k + 2));
+            expect(plain[k + 2]!, `pose ${n}: told deeper than ${deep}`).toBeLessThan(-deep);
+          }
+        }
+      }
+      const clearance = vesselDistance(a, b)!.distance;
+      for (const limit of [-0.5, -0.05, 0, 0.05]) expect(vesselsWithin(a, b, limit), `pose ${n}: ${clearance} m apart, within ${limit}`).toBe(clearance < limit);
+    }
+    console.log(`the sunk pairs: of ${deeper} deeper than was asked ${sunk} were told without a distance (${((100 * sunk) / deeper).toFixed(1)} %)`);
+    // It is worth its name: most of them.
+    expect(sunk).toBeGreaterThan(0.5 * deeper);
+  });
+
+  it('whether two moving, turning craft touch within a tick is what the search for when they touch says: 3,000 seeded motions', () => {
+    const sets = [...shedPieces(setup(defs)), craft('s2', 2, v3.zero())];
+    const colliders = sets.map((v) => buildColliders(v));
+    const rnd = seeded(11);
+    const some = (): number => 2 * (rnd() - 0.5);
+    const TOL = 0.01;
+    const SPAN = 1 / 120;
+    const motion = (v: Vessel, speed: number, rate: number): Motion => {
+      const m = newMotion();
+      [m.px, m.py, m.pz, m.vx, m.vy, m.vz, m.wx, m.wy, m.wz] = [v.r.x, v.r.y, v.r.z, speed * some(), speed * some(), speed * some(), rate * some(), rate * some(), rate * some()];
+      m.m.set(mat3.fromQuat(v.q));
+      return m;
+    };
+    const first = newImpact(newPairHit(), newRelPose());
+    const asked = newImpact(newPairHit(), newRelPose());
+    let touch = 0;
+    for (let n = 0; n < 3000; n++) {
+      const i = Math.floor(rnd() * sets.length);
+      const j = Math.floor(rnd() * sets.length);
+      const a = sets[i]!;
+      const b = sets[j]!;
+      a.r = v3.zero();
+      a.q = quat.identity();
+      b.q = quat.normalize({ x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5, w: rnd() - 0.5 });
+      // Brought to some decimetres of each other along a line, then set going.
+      const u = v3.normalize({ x: some(), y: some(), z: some() });
+      let far = colliders[i]!.radius + colliders[j]!.radius;
+      for (let k = 0; k < 6; k++) {
+        b.r = v3.scale(u, far);
+        far -= 0.9 * Math.max(0, vesselDistance(a, b)!.distance);
+      }
+      b.r = v3.scale(u, far + 0.3 * rnd());
+      const ma = motion(a, 1, 3);
+      const mb = motion(b, rnd() < 0.5 ? 60 : 2, 3);
+      const met = advance(colliders[i]!, colliders[j]!, ma, mb, SPAN, TOL, first, newNear());
+      const does = advance(colliders[i]!, colliders[j]!, ma, mb, SPAN, TOL, asked, newNear(), false);
+      if (met) touch++;
+      // (The search for when takes a pair a tenth of a millimetre beyond the tolerance as at it: there both answers are right.)
+      if (met !== does) expect(met && first.hit.dist > TOL, `motion ${n}: touches ${met} (${first.hit.dist} m), asked ${does}`).toBe(true);
+    }
+    expect(touch).toBeGreaterThan(300);
+    expect(touch).toBeLessThan(2700);
   });
 });

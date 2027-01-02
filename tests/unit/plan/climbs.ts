@@ -7,6 +7,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { Capabilities, FlightPlan, Goal, LegOutput, PlanAnswer, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { fakePlanWorld } from '@/core/fakes/planWorld';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3, type Vec3Tuple } from '@/core/math/vec3';
 import { apsidesOf, bodyOf, floorOf } from '@/plan/body';
 import { LADDERS } from '@/plan/ladder';
@@ -143,7 +144,7 @@ export class Ship {
       took = t;
       const caps = this.capabilities(s);
       const { q, aoa } = this.vessel.aero;
-      strain = Math.max(strain, (q * Math.abs(aoa)) / caps.space!.qAlpha);
+      strain = Math.max(strain, (q * bendingAngle(aoa)) / caps.space!.qAlpha);
       const out: LegOutput = { channels: {}, setPoints: [], acts: [], time: null };
       const gives = (name: string): number => (name === 'fine' ? Number(this.vessel.fineControl) : NaN);
       const word = flight.step({ tick: s.tick, state: s, caps, drivers: [], value: gives, craft: () => null }, out);

@@ -11,7 +11,7 @@ import { groundGate } from './environment';
 import { setFromCom } from './frames';
 import { askGround, awayGround, dropGround, gateAltitude } from './ground';
 import type { IslandImpl } from './island';
-import { fresh, type Rec, wake } from './members';
+import { fresh, newPose, type Rec, wake } from './members';
 import { computeRailsEvent, crossSoi, orbitOf, type RailsEvent, railsEventOf, railsStateAt, resolveTerrainEvent, shifted } from './rails';
 import { anchor, comBci, dropReference, placeCom, posOf, rebase, usesReference, velOf } from './reference';
 
@@ -177,7 +177,7 @@ function handOver(island: IslandImpl, ev: { ut: number; kind: 'soiEnter' | 'soiE
       rec.vessel.v = t.v;
       if (landed(rec.vessel)) rec.vessel.hold = holdHere(rec.vessel.hold!.kind);
     }
-    rec.previous = null;
+    newPose(rec);
     island.report.events.push({ type: 'soiChange', ut: ev.ut, vesselId: rec.vessel.id, fromBodyId: from, toBodyId: x.to });
     rec.revision++;
     if (rec.orbit !== null) {

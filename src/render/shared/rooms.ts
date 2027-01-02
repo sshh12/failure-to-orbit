@@ -101,7 +101,7 @@ const ONE_DOORWAY = 0.7;
 const BEYOND = [0.1, 0.25, 0.4, 0.6, 0.9];
 /** A point this near to a room is at its edge, m. */
 const EDGE = 0.05;
-/** An eye in a doorway is between the walls of two rooms: it is in the nearer, m. */
+/** So far beside a room one may still be in its doorway, between two walls, m. */
 const DOORSTEP = 0.2;
 /** Through a pane under this many pixels nothing is made out; a doorway has nothing in it that could be seen instead. */
 const PANE_PIXELS = 8;
@@ -170,7 +170,17 @@ export class House {
 
   /** The room an eye is in. */
   ofEye(eye: Vec3): number {
-    return this.at(eye, DOORSTEP);
+    return this.around(eye)[0]!;
+  }
+
+  /** The room somebody is in; who stands in an open doorway is in both, first in that of their side. Outside a wall or a shut door one is in none, however thin it is. */
+  around(p: Vec3): number[] {
+    const beside = this.at(p, DOORSTEP);
+    if (beside === OPEN || this.at(p, EDGE) !== OPEN) return [beside];
+    const door = this.openings.find((o) => !o.pane && (o.a === beside || o.b === beside) && inFrame(o, p));
+    if (!door) return [OPEN];
+    const sides = v3.dot(v3.sub(p, door.at), door.way) > 0 ? [door.b, door.a] : [door.a, door.b];
+    return door.open < AJAR ? sides.slice(0, 1) : sides;
   }
 
   /** Whether the Sun can shine into a room by an opening of its own. (Further in it lights little, and a shadow map lets it in at the seams of walls.) */
@@ -461,6 +471,12 @@ function distanceTo({ at, way, up, width, height }: Opening, eye: Vec3): number 
   const side = v3.cross(up, way);
   const o = v3.sub(at, eye);
   return Math.hypot(Math.max(0, Math.abs(v3.dot(o, side)) - width / 2), Math.max(0, Math.abs(v3.dot(o, up)) - height / 2), v3.dot(o, way));
+}
+
+/** Whether a point is between the posts of an opening, before it or behind it. */
+function inFrame({ at, way, up, width, height }: Opening, p: Vec3): boolean {
+  const o = v3.sub(p, at);
+  return Math.abs(v3.dot(o, v3.cross(up, way))) <= width / 2 && Math.abs(v3.dot(o, up)) <= height / 2;
 }
 
 /** The rectangle of the picture an opening is in. */

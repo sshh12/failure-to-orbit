@@ -45,6 +45,14 @@ describe('instruments', () => {
     for (const id of ['rocket', 'body']) for (const name of defs.schemes![id]!.strip) expect(INSTRUMENTS.map((i) => i.id), name).toContain(name);
   });
 
+  it('call every room there is by words', () => {
+    for (const { id, form } of Object.values(defs.parts))
+      for (const { id: zone } of form?.zones ?? []) {
+        const [place] = readInstruments(['place'], 1, { ...none, defs, camera: { speed: 0, height: 2, zone } });
+        expect(place!.value, `${id} ${zone}`).toMatch(/^[A-Z][a-z]+( [a-z]+)*$/);
+      }
+  });
+
   it('tell somebody in a suit of their air, and that it runs out', async () => {
     const { t } = await open();
     const s = t.game.snapshot();

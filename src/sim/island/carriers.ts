@@ -727,10 +727,11 @@ export function meetAll(island: IslandImpl, rec: Rec, env: IslandEnv, as = ''): 
     const turning = v3.len(v3.sub(quat.rotate(v.q, v.w), quat.rotate(d.at.r, d.at.w)));
     const most = 2 * (v3.len(d.u) + turning * radiusOf(v)) * PHYSICS_DT + TOUCH;
     relPoseOf(m, mat3.fromQuat(d.at.r), d.at.o.x - v.r.x, d.at.o.y - v.r.y, d.at.o.z - v.r.z, pose);
+    // (Whether it is in sight, and whether it may touch: no more is asked, so nothing farther than that is measured.)
     let gap = Infinity;
     walkPairs(own, set, pose, most + sight, (h) => {
       gap = Math.min(gap, h.dist);
-      return Math.min(gap, most + sight);
+      return gap <= most ? -Infinity : most;
     });
     const stand = standOf(island, d.rec);
     // (The solids of a vessel are those that stay where they are in it: a lift is known by its floor alone.)
@@ -893,10 +894,15 @@ export interface Floor {
 const refOf = (v: Vessel, part: number): Floor['frame'] => ({ kind: 'part', craft: v.crafts[v.parts[part]!.craft]!.craftId, part: v.parts[part]!.instanceId });
 
 /** Nothing that acts on it alone bears it up: no water, no ground, no engine, no air. What touches it falls with it, and does not rest on it. */
-function falls(island: IslandImpl, v: Vessel): boolean {
+function falls(island: IslandImpl, v: Vessel, rider: string | null = null): boolean {
   if (v.hold !== null || v.contact.waterSubmersion > 0) return false;
   const st = structureOf(v);
   if (st.probes.some((p) => p.s.inContact) || st.feet.some((p) => p.s.inContact)) return false;
+  // (Nor does it bear whoever is only parting from it: the halves of a ship that broke in the air have landed on nothing.)
+  if (rider !== null) {
+    const { a, b } = orderedPair(v.id, rider);
+    if (exempt(island, a, b)) return true;
+  }
   const weight = (v.mp.mass * island.frames.base(island.bodyId).info.mu) / v3.lenSq(v.r);
   return !(v.thrust + v3.len(v.aero.force) > LEAST_PRESS * weight);
 }
@@ -967,7 +973,7 @@ export function floorsUnder(island: IslandImpl, group: readonly Rec[], nears: re
     const p = group[best]!;
     const under = of(best, [...way, k]);
     // (Not remembered while the way there leads through others: they would have asked another way.)
-    const mine = resting(best) || (under === null && falls(island, p.vessel)) ? under : floor(p, refOf(p.vessel, 0));
+    const mine = resting(best) || (under === null && falls(island, p.vessel, v.id)) ? under : floor(p, refOf(p.vessel, 0));
     if (way.length === 0) known[k] = mine;
     return mine;
   };

@@ -31,6 +31,7 @@ import { decodeIsland, decodeIslandInput, inputOfCommandEvent, opOfWire, type Is
 import type { SeatInput } from '@/universe/host';
 import { HostMessages, type EnterReason, type NearOptions, type SessionKey } from '@/universe/messages';
 import { bodyOf } from '../unit/net/helpers/onWire';
+import { replicaAgrees } from '../unit/sim-island/helpers';
 import { TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 
@@ -383,12 +384,20 @@ export class Replica {
   }
 }
 
-/** The check of one slice: the replica holds the host's island at a control tick. Returns whether the slice was compared. */
-export function sameIsland(r: Replica): boolean {
+/**
+ * The check of one slice: the replica holds the host's island at a control tick, to the bit. `touching`: some of its members touch
+ * each other; those, and no others, are held within the tolerances the server keeps them to, for a replica solves no contact. Returns
+ * whether the slice was compared.
+ */
+export function sameIsland(r: Replica, touching = false): boolean {
   const h = r.hosted();
   if (!h || !r.island || h.island.tick % 4 !== 0) return false;
   expect(r.island.tick).toBe(h.island.tick);
   expect(r.island.members.map((m) => m.vessel.id), `members at tick ${h.island.tick}`).toEqual(h.island.members.map((m) => m.vessel.id));
+  if (touching && r.island.replicatedHash() !== h.island.replicatedHash()) {
+    expect(replicaAgrees(h.island, r.island), `control tick ${h.island.tick}`).toBeNull();
+    return true;
+  }
   expect(r.island.replicatedHash(), `the replica of ${r.accountId} at control tick ${h.island.tick} (after ${r.enters} islandEnter ${JSON.stringify(r.reasons())} and ${r.operations} operations)`).toBe(h.island.replicatedHash());
   return true;
 }

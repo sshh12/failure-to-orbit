@@ -12,7 +12,7 @@ import { clamp, DEG, G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { spanText } from '@/core/spans';
 import { engineReady } from '@/pilot/generic/common';
-import { ENTRY_SHARE, LIGHTING_TIME } from '@/pilot/launchGuide';
+import { entryShare, FAR, GENTLE_SHARE, LIGHTING_TIME } from '@/pilot/launchGuide';
 import { nextRadiusCrossing } from '@/sim/orbit/events';
 import { makeOrbit } from '@/sim/orbit/kepler';
 import type { GuideGoal, GuideGoalStep } from '@/ui';
@@ -150,8 +150,6 @@ const STEADY = 1 * DEG;
 const LOW_PASS = 30_000;
 /** A ring farther out than this share of the reach of a world's pull does not hold. */
 const FAR_PASS = 0.3;
-/** The lowest point of a path into the air from far out, as a share of the air's height: gentle for the crew, and yet it does not come out again as fast. */
-const GENTLE_SHARE = 0.54;
 /** An orbit rounder than this is a ring. */
 const RING = 0.25;
 /**
@@ -163,12 +161,12 @@ const PUT_RIGHT = 0.85;
 const DEADLY = 5.2 * DEG;
 /** Of the height of the air: where a path comes down through it. */
 const UPPER_AIR = 0.7;
-/** From an orbit higher than this, m, a path that only just touches the air takes days to come down: it is taken lower, from the first share of the air's height to under the second. */
-const FAR = 1_000_000;
+/** Thrusters that take a path from far out into the air go on to under this share of the air's height. */
 const LOWERED_SHARE = 0.51;
-/** The order to cut comes this many times what a late hand adds before the end of the burn, and the slowest hand is this many times later. */
+/** The order to cut comes when the burn is done, and the slowest hand adds this many times what a late one does. */
+const SLOWEST = 4.5;
+/** Between a way in that is too steep and none at all there are a few m/s: the burn that puts it right is cut this many times what a late hand adds before its end. */
 const EARLY = 2;
-const SLOWEST = 2.5;
 /** A burn that costs this many times as much here as at the top of the path, and this much more, m/s, waits until the ship is there. */
 const WASTE = 1.5;
 const WASTED = 50;
@@ -424,7 +422,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
     const burns = (mode: 'prograde' | 'retrograde', why: string, burn: GuideGoalStep): GuideGoalStep[] => [...(ride(0) ?? []), ...turned(mode, why), fresh.length === 0 && (aimed(mode) || pushes) ? burn : later];
     /** A burn of `dv` m/s with the strongest engine whose slowest cut does no harm (`safe`: of what it then adds in all); else with the thrusters, or bit by bit. */
     const fire = (dv: number, safe: (most: number) => boolean): GuideGoalStep | null => {
-      const [full, little] = [1, LITTLE].map((lever) => left > dv && safe(Math.max(dv, EARLY * late(lever)) + SLOWEST * late(lever)));
+      const [full, little] = [1, LITTLE].map((lever) => left > dv && safe(dv + SLOWEST * late(lever)));
       if (full) return step('Full power, until this card tells you to cut the engines.', 'throttleFull');
       if (little) return step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp');
       if (lighter && ahead[0]!.deltaVVac > dv) return lighter;
@@ -432,8 +430,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       return left > dv ? step('Open the throttle a little, and cut it again at once. This card says when it is enough.', 'throttleUp', 'throttleCut') : null;
     };
     const path = pathWith(body.mu, v.r, v.v, 0);
-    const high = top - ground > FAR;
-    const lowest = (high ? (pushes ? LOWERED_SHARE : GENTLE_SHARE) : ENTRY_SHARE) * air;
+    const lowest = (pushes && top - ground > FAR ? LOWERED_SHARE : entryShare(top - ground)) * air;
     const cut = step('Cut the engines.', 'throttleCut');
     if (r.periapsisAltitude < lowest) {
       const lifts = r.sasMode === 'prograde' && (pushes || r.throttle > 0);
@@ -448,11 +445,17 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       if (r.throttle > 0) return [cut];
       return [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])];
     }
+    // (Pushed forward, by a cut that came late or by mistake: no other order while that goes on.)
+    if (r.throttle > 0 && r.sasMode === 'prograde') return [cut];
     const lose = changeUntil((dv) => pathWith(body.mu, v.r, v.v, -dv).low < ground + lowest, v3.len(v.v));
     const atTop = Number.isFinite(top) ? descentDeltaV(body.mu, top, path.low, ground + lowest) : lose;
-    const wait = (r.timeToApoapsis ?? 0) - READY;
+    // (A path that ends before, at another body or out of the reach of this one, has no such point to wait for.)
+    const first = s.patches.current[0];
+    const ends = first !== undefined && first.tEnd > first.tStart && (first.endReason === 'soiExit' || first.endReason === 'soiEnter') ? first.tEnd - s.simUt : Infinity;
+    const wait = (r.timeToApoapsis ?? 0) < ends ? (r.timeToApoapsis ?? 0) - READY : 0;
     if (r.throttle === 0 && !pushes && lose > WASTE * atTop + WASTED && wait > 0) return [step(`The burn home is at the highest point of your path (Ap on the map), ${spanText(wait + READY)} from here: there it takes the least.`), ...(ride(wait) ?? [])];
-    const burn = fire(lose, (most) => angle(-most) < DEADLY);
+    // (From far out what is too steep is put right on the way: nothing that would have to be is begun there.)
+    const burn = fire(lose, (most) => angle(-most) < (r.altitudeAsl > FAR ? STEEP : DEADLY));
     return burn ? [...burns('retrograde', 'Point backwards along your path', burn), step('From there this card leads you down, one step at a time.')] : [step('Nothing is left to slow this ship down with: it stays up here.')];
   };
   const home: GuideGoalStep[] = !canopies

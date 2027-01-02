@@ -1,4 +1,5 @@
 /** The executor: every island toward its plan at the caller's up-time. */
+import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { IslandPlan, StepBudget } from '@/core/contracts/universe';
 import { refusalText } from '@/sim/island';
 import { upMsAtTick } from '../clock';
@@ -236,14 +237,17 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
       if (late) h.work.late = true;
       else delete h.work.late;
     }
-    if (short && !h.behind && !late) {
+    // (What it held when it fell may be more than it holds now: a clock left at that rate runs ahead of the island, and with
+    // it the pages that fly by it.)
+    const slower = short && h.behind && due - h.island.tick > CONTROL_TICK_STEPS;
+    if (slower || (short && !h.behind && !late)) {
       h.behind = true;
       // THE DILATED CLOCK BEGINS WHERE THE ISLAND STANDS: a stepped island reports at its control ticks, so the directory's record
       // may stand up to a control tick behind it, and the clock `fallBehind` makes is anchored at the record. It is reported where
       // it stands first.
       if ((host.u.islands.get(h.id)?.tick ?? h.island.tick) < h.island.tick) reportIsland(host, h);
       host.u.holder.fallBehind(h.id, Math.min(dilationOf(asked, h.island.tick - from), 1 - Number.EPSILON), 'overload', epochOf(host, h.id));
-      if (plan.overBudget) keepOut(host, h);
+      if (plan.overBudget && !slower) keepOut(host, h);
     } else if (!short && h.behind && onTime) {
       h.behind = false;
       // (As at the fall: its clock runs again from where it stands, not from its last report.)

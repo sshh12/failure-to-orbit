@@ -6,11 +6,10 @@
  * gap -238 m, every part of both intact, no collision).
  *
  * THE RULE, BY HOW THE PAIR WAS BORN (`NascentOrigin`, in the island's bytes since codec version 3):
- *  - BORN OF A SEPARATION of one craft's own hardware or of a break (a decoupler, a fairing's jettison, a stage's
- *    drop, a joint that failed): SKIPPED WHOLE until the two are clear, as it always was. The separation hardware is
+ *  - BORN OF A SEPARATION of one craft's own hardware (a decoupler, a fairing's jettison, a stage's drop): SKIPPED WHOLE until the two are clear, as it always was. The separation hardware is
  *    not modelled as shapes: the pieces' shapes interpenetrate at the birth by design (the fairing's feet on the
  *    stage's face, a bell in its interstage), and the hardware's effect is the staging's impulses.
- *  - BORN OF AN UNDOCK: while the two are nascent a pair of their parts is no contact while it stands between apart and
+ *  - BORN OF AN UNDOCK OR OF A BREAK: while the two are nascent a pair of their parts is no contact while it stands between apart and
  *    D inside each other (D = the rules' `nascentClearance`, 5 cm); a contact, held there, once deeper; no contact
  *    deeper than 2 D (born in each other), with the guard that a closing pair cannot cross the band in one step; a pair
  *    that opens faster than the tick's forces can turn it is not solved; a third body's blow puts the pair on the
@@ -20,12 +19,10 @@
  * with the pair an ordinary one and with the pair skipped whole; two pieces born touching OF AN UNDOCK, one struck by a
  * third body at 10, 20 and 40 m/s toward the other; the nine stagings with and without the rule, one hash at every tick.
  *
- * THE KNOWN GAPS, NOT CURED IN THIS ROUND (the lead's word: review 2 judges them), each flown to show how far it goes:
+ * THE KNOWN GAP, flown to show how far it goes:
  *  - PIECES OF ONE CRAFT PASS THROUGH EACH OTHER UNTIL THEY HAVE BEEN 5 CM CLEAR: the stage she left sent back at her
  *    at 1 m/s (the faces that mated, and the bell in its interstage); two covers born touching of a separation when a
- *    third body strikes one;
- *  - A NASCENT PAIR IS NOT INHERITED by a piece that later leaves its parent: the third stage, born with its bell
- *    118 mm inside the interstage the stack left 69 ticks before, is an ORDINARY pair with it.
+ *    third body strikes one.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -317,7 +314,7 @@ describe("the separations of one craft's hardware", () => {
     expect(events.filter((e) => e.type === 'partDestroyed' || e.type === 'jointBroken' || e.type === 'collision')).toEqual([]);
   });
 
-  it('A KNOWN GAP, STATED: a nascent pair is not inherited - the third stage, dropped by her timer with its bell inside the interstage she left 69 ticks before, is an ORDINARY pair with it: pushed out by position over some twenty sub-stepped ticks, without an event, damage or a change of speed', () => {
+  it('the third stage, dropped by her timer with its bell inside the interstage she left 69 ticks before, is parting from it as she was: the bell slides out of it, and nothing pushes, breaks or brakes either', () => {
     const { island, lower } = staged(true);
     const sub0 = island.counters.pairSubsteps;
     let third: string | null = null;
@@ -325,6 +322,7 @@ describe("the separations of one craft's hardware", () => {
     let speed0 = NaN;
     const events: SimEvent[] = [];
     let solved = 0;
+    const parting = (): boolean => island.nascentPairs.some((p) => (p.a === third && p.b === lower) || (p.a === lower && p.b === third));
     for (let i = 0; i < 600; i++) {
       const had = new Set(island.members.map((m) => m.vessel.id));
       const before = island.counters.pairSubsteps;
@@ -338,8 +336,7 @@ describe("the separations of one craft's hardware", () => {
           third = m.vessel.id;
           born = g;
           speed0 = v3.len(v3.sub(m.vessel.v, island.member(lower)!.vessel.v));
-          // Not nascent with the interstage: an ordinary pair.
-          expect(island.nascentPairs.some((p) => (p.a === third && p.b === lower) || (p.a === lower && p.b === third))).toBe(false);
+          expect(parting()).toBe(true);
         }
       }
     }
@@ -347,11 +344,11 @@ describe("the separations of one craft's hardware", () => {
     const speed = v3.len(v3.sub(island.member(third!)!.vessel.v, island.member(lower)!.vessel.v));
     console.log(`the third stage ${third}: born ${(born * 1000).toFixed(1)} mm inside the interstage; ${solved} ticks on the sub-stepped path (${island.counters.pairSubsteps - sub0} pair sub-steps); relative speed ${speed0.toFixed(4)} m/s at its birth, ${speed.toFixed(4)} m/s after 5 s; events ${[...new Set(events.map((e) => e.type))].join(', ')}`);
     expect(born).toBeLessThan(-0.1);
-    expect(solved).toBeGreaterThan(0);
-    expect(solved).toBeLessThan(40);
+    expect(solved).toBe(0);
+    expect(gapOf(island, third!, lower, 5)).toBeGreaterThan(D);
+    expect(parting()).toBe(false);
     expect(events.filter((e) => e.type === 'partDestroyed' || e.type === 'jointBroken' || e.type === 'collision')).toEqual([]);
-    // The positional correction moves positions only: the speed between the two is what the separations gave it (the
-    // slow fall-off after a second and a half is the orbit's, as in the flight with the pair made nascent).
+    // (The slow fall-off after a second and a half is the orbit's.)
     expect(Math.abs(speed - speed0)).toBeLessThan(0.05);
   });
 });

@@ -432,11 +432,10 @@ export type IslandOp = Extract<IslandOpBody, { op: 'split' | 'destroy' | 'add' |
  * contact changed nothing of a member but what a step changes, an `outcome` operation's `member` is NOT the
  * whole member but the numbers that make a replica's copy the server's member to the bit: the island codec's
  * state form (`encodeStateOutcome`: a first byte 0, which no whole member's blob has; then THE FORM'S OWN
- * VERSION, the tick, the island's items about the member, from form 2 on the vessel's surface state, the shape
- * of its vessel, and the leaves by which it differs from what a replica holds, the pose always). FORM 2 is
- * written since contact-docking's builder 5 (the surface state stated: a piece that lies landed on a held
- * vessel is 'landed' by the server's contact alone, which a replica does not solve); a reader of this build
- * takes forms 1 and 2. `isStateOutcome(member)` tells the two apart. Written, with
+ * VERSION, the tick, the island's items about the member, the vessel's surface state, the shape of its vessel,
+ * its pose, and the other leaves by which it differs from what a replica holds). The surface state is stated
+ * because a piece that lies landed on a held vessel is 'landed' by the server's contact alone, which a replica
+ * does not solve. `isStateOutcome(member)` tells the two apart. Written, with
  * `Island.compactOutcomes`, for a member that is due an outcome and of which the island knows what a replica
  * holds: a member in contact, a member under the threshold watch, and A PIECE BORN OF A BREAK of either (the
  * island follows what a replica makes of the step's `split` and `destroy`: `followOps` of ./twins.ts); `outcomes`
@@ -612,6 +611,8 @@ export interface AdvanceReport {
    * the craft that one had left, and the vessel that holds its parts now. Absent in every other report.
    */
   merged?: MergedFragment[];
+  /** Members whose step came to numbers no ship can have, and was not taken (`flyOver`): the tick it began at, and every number of theirs that was none, by its place. Absent in every other report. */
+  broken?: BrokenStep[];
   /**
    * THE SCHEDULE'S RECORD (the lead's decision of 2026-12-07: WHERE AN AUTHORITATIVE ISLAND
    * INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD): the run of ticks this advance INTEGRATED - a `step()` that was
@@ -645,6 +646,13 @@ export interface AdvanceReport {
    * whoever keeps them makes a vessel of it, gives it to this island, and gives it this input then.
    */
   atHome?: Extract<IslandInput, { kind: 'joint' }>[];
+}
+
+/** A step that was not taken (`AdvanceReport.broken`). */
+export interface BrokenStep {
+  vesselId: string;
+  tick: number;
+  what: string[];
 }
 
 /** Somebody in the island: on their feet, on a ladder, in a seat, falling. */
@@ -811,13 +819,14 @@ export interface PairRef {
 }
 
 /**
- * HOW A NASCENT PAIR WAS BORN (the lead's decision of 2026-12-07 on the review's finding 3):
- * 'separation' - one craft's own hardware parted it (a decoupler, a fairing's jettison, a stage's drop) or a break
- * did (a joint that failed, a collision, a blast); 'undock' - a docked link between two ports was let go (the
- * command, a stage action that undocks, a link that broke), whoever owns the two sides. A pair of an island read from
- * a version-1 or version-2 blob is a 'separation', which is what every nascent pair was treated as then.
+ * HOW A NASCENT PAIR WAS BORN. 'separation' - a craft's own hardware parted it (a decoupler, a fairing's jettison, a stage's
+ * drop): it is made to slide out of what it is in, and the two do not touch until they are clear. 'undock' - the two lay against
+ * each other and were let go where they lay: a docked link (by command, by a stage action, broken), or whatever a load, heat,
+ * a blow or a blast broke. They are looked at part by part from the start: what is broken off falls on the ship and not through it.
+ * 'met' - an 'undock' that a blow has reached since: for the contacts an ordinary pair, for all else nascent until it is clear.
+ * The authoritative island's alone: a replica solves no such contact, and has it as the 'undock' it was.
  */
-export type NascentOrigin = 'separation' | 'undock';
+export type NascentOrigin = 'separation' | 'undock' | 'met';
 
 /** A pair born overlapping (`Island.nascentPairs`), with how it was born. */
 export interface NascentPair extends PairRef {

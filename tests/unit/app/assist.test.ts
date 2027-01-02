@@ -3,18 +3,19 @@
  * full tank not dropped by one stray press, the autopilot's button, and what is offered in orbit.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
+import { breaks, GUIDE_PREFS_KEY, ruins, wastedTank } from '@/app/assist';
 import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { Patch, SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { calledIn, cardForThumbs } from '@/app/thumbWords';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { joinScheme } from '@/input/schemes';
+import { LaunchGuide } from '@/pilot/launchGuide';
 import { planeOver } from '@/pilot/launchPlane';
 import { KEYS } from '../../support/headlessThumbs';
 import { memory, Page, shipKeys } from './page';
@@ -129,6 +130,105 @@ describe('the guide card', () => {
     expect(page.snapshot.mission.failed).toBe(false);
     expect(page.assist.card).toMatchObject({ tone: 'warn', again: true, text: expect.stringMatching(/^Broke up: aerodynamic load.*cannot reach orbit\.$/), key: null });
     expect(page.assist.autopilot).toBeNull();
+  });
+
+  it('warns a player whose rocket flies sideways through thick air, and has one that falls straight back on its engines left as it is', async () => {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    page.frame(['sas:prograde']);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const nose = quat.rotate(q, v3.unitY());
+    const speed = v3.len(v3.sub(v, wind));
+    const flies = (way: Vec3): string | undefined => {
+      page.session.debug.setVesselState(id, bodyId, r, v3.add(wind, v3.scale(way, speed)));
+      page.run(0.2);
+      return page.assist.card?.title;
+    };
+    expect(flies(v3.neg(nose))).toBe('Hold the attitude');
+    expect(new LaunchGuide().update(page.snapshot)?.title, 'a page that is opened again in the fall').toBe('Hold the attitude');
+    expect(page.damage).toEqual([]);
+    expect(flies(v3.normalize(v3.anyOrthogonal(nose)))).toBe('Nose into the airflow');
+  });
+
+  it('a page that is opened again in the air goes on with the climb of a ship that climbs, and with the way home of one that comes home', async () => {
+    const page = await Page.open(defs, 'fleet-solstice-kestrel');
+    page.liftOff(40);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const nose = quat.rotate(q, v3.unitY());
+    const opened = (at: Vec3, velocity: Vec3): string | undefined => {
+      page.session.debug.setVesselState(id, bodyId, at, velocity);
+      page.run(0.2);
+      return new LaunchGuide({ air: { [bodyId]: defs.bodies[bodyId]!.atmosphere!.simTop } }).update(page.snapshot)?.title;
+    };
+    page.frame(['throttleCut']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    expect(opened(r, v3.addScaled(wind, nose, -v3.len(v3.sub(v, wind)))), 'falls back on a first stage that is off').toBe('Open the throttle');
+
+    const high = v3.scale(v3.normalize(v3.anyOrthogonal(nose)), v3.len(r) + 200_000);
+    const sinking = v3.scale(high, -3 / v3.len(high));
+    opened(high, v3.addScaled(sinking, nose, 6000));
+    page.frame(['throttleFull']);
+    page.session.commands.stage();
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    const between = opened(high, v3.addScaled(sinking, nose, 6000));
+    expect(['Cut the engines', 'Drop all but the capsule'], 'sinks a little between two stages').not.toContain(between);
+    page.session.commands.stage();
+    // (An engine: the thrusters that hold the nose while the stages part push too.)
+    page.until((p) => p.ship!.parts.some((part) => part.modules.some((m) => m.type === 'engine' && m.thrust > 0)), 20);
+    const inAir = v3.scale(high, (v3.len(r) + 50_000) / v3.len(high));
+    expect(opened(inAir, v3.addScaled(v3.scale(inAir, 1200 / v3.len(inAir)), nose, -1500)), 'climbs, swung round by its staging').not.toBe('Cut the engines');
+    expect(opened(high, v3.addScaled(sinking, nose, 6000)), 'sinks a little while it gains speed').not.toBe('Cut the engines');
+    expect(opened(high, v3.addScaled(sinking, nose, -7700)), 'slows down out of its orbit').toBe('Cut the engines');
+    page.frame(['throttleCut', 'sas:retrograde']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    expect(opened(high, v3.addScaled(v3.neg(sinking), nose, -7700)), 'has slowed down and still rises a little').toBe('Drop all but the capsule');
+  });
+
+  it('leaves the engines off while the air still tears at a rocket that is too fast, and has them on again when it does not', async () => {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    const { id, bodyId, r, v, q } = page.ship!;
+    const wind = v3.cross(page.snapshot.bodies.find((b) => b.id === bodyId)!.spinRoot, r);
+    const speed = v3.len(v3.sub(v, wind)) * Math.sqrt(52_000 / page.snapshot.readouts.dynamicPressure);
+    page.session.debug.setVesselState(id, bodyId, r, v3.addScaled(wind, quat.rotate(q, v3.unitY()), speed));
+    page.run(0.2);
+    expect(page.assist.card?.title).toBe('Too fast, too low');
+    page.frame(['throttleCut']);
+    page.until((p) => p.snapshot.readouts.thrust === 0, 5);
+    page.run(0.2);
+    expect(page.assist.card).toMatchObject({ title: 'Too fast, too low', key: null });
+    page.until((p) => p.snapshot.readouts.dynamicPressure < 30_000, 60);
+    page.run(0.5);
+    expect(page.assist.card?.title).toBe('Open the throttle');
+  });
+
+  it('holds a turn back that the air would break the rocket in, and in a fall, where waiting does not help, asks first', async () => {
+    const { snapshot: s } = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    const LIMIT = 3000;
+    const flies = (nose: 'ahead' | 'behind', dynamicPressure: number, verticalSpeed: number, pressure = 0): SimSnapshot => {
+      const flow = v3.new(0, nose === 'ahead' ? 1 : -1, 0);
+      return {
+        ...s,
+        readouts: { ...s.readouts, throttle: 1, dynamicPressure, verticalSpeed, angleOfAttack: nose === 'ahead' ? 0 : Math.PI },
+        navball: { ...s.navball, markers: { ...s.navball.markers, prograde: flow, retrograde: v3.neg(flow) } },
+        vessels: s.vessels.map((v) => ({ ...v, situation: 'flying' as const, aero: { ...v.aero, pressure } })),
+      };
+    };
+    expect(breaks('sas:retrograde', flies('ahead', 1500, 400), LIMIT)).toBeNull();
+    expect(breaks('sas:retrograde', flies('ahead', 2500, 400), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:prograde', flies('ahead', 2500, 400), LIMIT)).toBeNull();
+    // Hardly any wind yet: low down the engines soon make one, and so high up that nothing comes of it they do not.
+    expect(breaks('sas:retrograde', flies('ahead', 3, 5, 60_000), LIMIT)).toMatch(/too thick to turn/);
+    expect(breaks('sas:retrograde', flies('ahead', 3, 5, 1200), LIMIT)).toBeNull();
+    const asked = (mode: 'prograde' | 'retrograde', x: SimSnapshot): string | null => {
+      expect(breaks(`sas:${mode}`, x, LIMIT)).toBeNull();
+      return ruins(`sas:${mode}`, x, { climbs: false, abortTakes: null, keepsTanks: false, gravity: 9.8, airLoad: LIMIT });
+    };
+    expect(asked('retrograde', flies('ahead', 1500, -400))).toMatch(/can break/);
+    expect(asked('prograde', flies('behind', 2500, -400))).toMatch(/can break/);
+    expect(asked('prograde', flies('ahead', 2500, -400))).toBeNull();
   });
 
   it('asks before the upper stage goes as it asks before the first one', async () => {
@@ -279,6 +379,19 @@ describe('in orbit', () => {
     expect(keys()).not.toContain('throttleFull');
     page.run(60);
     expect(keys()).toContain('throttleFull');
+  });
+
+  it('the way home waits for the highest point of the path, but not for one that the ship leaves for elsewhere before', async () => {
+    const page = await Page.open(defs, 'fleet-kestrel-entry');
+    page.run(1);
+    const s = page.snapshot, ship = page.ship!, body = defs.bodies[ship.bodyId]!;
+    const low = v3.len(ship.r), high = 1.2e9, a = (low + high) / 2;
+    const vessels = s.vessels.map((v) => (v === ship ? { ...v, v: v3.scale(v3.normalize(ship.v), Math.sqrt(body.mu * (2 / low - 1 / a))) } : v));
+    const timeToApoapsis = Math.PI * Math.sqrt(a ** 3 / body.mu);
+    const readouts = { ...s.readouts, apoapsisAltitude: high - body.radius, timeToApoapsis, periapsisAltitude: low - body.radius };
+    const first = (end: Partial<Patch>): string => nextGoals(defs, { ...s, vessels, readouts, patches: { ...s.patches, current: [{ ...s.patches.current[0]!, tStart: s.simUt, ...end }] } }, key)[0]!.steps.map((x) => x.text).join(' ');
+    expect(first({ endReason: 'closed', tEnd: s.simUt + 2 * timeToApoapsis })).toMatch(/highest point of your path/);
+    for (const endReason of ['soiExit', 'soiEnter'] as const) expect(first({ endReason, tEnd: s.simUt + 0.4 * timeToApoapsis }), endReason).not.toMatch(/highest point/);
   });
 
   it('the way home names the key of the thrusters only while they are off', async () => {

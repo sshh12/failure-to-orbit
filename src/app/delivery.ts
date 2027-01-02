@@ -12,7 +12,8 @@
  *     description (`TileSourceSpec`) for the terrain feature and its workers, which names the same reader, so
  *     that what is drawn and what is collided with are the same bytes, read once.
  *   - THE BOOT PACK (`bootPack: { url, hash, bytes }`): fetched once, checked against its length and its
- *     SHA-256, and handed to the pack source, which answers what it holds from memory.
+ *     SHA-256, and handed to the pack source, which answers what it holds from memory. It saves time and holds nothing
+ *     that the packs do not: a start goes on without one that is refused or of which nothing comes.
  *   - THE DEV SERVER'S PAGE does not ask (boot.ts: `import.meta.env.DEV`; `&endpoints=1` asks, for a stack that
  *     serves its page with `--page=dev`): it has the plain tile tree, and without a stack its `/endpoints.json` is a
  *     404 that every console would show. A built page always asks: a deployment's shell role serves the document.
@@ -169,7 +170,8 @@ export interface Delivery {
   /**
    * Ask for the boot pack now (once; every read of `source` and of the bridge asks too and waits for it). The boot
    * calls it when the title is on the page: the pack is with the reader BEFORE the terrain feature starts its
-   * workers, which then read from it what it holds. Rejects with the pack's word when it is not the stated one.
+   * workers, which then read from it what it holds. Resolves without it when it is not to be had. Rejects with the pack's
+   * word when it is not the stated one.
    */
   begin(): Promise<void>;
   /** A held group (`HELD`, a page made with a `queue`) has its turns from now on. Resolves when none of it is waiting or under way; at once on any other page. */
@@ -270,6 +272,11 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The server of the boot pack does not give it. */
+class NotGiven extends Error {}
+/** So long without a new byte of the boot pack nobody waits for it any more, ms. */
+const BOOT_SILENCE_MS = 15_000;
+
 /** The boot pack's bytes, checked against the length and the hash the endpoint document states. */
 export async function fetchBootPack(
   fetchFn: FetchFn,
@@ -283,6 +290,8 @@ export async function fetchBootPack(
     throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
   };
   const res = await fetchFn(url).catch(cut);
+  // (A server whose limits this page has used up has nothing else for it either: that stays the last word.)
+  if (res.status >= 400 && res.status < 500 && res.status !== 429) throw new NotGiven(`the boot pack ${url} answered HTTP ${res.status}`);
   if (!res.ok) throw refusal(`the boot pack ${url}`, res);
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
@@ -453,24 +462,43 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
   // definitions. The boot calls `begin()` when the title is on the page; every read of the source and of the
   // bridge calls it too and waits for it, so nothing the pack holds is read twice.
   let begun: Promise<void> | null = null;
-  const begin = (): Promise<void> =>
-    (begun ??= wantBoot
-      ? (async () => {
-          const t0 = now();
-          o.onBootPack?.(0, boot.total, false);
-          const read = (): Promise<Uint8Array> =>
-            fetchBootPack(o.fetch, endpoints.bootPack, o.pageUrl, o.sha256 ?? subtleSha256, (n) => {
-              boot.received = n;
-              o.onBootPack?.(n, boot.total, false);
-            });
-          const bytes = await askAgain(read, sleep, (e) => e instanceof OutOfReach);
-          packs.addBootPack(bytes);
-          bootPack = { bytes: bytes.byteLength, ms: now() - t0 };
-          boot.done = true;
-          o.onBootPack?.(bytes.byteLength, boot.total, true);
-          log(`[app] delivery: the boot pack, ${(bootPack.bytes / 1e6).toFixed(1)} MB in ${(bootPack.ms / 1000).toFixed(2)} s`);
-        })()
-      : Promise.resolve());
+  const bootOver = (): void => {
+    boot.done = true;
+    o.onBootPack?.(boot.received, boot.total, true);
+  };
+  const withoutBoot = (why: string): void => {
+    if (boot.done) return;
+    bootOver();
+    log(`[app] delivery: ${why}: the page goes on without it and reads the packs themselves`);
+  };
+  const takeBoot = async (): Promise<void> => {
+    const t0 = now();
+    o.onBootPack?.(0, boot.total, false);
+    const read = (): Promise<Uint8Array> =>
+      fetchBootPack(o.fetch, endpoints.bootPack, o.pageUrl, o.sha256 ?? subtleSha256, (n) => {
+        boot.received = n;
+        if (!boot.done) o.onBootPack?.(n, boot.total, false);
+      });
+    try {
+      const bytes = await askAgain(read, sleep, (e) => e instanceof OutOfReach && !boot.done);
+      packs.addBootPack(bytes);
+      bootPack = { bytes: bytes.byteLength, ms: now() - t0 };
+      bootOver();
+      log(`[app] delivery: the boot pack, ${(bootPack.bytes / 1e6).toFixed(1)} MB in ${(bootPack.ms / 1000).toFixed(2)} s`);
+    } catch (e) {
+      if (!(e instanceof NotGiven)) throw e;
+      withoutBoot(e.message);
+    }
+  };
+  /** Nothing of the pack comes. (What is under way all the same is taken when it is in.) */
+  const bootSilent = async (): Promise<void> => {
+    for (let had = -1; had !== boot.received; ) {
+      had = boot.received;
+      await sleep(BOOT_SILENCE_MS);
+    }
+    withoutBoot(`nothing of the boot pack has come for ${BOOT_SILENCE_MS / 1000} s`);
+  };
+  const begin = (): Promise<void> => (begun ??= wantBoot ? Promise.race([takeBoot(), bootSilent()]) : Promise.resolve());
   const gated: TileSource & Pick<PackTileSource, 'sets'> = {
     manifest: (tileset) => begin().then(() => packs.manifest(tileset)),
     tile: (tileset, layer, key, first) => begin().then(() => packs.tile(tileset, layer, key, first)),

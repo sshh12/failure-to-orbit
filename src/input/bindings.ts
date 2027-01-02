@@ -131,6 +131,10 @@ const PUSHES: Readonly<Record<string, readonly [group: string, up: string, down:
   rudder: [MOVING, 'Rudder right', 'Rudder left'],
   bells: [MOVING, 'Faster', 'Slower'],
   sway: [MOVING, 'Sideways right', 'Sideways left'],
+  'view.x': [MOVING, 'To the right', 'To the left'],
+  'view.y': [MOVING, 'Forward', 'Back'],
+  'view.z': [MOVING, 'Up', 'Down'],
+  'view.speed': [MOVING, 'Faster', 'Slower'],
 };
 
 const TEXTS: Readonly<Record<string, readonly [group: string, text: string]>> = {

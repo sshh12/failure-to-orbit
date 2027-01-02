@@ -204,7 +204,7 @@ export function createHudPart(g: GameScene): HudPart {
       for (const card of cards) if (card.parentElement !== over) over.prepend(card);
       showPlace();
       hud.update(s, camera, f.realDt);
-      const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt) : flightNotice(sim, NO_LINK, null, f.realDt);
+      const notice = link !== null && inShared() ? flightNotice(sim, link.stores.link.get(), s.time, f.realDt, s.activeVesselId !== null) : flightNotice(sim, NO_LINK, null, f.realDt);
       const pilot = g.goalDesk?.pilot;
       const stands = (hud.visible && hud.phone.news) || uiRoot;
       if (status.element.parentElement !== stands) stands.prepend(status.element);

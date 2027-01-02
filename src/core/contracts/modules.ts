@@ -207,6 +207,8 @@ export interface LesModuleDef extends ModuleDefBase {
 
 export interface LesModuleState {
   type: 'les';
+  /** It fires by itself when the stack breaks under it; a pilot may switch that off. */
+  armed: boolean;
   fired: boolean;
   jettisoned: boolean;
 }

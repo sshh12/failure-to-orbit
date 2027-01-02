@@ -30,6 +30,17 @@ it('Auto climbs from the pad, gives the turning to a hand on the stick, lets go 
   p.session.dispose();
 });
 
+it('brings the crew down alive when the ship breaks up under it and the escape tower fires by itself', async () => {
+  const p = await Player.onPad(defs, 'solstice-kestrel');
+  p.auto(LOW);
+  await p.plays(30);
+  p.loses('lv-interstage');
+  await p.plays(900, () => p.session.active!.surface !== 'none' || !p.session.active!.crewAlive);
+  expect(p.session.active!.surface).toBe('splashed');
+  expect(p.session.active!.crewAlive).toBe(true);
+  p.session.dispose();
+});
+
 it('keeps a stage that still burns while a hand turns the ship round, and climbs on with it afterwards', async () => {
   const p = await Player.onPad(defs, 'meridian-lunar');
   p.auto(LOW);

@@ -476,7 +476,8 @@ describe('authority-aware anti-windup', () => {
     expect(alpha).toBeLessThan(21);
     expect(v.sas.hold[0]).toBeLessThan(0.05);
     expect(Math.abs(v.sas.externalTorque[0])).toBeGreaterThan(3 * v.authority[0]);
-    expect(worst).toBeLessThan(2);
+    // (While it settles; the command carries the air's push from the start, so the jets open a little longer once.)
+    expect(worst).toBeLessThan(2.1);
     // Steady: propellant use over the next 30 s is negligible.
     const prop0 = v.parts[0]!.resources[0]!;
     saturated = 0;
@@ -496,6 +497,55 @@ describe('authority-aware anti-windup', () => {
     expect(v.sas.hold[0]).toBeGreaterThan(0.95);
     expect(v.sas.hold[2]).toBeGreaterThan(0.95);
     expect(180 - v.aero.aoa / DEG).toBeLessThan(1);
+  });
+
+  it('a capsule that rides its trim keeps its lift where it is, whichever way beside its path it was told to point', () => {
+    for (const side of [0, 90, 180, 270]) {
+      const { env } = flow(1.5e-3);
+      const v = assembleVessel(defs, VEHICLE, { stagesAlreadyFired: 8 });
+      v.r = { x: 0, y: env.radius + 60000, z: 0 };
+      v.q = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, 90 * DEG); // shield leads along +X
+      setRcsEnabled(v, true);
+      setSasEnabled(v, true);
+      setSasMode(v, 'retrograde');
+      const aim = { x: -Math.cos(8 * DEG), y: Math.sin(8 * DEG) * Math.cos(side * DEG), z: Math.sin(8 * DEG) * Math.sin(side * DEG) };
+      const fly = (seconds: number): void => {
+        run(v, env, seconds, controls(), () => {
+          v.v = { x: 3000, y: 0, z: 0 };
+          setSasHoldDirection(v, aim);
+        });
+      };
+      fly(20);
+      const lift = quat.rotate(v.q, v.aero.liftDirVes!);
+      fly(40);
+      expect(v3.angle(quat.rotate(v.q, v.aero.liftDirVes!), lift) / DEG, `told to point 8 deg off, at ${side} deg`).toBeLessThan(5);
+    }
+  });
+
+  it('a craft that can be held against the wind keeps its nose where it was, whatever the craft and however slowly its engines swing', () => {
+    const strayed: string[] = [];
+    let held = 0;
+    for (const [vehicle, def] of Object.entries(defs.vehicles)) {
+      for (let fired = 1; fired <= def.stages.length; fired++) {
+        // The engines are burning; in 4 s a wind comes up: 250 m/s at the density of 10 km, 5 degrees off the nose.
+        const { env, air } = flow(1e-9);
+        const v = inOrbit(fired, env, vehicle);
+        const wind = quat.rotate(v.q, { x: 0, y: 250 * Math.cos(5 * DEG), z: 250 * Math.sin(5 * DEG) });
+        const n0 = nose(v);
+        let off = 0;
+        let letGo = false;
+        run(v, env, 25, controls({ throttle: 1 }), (t) => {
+          v.v = { ...wind };
+          air.rho0 = 0.41 * Math.min(1, Math.max(0, (t - 8) / 4));
+          letGo ||= Math.min(v.sas.hold[0], v.sas.hold[2]) < 0.99;
+          if (!letGo) off = Math.max(off, v3.angle(nose(v), n0) / DEG);
+        });
+        if (off > 0.3) strayed.push(`${vehicle} after stage ${fired}: ${off.toFixed(2)} deg`);
+        if (!letGo) held++;
+      }
+    }
+    expect(strayed).toEqual([]);
+    expect(held).toBeGreaterThan(40);
   });
 
   it('hysteresis: the hold weight does not chatter around the release threshold', () => {

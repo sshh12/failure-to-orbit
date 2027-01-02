@@ -31,8 +31,7 @@ const MOST = 24;
 /** How far from the line of light through the eye somebody still has a shadow, m; in a wider map than this, m, it would be a blot that flickers. */
 const SHADOW_REACH = 60;
 const WIDEST_MAP = 150;
-/** Whoever stands in a doorway is between two rooms: they have the light of the nearer, m. */
-const DOORSTEP = 0.2;
+
 /** Who is this near to the ground stands on it and not on a slab, m. Who leaves it goes over from the ground that is drawn to the true one on so many metres up. Further than the last of these from the eye, m, nobody sees feet sink into it. */
 const STANDS = 0.12;
 const LEAVES = 1;
@@ -138,7 +137,7 @@ export class LitePeople {
         return height === null ? null : defs.bodies[bodyId]!.radius + height + renderer.liftAt(bodyId, dir, height);
       },
       roomOf: (at) => {
-        const room = rooms.at(at, DOORSTEP);
+        const room = rooms.at(at);
         return room === HIDDEN ? null : room;
       },
       most: MOST,

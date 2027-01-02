@@ -1,7 +1,7 @@
 /** Up, from the ground or from the middle of a climb, to an orbit that lasts. */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, LegModel, LegOutput, PlanState, PlanView, PlanWorld } from '@/core/contracts/plan';
-import { clamp, DEG } from '@/core/math/scalar';
+import { bendingAngle, clamp, DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { atmosphereFunction, type BodyInfo, type BodySystem } from '@/sim/bodies';
@@ -224,7 +224,7 @@ function flyAhead(s0: PlanState, { aim, globe, craft }: ClimbParams, noise?: () 
     const wind = v3.sub(s.v, v3.cross(globe.spin, s.r));
     const speed = v3.len(wind);
     const density = densityAt(globe.air, height - globe.sea);
-    if (0.5 * density * speed * speed * v3.angle(nose, wind) > BEARS * look.load && speed > 1) return done('broken');
+    if (0.5 * density * speed * speed * bendingAngle(v3.angle(nose, wind)) > BEARS * look.load && speed > 1) return done('broken');
     if (speed > BURNS_FROM && density * Math.pow(speed, 6) > BURNS_UP) return done('burnt');
     const dt = order.rest > 2 * COASTS && density === 0 ? COASTS : density > 1e-5 || s.landed ? IN_AIR : ABOVE;
 

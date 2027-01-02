@@ -1,9 +1,8 @@
 /**
- * HOW A NASCENT PAIR WAS BORN (island codec version 3; the lead's decision of 2026-12-07 on review 1's finding 3):
- * 'undock' when a docked link between two ports was let go, 'separation' when one craft's own hardware parted it or
- * a break did. Derived from what the island already reads at the birth, exactly (`originOf`: an undock is the one
- * thing that tells `undocked`, and that event names every vessel it made), and carried by the pair's record: the
- * bytes, the hash and the state copy.
+ * HOW A NASCENT PAIR WAS BORN: 'undock' when a docked link between two ports was let go or something broke,
+ * 'separation' when one craft's own hardware parted it. Told exactly by what the island already reads at the birth
+ * (`originOf`: an undock is the one thing that tells `undocked`, and that event names every vessel it made), and
+ * carried by the pair's record: the bytes, the hash and the state copy.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';

@@ -324,6 +324,27 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(game.leaveSeat).toHaveBeenCalled();
   });
 
+  it('whoever is here for the first time chooses a callsign on the way to looking around, and then looks around', async () => {
+    const menu = await open({ trouble: null, platform: listed });
+    await until(world, () => menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
+    page.key('Enter');
+    await reads('Look around');
+    page.press('look-around');
+    await reads('Choose a callsign');
+    // (Turned back from, nothing is opened; asked for again, it is.)
+    page.key('Escape');
+    await until(world, () => false, 1, { each: () => page.frame(33) }).catch(() => undefined);
+    expect(menu.waiting).toBeNull();
+    page.press('look-around');
+    await reads('Choose a callsign');
+    page.type('callsign', 'heron-2');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await reads('Fly as HERON-2');
+    page.press('callsign-confirm');
+    await until(world, () => menu.waiting === 'way' && world.server.gateway!.stats.watching === 1, 10, { each: () => page.frame(33) });
+    await reads('Opening the view');
+  });
+
   it('the menu over the picture tells whoever only looks on that they do, and speaks of no craft of theirs', async () => {
     const menu = await open({ trouble: null, platform: listed });
     await signIn(menu, 'heron-1');
@@ -341,6 +362,18 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     menu.update(0.1);
     await reads('You are only looking on', 'Back to the view', 'Back to the menu', 'If you leave now Nothing changes: you are not there yourself.');
     expect(page.text()).not.toMatch(/your craft|the flight/i);
+  });
+
+  it.each([
+    ['notLetIn', 'You cannot go back there now'],
+    ['takenOver', 'That session goes on from where you were'],
+  ] as const)('whoever was on their feet when their time there ended (%s) reads nothing of a ship', async (cause, words) => {
+    const menu = await open({ trouble: null, platform: listed });
+    await signIn(menu, 'heron-1');
+    page.key('Enter');
+    menu.shell.flightEnded({ cause, craftName: null, reason: null });
+    await reads(words);
+    expect(page.root.querySelector('.sh-dialog')!.textContent).not.toMatch(/craft|ship|fl(y|ies|ew|ight)|throttle|parachute/i);
   });
 
   it('a player who turns back before the program is there is a pilot again, and one whose device draws nothing is told so', async () => {

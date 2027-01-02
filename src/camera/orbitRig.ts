@@ -11,7 +11,7 @@ import type { View } from '@/core/contracts/view';
 import { quat, type Quat } from '@/core/math/quat';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { below, frameIn, levelled, levelling, sameAim, seenFrom, sightOf, toldIn, turned, viewOf, type Aim, type Gaze, type Sight } from './aims';
+import { below, CLEAR, frameIn, levelled, levelling, sameAim, seenFrom, sightOf, toldIn, turned, viewOf, type Aim, type Gaze, type Sight } from './aims';
 import { approach, lookRotation, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
 import { looksOn } from './freeRig';
 
@@ -39,6 +39,8 @@ export interface OrbitRig extends FlightCameraRig {
   saw(s: SimSnapshot): void;
   /** What the session is to show for it; null before the first picture, and while no clock is known. */
   readonly view: View | null;
+  /** How high over the ground it is, m (NaN: the heights there are not in yet). Of the last picture. */
+  readonly height: number;
 }
 
 export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
@@ -51,6 +53,7 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
   let dist = 0;
   let wanted = 0;
   let view: View | null = null;
+  let height = NaN;
   let seen: SimSnapshot | null = null;
 
   const axesOf = (s: SimSnapshot, body: string | null): Quat => (body === null ? null : frameIn(s, { kind: 'body', body }))?.q ?? quat.identity();
@@ -66,6 +69,9 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
     },
     get view() {
       return view;
+    },
+    get height() {
+      return height;
     },
     round(next) {
       if (next && aim && sameAim(next, aim)) return;
@@ -115,6 +121,7 @@ export function createOrbitRig(o: OrbitRigOptions): OrbitRig {
       let q = viewOf(gaze, axes);
       let eye = v3.addScaled(to.centre, viewForward(q), -dist);
       const under = below(defs, terrain, s, eye, to.centre);
+      height = under.known ? Math.max(CLEAR, under.height) : under.room > 0 ? under.height : NaN;
       if (v3.dist(eye, under.centre) < under.least) {
         eye = v3.addScaled(under.centre, under.up, under.least);
         q = lookRotation(v3.normalize(v3.sub(to.centre, eye)), under.up);

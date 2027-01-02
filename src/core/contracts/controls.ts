@@ -121,6 +121,8 @@ export interface PlayerCommands {
   toggleLegs(): CommandResult;
   toggleLights(): CommandResult;
   setFineControl(on: boolean): CommandResult;
+  /** Whether the escape tower fires by itself when the ship breaks. */
+  armTower(on: boolean): CommandResult;
   setNavballMode(mode: NavballMode): CommandResult;
   /**
    * Request an index into WARP_LEVELS; the session may clamp it (result.reason says why). v2: this is a TIME

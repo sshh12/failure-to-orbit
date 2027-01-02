@@ -25,6 +25,8 @@ interface Phone {
   launches: SpawnRequest[];
   /** The ships that were gone back to. */
   resumed: string[];
+  /** What was looked at. */
+  watched: string[];
   /** The callsigns the server was asked for. */
   asked: string[];
   link(state: LinkState['state']): void;
@@ -53,6 +55,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
   const universe = createMenuFixture(defs, { rulesId: 'default', padLoad, ships, live: false, link });
   const launches: SpawnRequest[] = [];
   const resumed: string[] = [];
+  const watched: string[] = [];
   const asked: string[] = [];
   let name = callsign;
   let next = 0;
@@ -64,6 +67,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
     keys: { menu: MENU_BINDINGS, transit: TRANSIT_BINDINGS, flightMenu: [], pilotList: null, label: (code: string) => code, flightHelp: [] },
     lobby: universe,
     practice: createMenuFixture(defs, { rulesId: 'local', padLoad: 'free', link: 'local' }),
+    spectate: true,
     friends: friend === null ? null : { join: friend, link: () => '', copy: () => Promise.resolve() },
     crews: null,
     publishScrim() {},
@@ -91,7 +95,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
     wallNow: () => 1_798_700_000_000,
     captured: () => false,
     reportError: (m: string) => expect.unreachable(m),
-    intent: (i: ShellIntent) => void (i.kind === 'transit' ? launches.push(i.request) : i.kind === 'resume' && resumed.push(i.vesselId)),
+    intent: (i: ShellIntent) => void (i.kind === 'transit' ? launches.push(i.request) : i.kind === 'watch' ? watched.push(i.name) : i.kind === 'resume' && resumed.push(i.vesselId)),
     reducedMotion: true,
   } as unknown as Parameters<typeof createShell>[0]);
   shell.booted();
@@ -108,6 +112,7 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
   return {
     launches,
     resumed,
+    watched,
     asked,
     wait,
     // (Let in, the pilot is told of the ships there are.)
@@ -392,5 +397,30 @@ describe('the way back to a ship on a phone', () => {
     expect(p.resumed).toEqual([]);
     await p.tap('ship-ship-2');
     expect(p.resumed).toEqual(['ship-2']);
+  });
+});
+
+describe('looking around on a phone', () => {
+  it('is a button beside the launch, and launches nobody', async () => {
+    const p = await phone({ callsign: 'PLOVER-7' });
+    await p.press('title-fly');
+    await p.press('look-around');
+    expect(p.watched).toHaveLength(1);
+    expect(p.launches).toEqual([]);
+  });
+
+  it('asks who is new for their callsign first, and goes on by itself once the server knows them', async () => {
+    const p = await phone();
+    await p.press('title-fly');
+    await p.press('look-around');
+    expect(p.watched).toEqual([]);
+    await p.wait(0.5);
+    await p.press('callsign-confirm');
+    expect(p.asked).toEqual([NAMES[0]]);
+    expect(p.watched).toEqual([]);
+    p.link('online');
+    await p.wait(0.5);
+    expect(p.watched).toHaveLength(1);
+    expect(p.launches).toEqual([]);
   });
 });

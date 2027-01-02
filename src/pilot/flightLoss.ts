@@ -4,8 +4,9 @@
  * The first thing that went wrong is the cause: a rocket that broke up in the air and fell for two minutes "broke up",
  * and the fall is only how it ended. The numbers are those of the last snapshot in which the ship was still whole.
  */
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, VehicleKind } from '@/core/contracts/defs';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
+import { bendingAngle } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { enginesThrust } from './generic/common';
 
@@ -14,6 +15,8 @@ export interface FlightLoss {
   cause: string;
   /** What to do differently next time; null when there is nothing useful to say. */
   advice: string | null;
+  /** What was lost, where that is no ship. */
+  craft?: string;
 }
 
 /** An air load (dynamic pressure x angle of attack, Pa rad) from which a break-up is the air's doing. */
@@ -61,6 +64,13 @@ export const NEXT_TIME = {
   parachutes: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
 };
 
+/** Craft that were never on the way to orbit, and what their pilot hears who hit the ground with one; `all`: whatever broke it. */
+const OTHER_CRAFT: Partial<Record<VehicleKind, { craft: string; advice: string | null; all: boolean }>> = {
+  ground: { craft: 'car', advice: 'Take rough ground and slopes slowly, and brake in good time.', all: true },
+  aircraft: { craft: 'plane', advice: 'Come down slowly, with the wings level and the nose a little up.', all: false },
+  sea: { craft: 'boat', advice: null, all: true },
+};
+
 /** Air at the ground of a body, kg/m^3. */
 function airOver(body: DefLibrary['bodies'][string] | undefined): number {
   const air = body?.atmosphere;
@@ -87,7 +97,7 @@ const distance = (m: number): string => (Math.abs(m) >= 10_000 ? `${Math.round(m
 const speed = (v: number): string => (v >= 2000 ? `${(v / 1000).toFixed(1)} km/s` : `${Math.round(v)} m/s`);
 
 export class FlightLossWatch {
-  constructor(private readonly bodies: DefLibrary['bodies']) {}
+  constructor(private readonly defs: Pick<DefLibrary, 'bodies' | 'vehicles'>) {}
 
   private shipId: string | null = null;
   private craftId: string | null = null;
@@ -109,6 +119,7 @@ export class FlightLossWatch {
   private partsAtLoss: number | null = null;
   /** The height of the read-outs is the middle's: what it reads while the ship stands. */
   private standing = 0;
+  private other: (typeof OTHER_CRAFT)[VehicleKind];
   /** What the ship was built with to come down again. */
   private built = { shield: false, canopies: false };
   private torn = false;
@@ -198,6 +209,7 @@ export class FlightLossWatch {
   private remember(s: SimSnapshot): void {
     const r = s.readouts;
     const v = s.vessels.find((x) => x.id === this.shipId);
+    if (v) this.other = OTHER_CRAFT[this.defs.vehicles[v.vehicleId]?.kind ?? 'launcher'];
     if (v?.situation === 'prelaunch') this.standing = r.altitudeRadar;
     for (const p of v?.parts ?? [])
       for (const m of p.modules) {
@@ -205,9 +217,9 @@ export class FlightLossWatch {
         else if (m.type === 'parachute') this.built.canopies = true;
       }
     this.fromOrbit ||= v?.situation === 'orbiting';
-    const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
+    const airLoad = r.dynamicPressure * bendingAngle(r.angleOfAttack);
     if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
-    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: airOver(this.bodies[v?.bodyId ?? '']), thick: (v?.aero.airDensity ?? 0) > THIN_AIR };
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0, air: airOver(this.defs.bodies[v?.bodyId ?? '']), thick: (v?.aero.airDensity ?? 0) > THIN_AIR };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
   }
@@ -276,7 +288,10 @@ export class FlightLossWatch {
   /** The first damage of a flight is its cause; a ship that then lands safely was not lost. */
   private note(loss: FlightLoss, s: SimSnapshot): void {
     const outage = this.away ? 'while the connection was lost' : s.simUt - this.backUt < OUTAGE_AFTERMATH ? 'right after the connection was lost' : null;
-    this.first ??= outage === null ? loss : { cause: `${loss.cause}, ${outage}`, advice: null };
+    if (this.first) return;
+    const { other } = this;
+    const advice = outage !== null || loss.advice === null ? null : other?.all ? other.advice : loss.advice;
+    this.first = { cause: outage === null ? loss.cause : `${loss.cause}, ${outage}`, advice, ...(other ? { craft: other.craft } : {}) };
   }
 
   private brokeUp(where: string): FlightLoss {
@@ -300,7 +315,7 @@ export class FlightLossWatch {
   private hitGround(): FlightLoss {
     const met = this.met;
     const cause = met === null ? `Came down too fast: ${speed(this.last?.speed ?? 0)}` : `${met.what === 'launch pad' ? 'Fell back onto' : 'Hit'} the ${met.what} at ${speed(met.speed)}`;
-    return { cause, advice: !this.inAir ? NEXT_TIME.noAir : (this.last?.air ?? 1) < THIN_AIR ? NEXT_TIME.thinAir : this.torn ? NEXT_TIME.torn : this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
+    return { cause, advice: this.other ? this.other.advice : !this.inAir ? NEXT_TIME.noAir : (this.last?.air ?? 1) < THIN_AIR ? NEXT_TIME.thinAir : this.torn ? NEXT_TIME.torn : this.built.canopies ? NEXT_TIME.parachutes : NEXT_TIME.engines };
   }
 
   private heated(): string | null {

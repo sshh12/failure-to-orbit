@@ -281,6 +281,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     else if (invites !== null) links.append(S.button('fly-with', `Fly with ${isolate(invites, 24)}`, instead(() => ((sel.friend = invites), (sel.padTaken = false), ctx.rebuild()))));
     if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
+    if (deps.spectate) links.append(S.button('look-around', 'Look around', instead(() => S.lookAround(ctx))));
     if (!unnamed && deps.friends) links.append(S.button('invite-friends', 'Invite friends', instead(() => S.inviteFriends(ctx))));
     if (!unnamed && deps.crews) links.append(S.button('crews', 'Crews', instead(() => deps.crews!.open())));
   }

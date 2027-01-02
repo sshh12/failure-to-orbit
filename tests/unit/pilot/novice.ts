@@ -135,6 +135,7 @@ export class Novice implements Pilot {
   private press(act: GuideAct, c: PlayerCommands): void {
     if (act.kind === 'throttle') this.lever = act.lever;
     else if (act.kind === 'stage') c.stage();
+    else if (act.kind === 'abort') c.abort();
     else if (act.kind === 'sasOn') c.setSasEnabled(true);
     else if (act.kind === 'fineOn') c.setFineControl(true);
     else if (act.kind === 'sas') c.setSasMode(act.mode);

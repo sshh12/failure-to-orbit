@@ -57,6 +57,16 @@ export function vesselDistance(a: Vessel, b: Vessel, limit = Infinity): VesselDi
   };
 }
 
+/** Whether the colliders of two vessels stand closer than `limit`: the first pair that does answers it, and none farther is measured. */
+export function vesselsWithin(a: Vessel, b: Vessel, limit: number): boolean {
+  let within = false;
+  walkPairs(collidersOf(a), collidersOf(b), poseBetween(a, b, pose), limit, (h) => {
+    within = h.dist < limit;
+    return within ? -Infinity : limit;
+  }, -limit);
+  return within;
+}
+
 /** Every pair of colliders of two vessels closer than `limit` with the two at the given places: the normal from the first toward the second, in the places' axes. */
 export function eachTouch(a: Vessel, b: Vessel, atA: Place, atB: Place, limit: number, visit: (normal: Vec3) => void): void {
   relPoseOf(mat3.fromQuat(atA.q), mat3.fromQuat(atB.q), atB.r.x - atA.r.x, atB.r.y - atA.r.y, atB.r.z - atA.r.z, pose);

@@ -437,6 +437,9 @@ interface Seen extends Look {
   path: Path;
 }
 
+/** Tail first: the engines push against the fall. */
+const fallsBackwards = (s: Seen): boolean => s.climb < 0 && v3.dot(s.nose, s.wind) < 0;
+
 export class Climb {
   private readonly layers: Layers;
   private readonly speed: number;
@@ -572,32 +575,36 @@ export class Climb {
     if (speed > SLOW) pitch = Math.min(90 * DEG, pitch + clamp(pitch - Math.asin(clamp(climb / speed, -1, 1)) - LAG, 0, RAISE));
     const want = raised(pitch, s.heading, s.up);
     const nose = this.fliesInto(want, s);
-    // (A dive is not to be made faster.)
+    // (A dive is not to be made faster; a fall on the engines is stopped by nothing else.)
+    const slows = climb < 0 && v3.dot(nose, s.wind) < 0;
     const dives = nose !== want && climb < -0.7 * speed;
-    return this.order(phase, nose, { dorsal: raised(pitch + 90 * DEG, s.heading, s.up), lever: dives ? 0 : lever * clamp((LEAST_Q - q) / (LEAST_Q - EASE_Q), 0.3, 1) });
+    return this.order(phase, nose, { dorsal: raised(pitch + 90 * DEG, s.heading, s.up), lever: slows ? lever : dives ? 0 : lever * clamp((LEAST_Q - q) / (LEAST_Q - EASE_Q), 0.3, 1) });
   }
 
-  /** The way nearest to `want` on which the air does not break the craft. */
+  /** The way nearest to `want` on which the air does not break the craft. Wind along it bends it from neither end: one that falls tail first stays so while the air is too thick to turn in. */
   private fliesInto(want: Vec3, s: Seen): Vec3 {
     const ahead = s.q * Math.exp((LOAD_AHEAD * Math.max(0, -s.climb)) / SCALE_HEIGHT);
     const room = (LOAD_SHARE * s.load) / Math.max(1, ahead);
-    if (v3.len(s.wind) < 1 || v3.angle(want, s.wind) <= room || (s.climb < 0 && this.brakes(s))) return want;
-    return withinAirflow(want, s.wind, room);
+    const along = fallsBackwards(s) ? v3.neg(s.wind) : s.wind;
+    if (v3.len(s.wind) < 1 || v3.angle(want, along) <= room || (s.climb < 0 && this.brakes(s))) return want;
+    return withinAirflow(want, along, room);
   }
 
-  /** It falls tail first on its engines: whether they stop it before the air on its side would break it. */
+  /** It falls, and is to turn onto its engines: whether they stop it before the air on its side would break it. */
   private brakes(s: Seen): boolean {
     const push = Math.min(MOST_ACCEL, s.burns[0]?.accel ?? 0) - this.globe.mu / v3.dot(s.r, s.r);
     if (push <= 0 || s.empty) return false;
     let speed = -s.climb;
+    // (What it flies along the ground the engines do not take away meanwhile.)
+    const level = v3.lenSq(s.wind) - speed * speed;
     let density = densityAt(this.globe.air, s.height - this.globe.sea);
     let peak = 0;
     for (let t = 0; t < 200 && speed > 0; t++) {
-      peak = Math.max(peak, 0.5 * density * speed * speed);
+      peak = Math.max(peak, 0.5 * density * (level + speed * speed));
       density *= Math.exp(speed / SCALE_HEIGHT);
       speed -= push;
     }
-    return peak * Math.PI < 0.9 * s.load;
+    return (peak * Math.PI) / 2 < 0.9 * s.load;
   }
 
   /** Above the thick air: level into the orbit, or by way of the top of the path where that is high enough already. */
@@ -748,6 +755,11 @@ export class Climb {
     // far beside its middle that nothing holds it against them bring it nowhere, whatever is left in their tanks.
     this.weak = (!now.reaches || this.wild) && s.burns.length > 1 && outlook(this.rise(s, s.burns.slice(1)), floor).reaches;
     if (now.reaches || this.weak) {
+      this.look.bad = Infinity;
+      return false;
+    }
+    // (The outlook knows one elevation up to the end: a fall that the engines can stop is judged once they have.)
+    if (s.lit && (s.burns[0]?.accel ?? 0) > this.globe.mu / v3.dot(s.r, s.r) && (fallsBackwards(s) || (s.climb < 0 && this.brakes(s)))) {
       this.look.bad = Infinity;
       return false;
     }
