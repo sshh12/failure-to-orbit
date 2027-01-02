@@ -2,17 +2,19 @@
  * AN EMPTY CRAFT NOBODY NEEDS, out of the way for good: off the port, clear of everybody, and with one push down into the air, or where
  * there is none onto ground on which nobody has anything.
  */
+import type { CraftId } from '@/core/contracts/ids';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { Capabilities, Goal, PlanState, PlanWorld } from '@/core/contracts/plan';
+import type { Capabilities, Goal, PlanState, PlanWorld, SeenCraft } from '@/core/contracts/plan';
+import { clamp } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { latLonAltAt } from '@/sim/frames/bodyFrames';
 import { makeOrbit, nextRadiusCrossing, propagate, timeOfTrueAnomaly, type Orbit } from '@/sim/orbit';
 import { conicTrueAnomaly } from '@/core/math/conic';
-import { apsidesOf, bodyOf, floorOf, hasGround } from '../body';
+import { apsidesOf, bodyOf, floorOf, hasGround, inOrbit } from '../body';
 import { inTime, planBurn } from '../laws/burn';
 import { apsesOf } from '../laws/meet';
-import { wayPast } from '../laws/queue';
+import { goesAlong, PASSES, wayPast } from '../laws/queue';
 import { toBurn } from '../legs/burn';
 import { wayOut } from '../legs/clear-off';
 import { metres } from '../say';
@@ -22,6 +24,9 @@ import { climb, leg, type GoalOf, type Ladder, type No } from './rung';
 
 /** m from any other craft before its engine is lit. */
 const CLEAR = 2000;
+/** Nobody flies past nearer than this, m, when it is; else it looks again after so long, s. */
+const NEAR = 1000;
+const LOOKS = 30;
 /** The low point it is sent to: this share of the height of the air, or this far under the ground, m. */
 const IN_AIR = 0.4;
 const UNDER = 60e3;
@@ -103,6 +108,27 @@ function down(s: PlanState, caps: Capabilities, w: PlanWorld, body: BodyInfo): R
   return lower.pe > floorOf(body.def) ? { no, missing: [`It can be parked ${metres(LOWER)} lower, out of the way.`], instead: lower } : { no };
 }
 
+/** m between the two at their nearest until it has looked again and had time to get out of the way, if neither does anything. */
+function comesTo(s: PlanState, other: SeenCraft): number {
+  const [at, v] = [v3.sub(other.r, s.r), v3.sub(other.v, s.v)];
+  return v3.len(v3.addScaled(at, v, clamp(-v3.dot(at, v) / Math.max(v3.lenSq(v), 1e-9), 0, 2 * LOOKS)));
+}
+
+/**
+ * Those near it whom somebody flies to another craft or away from there, and who do not come too near. They are gone by themselves: to keep
+ * clear of them would be to follow every push they make.
+ */
+function passing(s: PlanState, w: PlanWorld, others: ReturnType<PlanWorld['around']>): Set<CraftId> {
+  const passes = others.filter(({ craft: id, errand }) => {
+    const craft = w.craft(id, s.tick);
+    if (craft === null || errand === null || errand.to === s.craft || comesTo(s, craft) < PASSES) return false;
+    if (errand.to === null || errand.docks) return true;
+    const target = w.craft(errand.to, s.tick);
+    return target !== null && !goesAlong(target, craft);
+  });
+  return new Set(passes.map((x) => x.craft));
+}
+
 export const DISPOSE: Ladder<GoalOf<'dispose'>> = [
   (s) => (s.configuration['manned'] ? { no: 'Somebody is aboard.' } : s.configuration['loaded'] ? { no: 'It still holds a load.' } : null),
   (s) => (s.landed ? { no: 'It stands on the ground: scrap it where it stands.' } : s.configuration['carried'] ? { no: 'It is held as a load itself.' } : null),
@@ -117,13 +143,24 @@ export const DISPOSE: Ladder<GoalOf<'dispose'>> = [
     // (What falls toward somebody's town is pushed on while there is something to push with.)
     return body.def.atmosphere || s.tick !== began || isEmpty(w, body, makeOrbit(s.body, body.mu, s.r, s.v, now), now) ? 'done' : null;
   },
-  (s, _caps, w) => {
+  (s, _caps, w, _goal, began) => {
     const { frame, dockedTo } = s;
     if (dockedTo !== null) return leg('configure', 'Undocking', 'Undock', { params: { undock: null, from: dockedTo }, entry: { frame, engines: 'off' }, exit: { frame } });
-    const id = w.near(s);
+    const body = bodyOf(w, s.body)!;
+    const others = w.around(s.craft, s.tick, NEAR);
+    const passes = passing(s, w, others);
+    let id = w.near(s);
+    if (id !== null && passes.has(id)) {
+      const away = (craft: CraftId): number => v3.dist(w.craft(craft, s.tick)?.r ?? s.r, s.r);
+      id = others.map((x) => x.craft).filter((x) => !passes.has(x)).sort((a, b) => away(a) - away(b))[0] ?? null;
+      // (By the time of a later leg they are past.)
+      if (id === null && s.tick === began && inOrbit(s, body)) {
+        return leg('wait-for', 'Somebody flies past: it waits', 'Wait until nobody flies past', { entry: { frame }, exit: { frame }, clock: { warp: false, until: s.tick + LOOKS * TICKS_PER_SECOND } });
+      }
+    }
     const other = id === null ? null : w.craft(id, s.tick);
     if (id === null || other === null || v3.dist(s.r, other.r) >= CLEAR - 1) return null;
-    const way = wayPast({ s, w, mu: bodyOf(w, s.body)!.mu, host: id, target: other }, wayOut(v3.sub(s.r, other.r), other));
+    const way = wayPast({ s, w, mu: body.mu, host: id, target: other }, wayOut(v3.sub(s.r, other.r), other));
     return leg('clear-off', 'Backing away', `Back away ${metres(CLEAR)}`, {
       needs: ['slide', 'attitude'],
       at: { kind: 'craft', craft: id },
