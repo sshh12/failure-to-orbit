@@ -502,6 +502,20 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(asked).toContain(`/pack/${facts.grounds[place()]}.pack`);
   });
 
+  it('a link to a place while the universe cannot be reached: the menu they wait in has its pictures after a moment', async () => {
+    vi.stubGlobal('fetch', (address: string) =>
+      Promise.resolve({ ok: address.endsWith('cards.json'), json: () => Promise.resolve({ cards: ['hub-launch', 'hub-resume', 'hub-practice'].map((id) => ({ id, file: `${id}.jpg` })) }) }));
+    const silent = (reload: () => void) => ({ ...rigPlatform(world, service, null, memoryStorage(), reload), fetch: () => new Promise<never>(() => undefined) });
+    await open({ trouble: null, opensAt: place(), platform: silent });
+    page.key('Enter');
+    await reads('Connecting to the universe');
+    const pictures = (): number => page.root.querySelectorAll('.sh-card-img').length;
+    // (Nothing of them takes the line from the game of somebody who only passes.)
+    expect(pictures()).toBe(0);
+    await until(world, () => pictures() > 0, 6, { each: () => page.frame(33) });
+    expect(pictures()).toBe(page.root.querySelectorAll('.sh-card').length);
+  });
+
   it.each(['a ship', 'their feet'])('a page opened by such a link that had to load anew leads back to %s, not to the place of the link', async (into) => {
     const platform = await returning('heron-1');
     const vesselId = into === 'a ship' ? (await world.server.addScenarioCraft('qa-leo', service.tables.account.at(-1)!.id, { seated: false })).vesselId : null;
