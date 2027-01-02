@@ -237,12 +237,12 @@ function close(): void {
 }
 afterEach(close);
 
-async function come(byHand = false, goals = false): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
-  const world = await World.on({ scenario: 'qa-leo', defs, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
+async function come(byHand = false, goals = false, known = defs): Promise<{ g: AtTheKeys; world: World<ShardRig> }> {
+  const world = await World.on({ scenario: 'qa-leo', defs: known, rules: defs.rules!['default']!, heights: { [defs.sites['yard']!.bodyId]: LEVEL } }, makeShardRig);
   await world.server.start();
   const bot = world.addBot('ann', lineOf('rtt150'));
   await stand(world, bot);
-  const g = (open = new AtTheKeys(world, bot, { byHand, goals }));
+  const g = (open = new AtTheKeys(world, bot, { defs: known, byHand, goals }));
   await world.run(0.5);
   return { g, world };
 }
@@ -683,6 +683,20 @@ it('at the wheel of a car Auto asks where to, drives there while the hands rest,
   g.page.hold('KeyS', false);
   g.page.hold('KeyA', false);
   expect(g.notes).toEqual([]);
+}, 180_000);
+
+it('in the seat of an aircraft Auto asks where to as well', async () => {
+  const { roster } = defs.world!;
+  const { g, world } = await come(false, true, { ...defs, world: { ...defs.world!, roster: { ...roster, cars: { ...roster['cars']!, vehicle: 'utility-plane' } } } });
+  void g.bot.session.universe.enter({ kind: 'station', craft: 'cars#0' });
+  await g.until('station');
+  await loaded(g);
+  await g.tap('F4');
+  await world.run(1);
+  expect(g.notes).toEqual([]);
+  expect(g.sheet).toContain('tap the ground');
+  await g.click(0.3, 0.4);
+  expect(g.sheet).toContain('Fly over it');
 }, 180_000);
 
 it('at the wheel of a car the flag stands on the ground that was clicked', async () => {
