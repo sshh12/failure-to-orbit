@@ -40,8 +40,8 @@ export const FIELD_TOP_CODE = 255;
 /** The coarsest unit of a field, m: what rounding up costs at most. */
 export const FIELD_MAX_UNIT = 16;
 
-/** What a pass proved about (ground - stable surface) of one tile set, by place (every number in metres). */
-export interface SurfaceFieldRecord {
+/** What a pass proved about (ground - stable surface) of one tile set as a whole (every number in metres). */
+export interface SurfaceFieldBounds {
   /** The level whose surface is the stable surface the field is measured from (the resident level in use). */
   stableLevel: number;
   /** The deepest data level the pass covered (global and sparse): the tile set's deepest. */
@@ -58,6 +58,10 @@ export interface SurfaceFieldRecord {
   coarse: number[][];
   /** Per level 0..stableLevel: the greatest slope of the level's surface anywhere, m per m of ground. */
   slope: number[];
+}
+
+/** The same by place. */
+export interface SurfaceFieldRecord extends SurfaceFieldBounds {
   /** The cells, index (face 2^F + y) 2^F + x: run-length coded bytes as base64 (`encodeFieldCells`). */
   cells: string;
 }
@@ -400,7 +404,7 @@ export class SurfaceField {
  * ground of the surfaces from a up: for a level L above the stable level R, (S_L - S_c) = (S_L - S_R) +
  * (S_R - S_c) <= local + coarse[c][R]; for a <= L <= R it is at most coarse[c][L].
  */
-export function fieldDataBound(record: SurfaceFieldRecord, level: number, local: number): { data: number; slope: number } {
+export function fieldDataBound(record: SurfaceFieldBounds, level: number, local: number): { data: number; slope: number } {
   const R = record.stableLevel;
   if (level >= R) return { data: local, slope: record.slope[R]! };
   const a = Math.max(0, Math.floor(level));

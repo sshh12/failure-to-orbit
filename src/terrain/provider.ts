@@ -70,13 +70,12 @@ import { BodyTerrain } from './body';
 import { CollisionSurface } from './collision';
 import { tangentBasis } from './discTiles';
 import { TileIntake, type IntakeStats, type YieldTurn } from './intake';
-import { PROVEN_FIELDS } from './provenFields';
-import { PROVEN_HOME_FIELDS } from './provenFieldsHome';
+import { PROVEN_HOME_BOUNDS } from './provenBoundsHome';
 import { PROVEN_SURFACES } from './provenSurfaces';
 import { toInstance } from './rocks';
 import type { SharedTileStore } from './sharedStore';
 import { amplificationBound, collisionQuadReach, stableBoundFromProof, type SurfaceProof } from './surfaceBounds';
-import { buildSurfaceField, fieldDataBound, SurfaceField, type SurfaceFieldRecord } from './surfaceField';
+import { buildSurfaceField, fieldDataBound, SurfaceField, type SurfaceFieldBounds, type SurfaceFieldRecord } from './surfaceField';
 import { TileBudgetError, TileStore, type LayerRef, type TileRequest } from './tileStore';
 
 export interface TerrainProviderOptions {
@@ -254,18 +253,22 @@ interface BodyRuntime {
   baker: TileBaker;
   /** A lazy body whose collision memo is not charged against the budget yet (the first collision query or disc charges it). */
   memoUncharged: boolean;
+  /** By the content hash of its tile set: the proof of one of global levels (surfaceBounds.ts), and the record of its field, on its way. */
+  proof: SurfaceProof | null;
+  recorded: Promise<SurfaceFieldBounds | null>;
   /**
-   * What is proven about the body's data, by the content hash of its tile set: the proof of a tile set of global
-   * levels (surfaceBounds.ts) and the field by place of the resident level in use (surfaceField.ts; decoded at its
-   * first use), with what the amplification can raise, what it can lower the stable surface by at the pinned band
-   * and the reach of a collision quad, m; null when the tile set has neither.
+   * What is proven about the body's data, from the end of its load on: the proof, and the field by place of the
+   * resident level in use (surfaceField.ts; decoded at its first use), with what the amplification can raise, what
+   * it can lower the stable surface by at the pinned band and the reach of a collision quad, m; null when the tile
+   * set has neither.
    */
   proven: ProvenGround | null;
 }
 
 interface ProvenGround {
   proof: SurfaceProof | null;
-  fieldRecord: SurfaceFieldRecord | null;
+  /** Without its cells where they did not come. */
+  fieldRecord: SurfaceFieldBounds | null;
   field: SurfaceField | null;
   rise: number;
   quad: number;
@@ -315,6 +318,18 @@ const LOADED: TerrainLoadResult = { ok: true };
 const NOTHING_RESIDENT: TerrainResidency = { residentLevel: -1, availableLevel: -1, effectiveLevel: 0, complete: false };
 const memoOwner = (bodyId: string): string => `memo:${bodyId}`;
 
+const hasCells = (f: SurfaceFieldBounds): f is SurfaceFieldRecord => 'cells' in f;
+
+/**
+ * The field recorded for a tile set, null without one. The records are text that hardly packs, a third of a megabyte in all: in a
+ * page they are chunks of their own, which come beside the tiles of the body and not with the program.
+ */
+async function recordedField(contentHash: string, isHome: boolean): Promise<SurfaceFieldRecord | null> {
+  const home = async () => (await import('./provenFieldsHome')).PROVEN_HOME_FIELDS[contentHash];
+  const away = async () => (await import('./provenFields')).PROVEN_FIELDS[contentHash];
+  return (await (isHome ? home() : away())) ?? (await (isHome ? away() : home())) ?? null;
+}
+
 export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSource, opts: TerrainProviderOptions = {}): Promise<TerrainAuthority> {
   if (opts.intakeSliceBytes !== undefined && !opts.yieldTurn) throw new Error('createTerrainProvider: intakeSliceBytes is the size of the slices between two turns of the host; it needs yieldTurn');
   // The intake exists only for a host that gave its turn; without one the store takes every answer up where it arrives.
@@ -345,22 +360,28 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
     const capacity = opts.collisionCacheTiles ?? (isHome ? DEFAULT_COLLISION_TILES : AWAY_COLLISION_TILES);
     // a proof is of a tile set without sparse levels and of a body without earthworks (surfaceBounds.ts)
     const proof = terrain.heightCov.maxLevel === terrain.g && terrain.works.empty ? (PROVEN_SURFACES[manifest.contentHash] ?? null) : null;
+    // no field is of a coarser level than an away body is held at: who holds less (a worker) asks for none
+    // (where the line broke, the body's own bound holds at every place: it is wider)
+    const recorded = terrain.residentLevel < AWAY_RESIDENT_LEVEL ? Promise.resolve(null) : recordedField(manifest.contentHash, isHome).catch(() => PROVEN_HOME_BOUNDS[manifest.contentHash] ?? null);
+    return { terrain, collision: new CollisionSurface(terrain, capacity), baker: new TileBaker(terrain), memoUncharged: isLazy, proof, recorded, proven: null };
+  };
+  /** What is proven about a body, the last of it that its load waits for. */
+  const prove = async (b: BodyRuntime): Promise<void> => {
+    const { terrain, proof } = b;
+    const recorded = await b.recorded;
     // a field is of one stable level and of every level of the tile set, sparse ones included (surfaceField.ts)
-    const recorded = PROVEN_FIELDS[manifest.contentHash] ?? PROVEN_HOME_FIELDS[manifest.contentHash] ?? null;
     const fieldRecord = recorded !== null && recorded.stableLevel === terrain.residentLevel && recorded.topLevel === terrain.heightCov.maxLevel ? recorded : null;
-    const proven: ProvenGround | null =
-      proof || fieldRecord
-        ? {
-            proof,
-            fieldRecord,
-            field: null,
-            rise: amplificationBound(def, terrain.g, terrain.model).rise,
-            quad: collisionQuadReach(def.radius, terrain.maxRenderLevel),
-            pinnedDrop: amplificationBound(def, terrain.g, terrain.model, terrain.log2Lambda0 - terrain.residentLevel).drop,
-            pinnedWhole: undefined,
-          }
-        : null;
-    return { terrain, collision: new CollisionSurface(terrain, capacity), baker: new TileBaker(terrain), memoUncharged: isLazy, proven };
+    if (!proof && !fieldRecord) return;
+    const { def } = terrain;
+    b.proven = {
+      proof,
+      fieldRecord,
+      field: null,
+      rise: amplificationBound(def, terrain.g, terrain.model).rise,
+      quad: collisionQuadReach(def.radius, terrain.maxRenderLevel),
+      pinnedDrop: amplificationBound(def, terrain.g, terrain.model, terrain.log2Lambda0 - terrain.residentLevel).drop,
+      pinnedWhole: undefined,
+    };
   };
   /** Resolve the 'sample' flatten-disc elevations of a body from final data at the disc centres. */
   const sampleDiscs = async (b: BodyRuntime, slot: string): Promise<void> => {
@@ -384,7 +405,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
    */
   const buildField = (b: BodyRuntime, wanted: () => boolean): Promise<void> | null => {
     const p = b.proven;
-    if (!(opts.fieldAtLoad ?? true) || !p || !p.fieldRecord || p.field) return null;
+    if (!(opts.fieldAtLoad ?? true) || !p || !p.fieldRecord || !hasCells(p.fieldRecord) || p.field) return null;
     const steps = buildSurfaceField(p.fieldRecord);
     if (!store.hasIntake()) {
       for (;;) {
@@ -413,6 +434,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
   }
   for (const id of preloaded) await sampleDiscs(bodies.get(id)!, '__disc-elevation');
   for (const id of preloaded) {
+    await prove(bodies.get(id)!);
     const building = buildField(bodies.get(id)!, () => true);
     if (building) await building;
   }
@@ -498,6 +520,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       await pyramid;
       if (l.generation !== gen) return 'superseded';
       await sampleDiscs(b, `__disc-elevation:${id}`);
+      await prove(b);
       const building = l.generation === gen ? buildField(b, () => l.generation === gen) : null;
       if (building) await building;
       return l.generation === gen ? 'loaded' : 'superseded';
@@ -667,7 +690,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       if (whole === null && f) whole = under(f.max);
       if (pinned) p.pinnedWhole = whole;
     }
-    if (dir === null || !f || whole === null) return whole;
+    if (dir === null || !f || !hasCells(f) || whole === null) return whole;
     p.field ??= new SurfaceField(f);
     return Math.min(whole, under(p.field.at(dir)));
   };

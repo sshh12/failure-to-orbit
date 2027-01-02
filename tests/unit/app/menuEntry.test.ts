@@ -242,7 +242,7 @@ async function toThePad(): Promise<void> {
 
 describe('the menu while the game is still loading', { timeout: 60_000 }, () => {
   /** A program that keeps what it is told, and a scene. */
-  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), watch: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn(), capabilities: (v: { id: string }) => facts.capabilities[v.id]! }) satisfies MenuProgram;
+  const program = () => ({ setContext: vi.fn(), capture: vi.fn(), captured: () => false, focusMoved: vi.fn(), takeSeat: vi.fn(), watch: vi.fn(), goingTo: vi.fn(), leaveSeat: vi.fn() }) satisfies MenuProgram;
   const scene = () => ({ snapshot: () => null, heroShown: () => ({ subject: 'earth', vehicleId: null, siteId: null, padId: null, arriving: null }) as const, project: () => null, projectGeo: () => null, publishScrim: vi.fn(), intent: vi.fn() }) satisfies MenuStage;
 
   it('holds the pad of a launch at once, and hands the scene the craft that stands on it', async () => {
@@ -486,7 +486,9 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     expect(menu.enter(scene()).way).toMatchObject({ vesselId: null, place: place(), there: true });
   });
 
-  it('a link to a place, on a first visit: the callsign, and then there', async () => {
+  it('a link to a place, on a first visit: the callsign, and then there, with its ground on the way before the program is here', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (address: string) => (asked.push(address), Promise.resolve({ ok: false, status: 404 })));
     const menu = await open({ trouble: null, opensAt: place() });
     await until(world, () => menu.lobby.stores.link.get().state === 'online', 5, { each: () => page.frame(33) });
     page.key('Enter');
@@ -497,6 +499,21 @@ describe('the menu while the game is still loading', { timeout: 60_000 }, () => 
     page.press('callsign-confirm');
     await until(world, () => menu.waiting === 'way', 10, { each: () => page.frame(33) });
     await reads('On the way to', facts.library.places[place()]!);
+    expect(asked).toContain(`/pack/${facts.grounds[place()]}.pack`);
+  });
+
+  it('a link to a place while the universe cannot be reached: the menu they wait in has its pictures after a moment', async () => {
+    vi.stubGlobal('fetch', (address: string) =>
+      Promise.resolve({ ok: address.endsWith('cards.json'), json: () => Promise.resolve({ cards: ['hub-launch', 'hub-resume', 'hub-practice'].map((id) => ({ id, file: `${id}.jpg` })) }) }));
+    const silent = (reload: () => void) => ({ ...rigPlatform(world, service, null, memoryStorage(), reload), fetch: () => new Promise<never>(() => undefined) });
+    await open({ trouble: null, opensAt: place(), platform: silent });
+    page.key('Enter');
+    await reads('Connecting to the universe');
+    const pictures = (): number => page.root.querySelectorAll('.sh-card-img').length;
+    // (Nothing of them takes the line from the game of somebody who only passes.)
+    expect(pictures()).toBe(0);
+    await until(world, () => pictures() > 0, 6, { each: () => page.frame(33) });
+    expect(pictures()).toBe(page.root.querySelectorAll('.sh-card').length);
   });
 
   it.each(['a ship', 'their feet'])('a page opened by such a link that had to load anew leads back to %s, not to the place of the link', async (into) => {

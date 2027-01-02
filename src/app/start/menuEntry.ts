@@ -7,10 +7,8 @@
  * taken up again its seat at once, over the link; the camera's part of either is handed to the scene then (`enter`). In
  * between the program has arrived (`join`): it is told which ship and pad to load, and has the keys.
  */
-import type { UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, UniverseCommands } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
-import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import type { ControlScheme } from '@/core/contracts/control';
 import { shipsToFly } from '@/core/ships';
 import { keyCodesOf, keyHelpEntries } from '@/input/bindings';
@@ -38,8 +36,9 @@ const FLIGHT_KEYS = joinScheme(rocket as unknown as ControlScheme, common as unk
 const SHIP_SOUGHT_S = 20;
 /** The longest step the shell is told of in one frame, s. */
 const LONGEST_STEP = 0.1;
-/** The menu waits this long for its type faces, then stands in the browser's own, ms. */
-const TYPE_MS = 800;
+/** The menu waits this long for the type faces of the game's name, then so long for the others, and stands in the browser's own, ms. */
+const NAME_TYPE_MS = 800;
+const TYPE_MS = 150;
 
 export type FrameIntent = Extract<ShellIntent, { kind: 'frame' }>;
 
@@ -80,7 +79,6 @@ export interface MenuProgram {
   /** The ground of this place is asked for now. */
   goingTo(place: string): void;
   leaveSeat(): void;
-  capabilities: ShellDeps['capabilities'];
 }
 
 /** The scene, from its first frame. */
@@ -202,8 +200,10 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
 
   const cards: Record<string, string> = {};
   loadCards(cards).catch((e: unknown) => console.info(`[app] no card pictures on this page: ${e instanceof Error ? e.message : String(e)}`));
-  const type = loadShellFonts('/assets/ui/fonts/', o.reportError);
-  await Promise.race([type, new Promise((resolve) => setTimeout(resolve, TYPE_MS))]);
+  const faces = loadShellFonts('/assets/ui/fonts/', o.reportError);
+  const atMost = (ms: number, work: Promise<void>): Promise<unknown> => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
+  await atMost(NAME_TYPE_MS, faces.name);
+  await atMost(TYPE_MS, faces.all);
 
   const sound = createSoundSettings(pageStorage(), o.silent);
   const settings: SettingsHost = { graphics: null, sound };
@@ -254,8 +254,13 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     const name = [...shipsToFly(lobby.stores), ...(lobby.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     setOut({ vesselId, place: null, name, answer: lobby.universe.attach(vesselId), there: false });
   };
+  /** The ground they will stand on, beside the program that will ask for it: the browser has it then. */
+  const groundAhead = (place: string): void => {
+    const hash = facts.grounds[place];
+    if (hash !== undefined) void fetch(`/pack/${hash}.pack`).then((r) => r.arrayBuffer()).catch(() => undefined);
+  };
   const comeIn = ({ place, name }: ComesIn): void => {
-    if (place !== null) program?.goingTo(place);
+    if (place !== null) (program ? program.goingTo : groundAhead)(place);
     setOut({ vesselId: null, place, name, answer: lobby.universe.enter(place === null ? { kind: 'last' } : { kind: 'place', place }), there: false });
   };
   const watch = ({ from, name }: Extract<ShellIntent, { kind: 'watch' }>): void => setOut({ vesselId: null, place: null, name, answer: Promise.resolve(trouble === null ? { ok: true } : { ok: false, reason: trouble }), there: false, watches: from });
@@ -353,7 +358,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     boot: () => ({ ...o.progress(), ...(trouble !== null ? { steps: [], pictureFinal: true } : {}), mayClick: true, trouble: trouble ?? o.waiting() }),
     snapshot: () => stage?.snapshot() ?? null,
     padLimitTolerance: facts.padLimitTolerance,
-    capabilities: (vehicle, rules: UniverseRules): VehicleCapabilities => program?.capabilities(vehicle, rules) ?? capabilities[vehicle.id]!,
+    capabilities: (vehicle) => capabilities[vehicle.id],
     settings,
     identity: link?.identity ?? null,
     takeBack: () => link?.takeBack(),
@@ -424,7 +429,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
     practice,
     settings,
     sound,
-    type,
+    type: faces.all,
     get leaving() {
       return leaving;
     },

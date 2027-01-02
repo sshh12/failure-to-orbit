@@ -5,6 +5,7 @@ import { stackEndpointsPlugin } from './tools/dev/stackEndpointsPlugin';
 import { gameDataPlugin, ISOLATION_HEADERS } from './tools/server/dataPlugin';
 import { gatePlugin } from './tools/server/gatePlugin';
 import { menuPlugin } from './tools/server/menuPlugin';
+import { startChunks } from './tools/server/startChunks';
 import { swPlugin } from './tools/server/swPlugin';
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -43,7 +44,7 @@ export default defineConfig({
     target: 'es2023',
     sourcemap: true,
     chunkSizeWarningLimit: 4096,
-    rollupOptions: { input: { main: path.join(repoRoot, 'index.html') } },
+    rollupOptions: { input: { main: path.join(repoRoot, 'index.html') }, output: { codeSplitting: { groups: startChunks(repoRoot) } } },
   },
   // WGSL is imported as text: `import code from './foo.wgsl?raw'`.
   assetsInclude: ['**/*.ktx2', '**/*.ogg', '**/*.opus'],

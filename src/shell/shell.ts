@@ -79,6 +79,8 @@ const TEXT_FIELD_KEYS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter', 'E
 const SCRIM_FOLLOW_S = 0.6;
 /** Seconds a result line stays in the bottom bar. */
 const NOTE_S = 6;
+/** So long before a closed universe the menu is a place to pass through, then its cards get their pictures, s. */
+const PASSING_S = 3;
 /** Seconds after the menu has said that a held pad lapsed during which the directory's roll-back notice for it is not shown again. */
 const LAPSE_ECHO_S = 30;
 /**
@@ -272,6 +274,8 @@ export function createShell(deps: ShellDeps): Shell {
   let afterIdentity: DeployStep = 'vehicle';
   /** What is done once the player has a callsign and is in the menu: the place the page was opened for, or the view they asked for before they had one. Null: that was done, or they did something else. */
   let next: (() => void) | null = deps.opensAt ? () => comeIn(deps.opensAt!) : null;
+  /** How much longer whoever is on the way to that place only passes through the menu, s: a closed universe keeps them in it. */
+  let passing = deps.opensAt ? PASSING_S : 0;
   let namedFor = false;
   let modal: OpenModal | null = null;
   /**
@@ -803,13 +807,18 @@ export function createShell(deps: ShellDeps): Shell {
     deps.intent({ kind: 'watch', from, name });
     send({ type: 'comeIn' });
   };
+  /** The player stays in the menu after all. */
+  const stayHere = (): void => {
+    next = null;
+    dirty = true;
+  };
   /** From the first press on to what is next, by way of the callsign where there is none. */
   const leadOn = (): void => {
     const st = machine.state();
     if (next === null || st.main === 'boot' || st.main === 'gate' || st.main === 'title') return;
     // (A launch, a pad that waits, a ship: what the player does goes first.)
     if (st.main !== 'hub' || practiceOn() || padReady !== null || lobbyFlow.pending() !== null) {
-      next = null;
+      stayHere();
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
@@ -817,7 +826,7 @@ export function createShell(deps: ShellDeps): Shell {
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
-    } else if (st.overlay !== 'identity') next = null;
+    } else if (st.overlay !== 'identity') stayHere();
   };
   const leaveRequest = (): void => {
     void flow()
@@ -904,6 +913,7 @@ export function createShell(deps: ShellDeps): Shell {
     state: machine.state(),
     session: session(),
     practice: practiceOn(),
+    passing: next !== null && passing > 0,
     spawn: flow(),
     sel,
     send,
@@ -2212,6 +2222,10 @@ export function createShell(deps: ShellDeps): Shell {
       // The ready pad's card, then a notice that waits: whenever no card is open and the menu is in view.
       leadOn();
       if (!modal && (padReady !== null || notices.length > 0)) offerCards();
+      if (passing > 0 && machine.state().main === 'hub' && S.liveClosedReason(ctx()) !== null) {
+        passing -= realDt;
+        if (passing <= 0) dirty = true;
+      }
       textClock += realDt;
       if (textClock >= 1 / TEXT_HZ) {
         textClock = 0;
@@ -2312,6 +2326,7 @@ export function createShell(deps: ShellDeps): Shell {
       const vehicle = deps.defs.vehicles[lost.vehicleId];
       if (!vehicle || (st.main !== 'flight' && st.main !== 'flightMenu')) return;
       const caps = deps.capabilities(vehicle, session().stores.rules.get());
+      if (!caps) return;
       const fit = { massWet: caps.massWet, diameter: caps.diameter, rules: session().stores.rules.get(), tolerance: deps.padLimitTolerance };
       const before = transitRequest?.vehicleId === lost.vehicleId ? transitRequest : null;
       const request = S.launchAgain(deps.defs, { ...lost, ...(before ? { name: before.name, site: before.site, pad: before.pad } : {}) }, session(), caps.padClass, fit);

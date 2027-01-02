@@ -9,11 +9,12 @@
  *     decodes the same in pieces as whole, whatever its padding;
  *   - with the option the field is built before `loadBody` resolves (at the creation for a preloaded body), with a
  *     turn in as many slices of the intake as the build has steps, none shared with a tile, without a turn at
- *     once; and every bound by place and of the body is what a provider without the option answers.
+ *     once; and every bound by place and of the body is what a provider without the option answers;
+ *   - a page that does not get the field holds the body's own bound at every place.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fsDefSource } from '../../../src/core/defs/fsSource';
 import { loadDefs } from '../../../src/core/defs/loader';
 import type { Vec3 } from '../../../src/core/math/vec3';
@@ -140,5 +141,31 @@ describe.skipIf(!HAS_HOME)('THE FIELD BUILT IN THE LOAD, on the baked Earth and 
     const preloaded = await createTerrainProvider(defs, source, { preload: ['moon'], yieldTurn: turn });
     expect(preloaded.diagnostics().fieldsBuilt).toEqual(['moon']);
     expect(preloaded.diagnostics().intake!.steps).toBe(stepsOf(PROVEN_HOME_FIELDS[(await source.manifest(defs.bodies.moon!.terrain!.tileset)).contentHash]!).steps);
+  }, 120_000);
+
+  afterEach(() => {
+    vi.doUnmock('../../../src/terrain/provenFieldsHome');
+    vi.resetModules();
+  });
+
+  it('a field that does not come over the line: the body is there, and its own bound holds at every place', async () => {
+    const defs = await loadDefs(fsDefSource(path.join(REPO_ROOT, 'data', 'defs')));
+    const source = createFsTileSource(TILES);
+    const whole = await createTerrainProvider(defs, source, { preload: [] });
+    vi.resetModules();
+    vi.doMock('../../../src/terrain/provenFieldsHome', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    const { createTerrainProvider: onABrokenLine } = await import('../../../src/terrain/provider');
+    const broken = await onABrokenLine(defs, source, { preload: [] });
+    for (const id of ['earth', 'moon']) {
+      for (const tp of [whole, broken]) expect(await tp.loadBody(id, `home:${id}`)).toEqual({ ok: true });
+      for (const band of [0, whole.pinnedBand(id), 30000]) {
+        const bound = whole.stableSurfaceBound(id, band);
+        expect(bound).not.toBeNull();
+        expect(broken.stableSurfaceBound(id, band)).toBe(bound);
+        for (const d of lattice(50)) expect(broken.stableSurfaceBoundAt(id, d, band)).toBe(bound);
+      }
+    }
   }, 120_000);
 });

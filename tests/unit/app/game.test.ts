@@ -6,7 +6,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGame, SLOTS, type Game } from '@/app/game';
 import type { GameSlots } from '@/app/gamePart';
+import { isPresentableVehicle } from '@/core/access/presentable';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { fliesFromPad } from '@/universe/kinds';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps, type HeadlessGame } from '../../support/headlessGame';
 import { openPage, type HeadlessPage } from '../../support/headlessPage';
@@ -122,6 +124,60 @@ describe('the game on its page', () => {
     }
     await page.frames(240);
     expect(h.game.snapshot().readouts.thrust).toBe(0);
+    h.game.stop();
+  });
+
+  /** Up from the pad, the engines off, and down again. */
+  async function losesShip(h: Played): Promise<void> {
+    expect(await climb(h)).toBeGreaterThan(20);
+    for (let i = 0; i < 2; i++) {
+      await page.key('KeyX');
+      await page.frames(10);
+    }
+    expect(await page.until(() => !card().hidden, 4000)).toBe(true);
+  }
+  const card = () => page.uiRoot.querySelector('.hud .failed')!;
+  const offered = (): string[] => card().querySelectorAll('button').filter((b) => !b.hidden).map((b) => b.written());
+
+  it('launches a lost ship again at one press', async () => {
+    const h = await open('');
+    await launch(h);
+    const lost = h.game.snapshot().activeVesselId;
+    await losesShip(h);
+    expect(offered()).toEqual(['Fly again', 'Back to the menu']);
+    card().querySelectorAll('button')[0]!.click();
+    expect(await page.until(() => screen(h) === 'flight' && h.game.snapshot().activeVesselId !== null && h.game.snapshot().activeVesselId !== lost, 2000)).toBe(true);
+    expect(card().hidden).toBe(true);
+    expect(h.errors).toEqual([]);
+    h.game.stop();
+  });
+
+  it('launches a lost ship again also where the menu does not offer its like', async () => {
+    const h = await open('');
+    await launch(h);
+    const other = Object.values(defs.vehicles).find((v) => fliesFromPad(v) && !isPresentableVehicle(defs, v.id))!;
+    h.menu!.shell.flyAgain({ vehicleId: other.id, name: 'Kite' });
+    expect(await page.until(() => screen(h) === 'flight' && h.game.snapshot().vessels.some((v) => v.id === h.game.snapshot().activeVesselId && v.vehicleId === other.id), 3000)).toBe(true);
+    expect(h.errors).toEqual([]);
+    h.game.stop();
+  });
+
+  it('offers no second launch of what stands on no pad', async () => {
+    const h = await open('');
+    await launch(h);
+    // (As a car of the shared universe: lost at the wheel, by whoever drove it.)
+    const flown = defs.vehicles[h.game.snapshot().vessels[0]!.vehicleId]!;
+    const { kind } = flown;
+    try {
+      flown.kind = 'ground';
+      await losesShip(h);
+      expect(offered()).toEqual(['Back to the menu']);
+      card().querySelectorAll('button').find((b) => !b.hidden)!.click();
+      expect(await page.until(() => screen(h) === 'hub', 600)).toBe(true);
+    } finally {
+      flown.kind = kind;
+    }
+    expect(h.errors).toEqual([]);
     h.game.stop();
   });
 

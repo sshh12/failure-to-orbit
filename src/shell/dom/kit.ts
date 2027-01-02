@@ -58,18 +58,19 @@ export const SHELL_FONT_FILES: readonly { family: string; weight: number; file: 
   { family: 'Barlow Semi Condensed', weight: 600, file: 'barlowsemicondensed-600.woff2' },
 ];
 
-/** Register the shipped faces with the document; resolves when all are loaded (a failure is reported, the fallback stack reads on). */
-export async function loadShellFonts(baseUrl: string, onError: (message: string) => void): Promise<void> {
-  await Promise.all(
-    SHELL_FONT_FILES.map(async (f) => {
-      const face = new FontFace(f.family, `url(${baseUrl}${f.file}) format('woff2')`, { weight: String(f.weight), style: 'normal', display: 'block' });
-      try {
-        document.fonts.add(await face.load());
-      } catch (err) {
-        onError(`font ${f.file} did not load: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }),
-  );
+/** Register the shipped faces with the document, each when it is loaded (a failure is reported, the fallback stack reads on). */
+export function loadShellFonts(baseUrl: string, onError: (message: string) => void): { /** Those of the game's name, which a built page asks for with itself (src/app/start/early.json). */ name: Promise<void>; all: Promise<void> } {
+  const load = async (f: (typeof SHELL_FONT_FILES)[number]): Promise<void> => {
+    const face = new FontFace(f.family, `url(${baseUrl}${f.file}) format('woff2')`, { weight: String(f.weight), style: 'normal', display: 'block' });
+    try {
+      document.fonts.add(await face.load());
+    } catch (err) {
+      onError(`font ${f.file} did not load: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const faces = SHELL_FONT_FILES.map((f) => ({ ofName: f.family === 'Barlow Condensed' && f.weight !== 600, loaded: load(f) }));
+  const settled = (of: typeof faces): Promise<void> => Promise.all(of.map((f) => f.loaded)).then(() => undefined);
+  return { name: settled(faces.filter((f) => f.ofName)), all: settled(faces) };
 }
 
 const STYLE_ID = 'shell-styles';

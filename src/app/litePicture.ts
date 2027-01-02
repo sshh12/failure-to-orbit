@@ -1,13 +1,13 @@
 /**
  * The lite renderer as the game's picture (picture.ts). The renderer itself draws the sky, the ground, the sea and the air: what
- * the game knows as features of theirs are here the names it asks about them by. Craft, sites, flames and the cabin are a second
- * chunk, asked for when the first of them starts.
+ * the game knows as features of theirs are here the names it asks about them by.
  */
 import type { RenderFeature } from '@/core/contracts/render';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { createLiteRenderer } from '@/render/lite';
 import { createLiteGovernor } from '@/render/lite/governor';
-import type { LiteCraft } from '@/render/lite/craft';
+import { buildAhead, createLiteCraft, type LiteCraft } from '@/render/lite/craft';
+import { placePackLooks } from '@/render/shared/placePacks';
 import { createTileSource } from '@/terrain/tileSource';
 import type { Picture, PictureDeps, PictureFeatureDeps, PictureFeatures, PictureModule } from './picture';
 import { startsBeforeFirstFrame } from './startStages';
@@ -16,15 +16,15 @@ import { liteSettings } from './tierSettings';
 /** `Object.assign` that takes a getter as a getter. */
 const extended = <T extends object, U extends object>(target: T, more: U): T & U => Object.defineProperties(target, Object.getOwnPropertyDescriptors(more)) as T & U;
 
-/** A feature that exists from the start of `load` on: its hooks do nothing before. */
-function arriving<T extends RenderFeature>(id: string, order: number, load: () => Promise<T>): RenderFeature & { now(): T | null } {
+/** A feature that is made when it starts: its hooks do nothing before. */
+function arriving<T extends RenderFeature>(id: string, order: number, make: () => T): RenderFeature & { now(): T | null } {
   let made: T | null = null;
   return {
     id,
     order,
     now: () => made,
     async init(ctx) {
-      const feature = await load();
+      const feature = make();
       await feature.init(ctx);
       made = feature;
     },
@@ -36,9 +36,8 @@ function arriving<T extends RenderFeature>(id: string, order: number, load: () =
   };
 }
 
-const craftProgram = () => Promise.all([import('@/render/lite/craft'), import('@/render/shared/placePacks')]);
-/** The second chunk too and the craft the player sees, for a page that may need this renderer at once. */
-export const ahead: NonNullable<PictureModule['ahead']> = async (defs, parts, report) => (await craftProgram())[0].buildAhead(defs, parts, report);
+/** The craft the player sees, for a page that may need this renderer at once. */
+export const ahead: NonNullable<PictureModule['ahead']> = buildAhead;
 
 export async function createPicture({ canvas, gpu, defs, settings, tileSource, readerReady, memory, budget, reportError }: PictureDeps): Promise<Picture> {
   const lite = await createLiteRenderer(canvas, gpu, defs, { onError: reportError, tileSource, makeSource: createTileSource, readerReady, memory, scenePixels: budget.megapixels * 1e6, triangles: budget.triangles, shadowSize: budget.shadow, tileWorkers: budget.tileWorkers });
@@ -57,19 +56,17 @@ export async function createPicture({ canvas, gpu, defs, settings, tileSource, r
   };
 
   const features = (deps: PictureFeatureDeps): PictureFeatures => {
-    let made: Promise<LiteCraft> | null = null;
-    const craft = (): Promise<LiteCraft> =>
-      (made ??= craftProgram().then(([m, packs]) =>
-        m.createLiteCraft(lite, defs, {
-          painter: deps.mfdPainter,
-          looks: packs.placePackLooks(defs),
-          groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null),
-        }),
-      ));
-    const vessels = arriving('vessels', 0, async () => (await craft()).vessels);
-    const site = arriving('site', 0, async () => (await craft()).site);
-    const effects = arriving('effects', 20, async () => (await craft()).effects);
-    const cockpit = arriving('cockpit', 100, async () => (await craft()).cabin);
+    let made: LiteCraft | null = null;
+    const craft = (): LiteCraft =>
+      (made ??= createLiteCraft(lite, defs, {
+        painter: deps.mfdPainter,
+        looks: placePackLooks(defs),
+        groundHeight: (bodyId, dir) => (deps.terrain.bodyLoaded(bodyId) ? deps.terrain.heightAt(bodyId, dir) : null),
+      }));
+    const vessels = arriving('vessels', 0, () => craft().vessels);
+    const site = arriving('site', 0, () => craft().site);
+    const effects = arriving('effects', 20, () => craft().effects);
+    const cockpit = arriving('cockpit', 100, () => craft().cabin);
     const terrain: PictureFeatures['terrain'] = {
       id: 'terrain',
       init: () => undefined,
