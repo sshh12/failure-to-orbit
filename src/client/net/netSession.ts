@@ -3235,7 +3235,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost, Fligh
         return { ok: true };
       },
       setTarget: (ref: TargetRef | null) => {
-        if (!this.replica.island) return refused('No vessel');
+        // (Somebody on foot has an island and no craft to aim from.)
+        if (!this.replica.island || this.view.empty) return refused('No vessel');
         if (ref !== null && ref.kind === 'body' && !this.defs.bodies[ref.id]) return refused('No such body');
         this.seat.setTarget(ref);
         this.driver.enter((s) => s.target(ref));

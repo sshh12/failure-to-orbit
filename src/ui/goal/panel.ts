@@ -13,7 +13,6 @@ export interface GoalPanelOptions {
   /** One of its heights is another number of km now, or a step more or less. */
   onHeight(row: string, which: number, to: { km: number } | { step: 1 | -1 }): void;
   onAuto(): void;
-  onGuide(): void;
   onInstead(): void;
   /** The button of a goal in the list. */
   onGoal(id: string): void;
@@ -136,9 +135,8 @@ export function createGoalPanel(o: GoalPanelOptions): GoalPanel {
   const planFoot = (v: PlanView): HTMLElement[] => {
     if (v.state === 'ready') {
       const auto = name('main', 'Auto flies it', v.sure ? 'Auto, all the same' : 'Auto', 'goal-auto', () => o.onAuto());
-      // (To be shown the way instead is still to be had.)
       if (v.asked) auto.setAttribute('aria-disabled', 'true');
-      return v.guide ? [auto, name('', 'You fly it, and are shown how', 'Guide me', 'goal-guide', () => o.onGuide())] : [auto];
+      return [auto];
     }
     return v.instead === null ? [] : [name('main', 'See the plan for that', v.instead, 'goal-instead', () => o.onInstead())];
   };

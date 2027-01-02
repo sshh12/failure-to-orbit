@@ -235,7 +235,7 @@ export class Lander {
     if (s.configuration['rcs'] === false) this.turn('rcs', view, out);
     if (view.value('fine') > 0) this.turn('fine', view, out);
     if (s.configuration['legs'] === false && s.stages.length <= this.p.craft.lands && caps.space?.legs) this.turn('gear', view, out);
-    this.steer(s, caps, order, dt, look.t, out);
+    this.steer(s, caps, order, dt, look.t, c);
     const engine = burning(s)?.stage;
     if (order.share > 0 && engine) {
       c['throttle'] = engine.minThrottle < 1 ? Math.max(0.002, (order.share - engine.minThrottle) / (1 - engine.minThrottle)) : 1;
@@ -265,15 +265,14 @@ export class Lander {
     };
   }
 
-  private steer(s: PlanState, caps: Capabilities, { nose, phase }: Order, dt: number, t: number, out: LegOutput): void {
+  private steer(s: PlanState, caps: Capabilities, { nose, phase }: Order, dt: number, t: number, c: Record<string, number>): void {
     const { faces } = this.p;
     const up = v3.normalize(s.r);
     const dorsal: Vec3 | null = faces !== null && phase === 'near' && v3.angle(quat.rotate(s.q, v3.unitY()), up) < UPRIGHT ? spotAt({ ...this.p, spot: faces }, t) : null;
     const { pitch, yaw, roll } = this.stick.update(s.q, s.w, nose, dorsal, dt > 1 ? 0 : dt);
     const turn = Math.max(caps.space?.turn[1] ?? 0, 1e-3);
     const stops = Math.abs(s.w.y) < ROLL_LEFT ? 0 : Math.max(-1, Math.min(1, -s.w.y / (turn * ROLL_STOPS)));
-    Object.assign(out.channels, { pitch, yaw, roll: dorsal === null ? stops : roll });
-    out.aims = { axis: [0, 1, 0], dir: v3.toTuple(nose) };
+    Object.assign(c, { pitch, yaw, roll: dorsal === null ? stops : roll });
   }
 
   /** Engines out, held as it stands until it rests; then the thrusters are out as well. */

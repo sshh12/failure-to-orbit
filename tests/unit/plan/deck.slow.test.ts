@@ -168,19 +168,29 @@ describe('a ship with a flight deck', () => {
     expect(stands).toBe(true);
     expect(f.sky.refused).toEqual([]);
   }, 300_000);
+
+  it('shoots one off while another stands right beside it', () => {
+    const { h, f } = atSea(900);
+    onCatapult(h, f, 'c1');
+    onCatapult(h, f, 'c1', 'b', -16);
+    const pilot = f.auto('a', { kind: 'reach', at: { kind: 'point', body: 'earth', lat: 0.33, lon: -2.71 }, arrive: 'hold' });
+    f.sky.run(60);
+    expect(pilot.end).toBeNull();
+    expect(f.lie('a', DECK).height).toBeGreaterThan(60);
+  }, 300_000);
 });
 
 const pilotSays = (f: Airfield): string => f.sky.pilots[0]?.record.leg?.say ?? '';
 
-/** An aircraft stands at the beginning of a catapult, its launch bar over the shuttle. Its parts. */
-function onCatapult({ defs: lib }: Harbour, f: Airfield, id: string): number {
+/** An aircraft stands at the beginning of a catapult, its launch bar over the shuttle, or so many m to the right of there. Its parts. */
+function onCatapult({ defs: lib }: Harbour, f: Airfield, id: string, craft = 'a', aside = 0): number {
   const { island } = f.sky;
   const cv = f.sky.vessel('cv')!;
   const [from, to] = Object.values(lib.parts).flatMap((p) => p.form?.drive ?? []).find((d) => d.id === id)!.axis!.map(v3.fromTuple);
   const along = v3.normalize(v3.sub(to!, from!));
-  const { v, lowest } = onWheels(lib, JET, TICK0, 'a', PILOT, 1);
+  const { v, lowest } = onWheels(lib, JET, TICK0, craft, PILOT, 1);
   const bar = v.parts.flatMap((p) => p.def.modules).find((m) => m.type === 'launchBar')!;
-  const at = v3.addScaled(v3.addScaled(from!, v3.unitZ(), 0.02 - lowest), along, -bar.at[1]);
+  const at = v3.addScaled(v3.addScaled(v3.addScaled(from!, v3.unitZ(), 0.02 - lowest), along, -bar.at[1]), v3.cross(along, v3.unitZ()), aside);
   v.q = quat.normalize(quat.mul(cv.q, quat.fromBasis(v3.cross(along, v3.unitZ()), along, v3.unitZ())));
   v.r = v3.add(cv.r, quat.rotate(cv.q, at));
   v.v = v3.add(cv.v, quat.rotate(cv.q, v3.cross(cv.w, at)));

@@ -1,5 +1,4 @@
-/** What a player sees of goals: where to go, how likely it is, who flies, and where the nose and the lever belong. */
+/** What a player sees of goals: where to go, how likely it is, and who flies. */
 export { createGoalPanel, type GoalPanel, type GoalPanelOptions } from './panel';
 export { createStepCard, type StepCard } from './step';
-export { createGuideMarks, type GuideMarks } from './marks';
-export type { AskView, GoalView, GroupView, LegView, MarksView, PlanView, RowView, SheetView, StepAct, StepView } from './view';
+export type { AskView, GoalView, GroupView, LegView, PlanView, RowView, SheetView, StepAct, StepView } from './view';

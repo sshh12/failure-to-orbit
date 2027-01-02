@@ -15,7 +15,9 @@ export interface GoalDesk extends GamePart {
   readonly pilot: PilotDriver;
   /** The goals of the flight on the page; null: it has none, or they are not here yet. */
   readonly goals: GoalPicker | null;
-  /** What is done before each control tick of the session, while somebody other than the player flies or leads. */
+  /** The flight has goals, and they are not on the page yet. */
+  readonly coming: boolean;
+  /** What is done before each control tick of the session, while somebody other than the player flies. */
   readonly onControlTick: (() => void) | undefined;
   /** The ship is the pilot's now, where the page asked for one. `mission`: what the launch carried; absent, the page's own scenario. */
   takeOver(mission?: ScenarioDef): void;
@@ -25,6 +27,8 @@ export interface GoalDesk extends GamePart {
   hands(controls: ControlInputs): ControlInputs;
   /** After the simulation has moved. */
   frame(f: GameFrame): void;
+  /** Once the frame has its camera. */
+  view(): void;
 }
 
 /** A file that did not arrive is asked for again after so many seconds, each time after twice as many. */
@@ -45,7 +49,8 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
     g.notify('Test pilot cannot fly this mission');
   };
 
-  let made: GoalPicker | null = null;
+  /** Undefined: not here yet; null: nobody keeps goals for this flight. */
+  let made: GoalPicker | null | undefined;
   let asked = false;
   let missed = 0;
   let wait = 0;
@@ -68,7 +73,10 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
   return {
     pilot,
     get goals() {
-      return here() ? made : null;
+      return (here() && made) || null;
+    },
+    get coming() {
+      return here() && made === undefined;
     },
     get onControlTick() {
       return pilot.onControlTick ?? (here() ? made?.onControlTick : undefined);
@@ -90,6 +98,7 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
       const p = pilot.pilot;
       g.notify(p?.failure ? `Test pilot gave up: ${p.failure}` : 'Test pilot finished');
     },
+    view: () => made?.view(),
     stop() {
       stopped = true;
       made?.stop();
@@ -97,15 +106,14 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
   };
 }
 
-/** The goals as the assist asks for them: its button and its card. */
+/** The goals as the assist asks for them: its button, and whether one flies. */
 export const goalAssist = (g: GameScene): GoalAssist => ({
   get button() {
     return g.goalDesk?.goals?.button;
   },
-  get card() {
-    return g.goalDesk?.goals?.card;
+  get flies() {
+    return g.goalDesk?.goals?.flies ?? false;
   },
   press: (byKey) => g.goalDesk?.goals?.press(byKey),
-  putAway: () => g.goalDesk?.goals?.putAway(),
   giveWay: () => g.goalDesk?.goals?.giveWay(),
 });

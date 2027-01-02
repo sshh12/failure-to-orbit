@@ -40,8 +40,9 @@ const NEARER = 0.7;
 const RUN = 1.3;
 /** A craft stands still over the strip, m/s. */
 const STILL = 1;
-/** Of a ship, against what stands on her deck. */
+/** Of a ship, against what stands on her deck; and nobody aboard is further from her middle than this, m. */
 const BIGGER = 4;
+const ABOARD = 1000;
 /** While somebody is on a strip, it is waited for so long at a time, s: in the air, and on the ground. */
 const WAITS = 90;
 const LOOKS = 5;
@@ -237,9 +238,12 @@ function off(at: At): LegDraft | No {
   }
   const metresAhead = metres(Math.ceil((RUN * air.takeoff) / 50) * 50);
   if (stands) return { no: `Turn it along the runway, with ${metresAhead} ahead of it.` };
-  const ship = w.near(s);
-  const seen = ship === null ? null : w.craft(ship, s.tick);
-  if (ship !== null && seen !== null && air.launchBar && seen.radius > BIGGER * caps.size.radius) {
+  // (Others may stand beside it, nearer than the middle of the ship.)
+  const ship = !air.launchBar ? undefined : w.around(s.craft, began, ABOARD).map(({ craft }) => craft).find((id) => {
+    const seen = w.craft(id, s.tick);
+    return seen !== null && seen.radius > BIGGER * caps.size.radius && v3.dist(seen.r, s.r) < seen.radius;
+  });
+  if (ship !== undefined) {
     return leg('catapult', 'Taking off by catapult', 'Take off by catapult', { at: { kind: 'craft', craft: ship }, needs: STICKS, params: { turns: turnsOf(w, s.body, s.tick), air, fuel }, entry, exit: flying(s) });
   }
   return { no: air.launchBar ? 'It has to stand on a runway or on a catapult first: taxi it there.' : 'It has to stand on a runway first: taxi it there.' };

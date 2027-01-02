@@ -1,6 +1,5 @@
 /** Styles of the controls on the glass. Sizes come from the layer in points of the screen; nothing here is blurred or filtered. */
 import { UI_COLORS, UI_FONT_FAMILY } from '@/core/ui/theme';
-import { GUIDE_COLOR } from '../goal/style';
 
 export const TOUCH_STYLE_ID = 'fto-touch-style';
 
@@ -45,9 +44,6 @@ export const TOUCH_CSS = /* css */ `
 .g-c.other .g-bar { background: rgba(95, 227, 154, 0.5); }
 .g-ask { position: absolute; left: -2px; right: -2px; bottom: 0; height: 100%; }
 .g-ask::before { content: ''; position: absolute; left: 0; right: 0; top: -3px; height: 6px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px #000; }
-/* (The guide's own colour, as the bracket on the ball; under the lever's mark, so that one sees when they meet.) */
-.g-want { position: absolute; left: -2px; right: -2px; bottom: 0; height: 100%; }
-.g-want::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; height: 10px; border: solid ${GUIDE_COLOR}; border-width: 3px 0; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
 .g-c.other { border-style: dashed; border-color: ${UI_COLORS.good}; }
 .g-c.other .g-ask::before { background: ${UI_COLORS.good}; }
 /* (Its middle is where the knob rests; the ends say where it goes.) */
