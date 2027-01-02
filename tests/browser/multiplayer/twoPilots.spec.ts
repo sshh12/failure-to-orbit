@@ -54,7 +54,7 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   const panel = page.getByTestId('goal-panel');
   await page.keyboard.press('F4');
   await expect(panel).toContainText('Where to?');
-  await page.keyboard.press('Enter');
+  await page.locator('[data-row="body earth orbit"] .pick').click();
   await expect(panel).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
   await page.locator('[data-focus="goal-auto"]').click();
   await expect.poll(() => page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'the autopilot climbs' }).toBeGreaterThan(2000);
