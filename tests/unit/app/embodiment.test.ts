@@ -685,6 +685,31 @@ it('at the wheel of a car Auto asks where to, drives there while the hands rest,
   expect(g.notes).toEqual([]);
 }, 180_000);
 
+it('at the wheel of a car whose goals are still on their way Auto says so, and asks where to once they are here', async () => {
+  let arrive = (): void => undefined;
+  const file = new Promise<void>((done) => void (arrive = done));
+  vi.doMock('@/app/goalPicker', async (real) => {
+    await file;
+    return real();
+  });
+  try {
+    const { g } = await come(false, true);
+    await g.walkTo(0);
+    await g.tap('KeyF');
+    await g.until('station');
+    await g.tap('F4');
+    expect(g.notes.splice(0)).toEqual(['Auto is still loading. Try again in a moment.']);
+    arrive();
+    await loaded(g);
+    await g.tap('F4');
+    expect(g.notes).toEqual([]);
+    expect(g.sheet).toContain('tap the ground');
+  } finally {
+    arrive();
+    vi.doUnmock('@/app/goalPicker');
+  }
+}, 180_000);
+
 it('in the seat of an aircraft Auto asks where to as well', async () => {
   const { roster } = defs.world!;
   const { g, world } = await come(false, true, { ...defs, world: { ...defs.world!, roster: { ...roster, cars: { ...roster['cars']!, vehicle: 'utility-plane' } } } });

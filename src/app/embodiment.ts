@@ -397,7 +397,7 @@ export function createEmbodiment(g: GameScene): Embodiment {
           if (flew && !planned()) sim.setControls(letGo);
           work(seat, keys);
           if (keys.ui.has('ui:autopilot') && (seat.kind === 'station' || seat.kind === 'body')) {
-            if (auto() === null) g.notify('There is no autopilot for this yet.', 'info');
+            if (auto() === null) g.notify(seat.kind === 'station' && g.goalDesk?.coming ? 'Auto is still loading. Try again in a moment.' : 'There is no autopilot for this yet.', 'info');
             else g.goalDesk?.goals?.press(true);
           }
         } else {

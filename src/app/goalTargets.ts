@@ -51,10 +51,13 @@ const PASSED = 3 * DEG;
 
 const NO_GROUND = { height: null, slope: null, water: false } as const;
 
-/** How a place lies, as far as its ground is here. */
+/**
+ * How a place lies, as far as its ground is here: the ground that is drawn and driven on. (The stable surface knows a whole body, but only
+ * roughly: it lies hundreds of metres beside the truth on a coast or in hills.)
+ */
 export function groundAt(terrain: TerrainAuthority, body: BodyDef, { lat, lon }: Spot): { height: number | null; slope: number | null; water: boolean } {
-  if (!hasGround(body) || !terrain.bodyLoaded(body.id)) return NO_GROUND;
-  const at = (a: number, b: number): number => terrain.stableHeightAt(body.id, dirFromLatLon(a, b), 0);
+  if (!hasGround(body) || !terrain.bodyLoaded(body.id, dirFromLatLon(lat, lon))) return NO_GROUND;
+  const at = (a: number, b: number): number => terrain.heightAt(body.id, dirFromLatLon(a, b), 0);
   const height = at(lat, lon);
   if (body.ocean !== null && height <= body.ocean.seaLevel) return { height: body.ocean.seaLevel, slope: 0, water: true };
   const step = FEET / body.radius;
@@ -106,16 +109,16 @@ const NEARER = 0.7;
 const ONWARD = 0.002;
 const LEAST = 0.05;
 
+/** How high what one sees of a world is, m: its ground or the sea on it. Where no ground is here yet, its round shape stands for it. */
+const seenAt = (terrain: TerrainAuthority, body: BodyDef, dir: Vec3): number => (terrain.bodyLoaded(body.id, dir) ? Math.max(body.ocean?.seaLevel ?? -Infinity, terrain.heightAt(body.id, dir, 0)) : 0);
+
 /** How far along a look the ground of a body is, m, both given in the body's own axes; null: it meets none. */
 function groundAhead(terrain: TerrainAuthority, body: BodyDef, from: Vec3, look: Vec3): number | null {
-  const sea = body.ocean?.seaLevel ?? -Infinity;
   const over = (t: number): number => {
     const at = v3.addScaled(from, look, t);
-    const dir = v3.normalize(at);
-    // (Where no ground is here yet, the round shape of its world stands for it.)
-    return v3.len(at) - body.radius - (terrain.bodyLoaded(body.id, dir) ? Math.max(sea, terrain.stableHeightAt(body.id, dir, 0)) : 0);
+    return v3.len(at) - body.radius - seenAt(terrain, body, v3.normalize(at));
   };
-  const highest = body.radius + Math.max(0, sea, terrain.elevationRange(body.id).max);
+  const highest = body.radius + Math.max(0, body.ocean?.seaLevel ?? 0, terrain.elevationRange(body.id).max);
   const middle = -v3.dot(from, look);
   const inside = highest ** 2 - (v3.dot(from, from) - middle ** 2);
   if (inside < 0) return null;
@@ -168,10 +171,12 @@ export function onPicture(s: SimSnapshot, defs: DefLibrary, terrain: TerrainAuth
   const b = s.bodies.find((x) => x.id === spot.body);
   const def = defs.bodies[spot.body];
   if (!b || !def) return null;
-  const up = quat.rotate(b.qFixedToRoot, dirFromLatLon(spot.lat, spot.lon));
-  const at = v3.add(b.rRoot, v3.scale(up, def.radius + (groundAt(terrain, def, spot).height ?? 0)));
-  // (Over the edge of its world it is behind it.)
-  if (v3.dot(v3.sub(camera.positionRoot, at), up) <= 0) return null;
+  const dir = dirFromLatLon(spot.lat, spot.lon);
+  const up = quat.rotate(b.qFixedToRoot, dir);
+  const at = v3.add(b.rRoot, v3.scale(up, def.radius + seenAt(terrain, def, dir)));
+  // (Over the edge of its world it is behind it: each is below what is level for the other. A hillside may well be higher than the eye.)
+  const away = v3.sub(camera.positionRoot, at);
+  if (v3.dot(away, up) <= 0 && v3.dot(away, v3.sub(camera.positionRoot, b.rRoot)) >= 0) return null;
   const view = new Projector(camera, { width, height, pxScale: 1 });
   const { x, y, front } = view.projectRoot(at);
   return front && view.onScreen(x, y) ? { x, y } : null;
