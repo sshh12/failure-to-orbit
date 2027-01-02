@@ -260,6 +260,21 @@ describe('the way to a flight on a phone', () => {
     expect(p.launches.map((r) => `pad-${r.site}-${r.pad}`)).toEqual([taken]);
   });
 
+  it('tells a new pilot where they live before the first launch', async () => {
+    const lives = 'Your pilot lives in this browser';
+    const p = await phone();
+    await p.press('title-fly');
+    expect(page.uiRoot.written()).toContain(lives);
+    await p.press('callsign-change');
+    expect(page.uiRoot.written()).toContain(lives);
+  });
+
+  it('does not repeat to a pilot with a callsign where they live', async () => {
+    const p = await phone({ callsign: 'PLOVER-7' });
+    await p.press('title-fly');
+    expect(page.uiRoot.written()).not.toContain('Your pilot lives in this browser');
+  });
+
   it('makes no account of a callsign that is still being typed', async () => {
     const p = await phone({ link: 'connecting' });
     await p.press('title-fly');

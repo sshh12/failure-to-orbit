@@ -225,7 +225,7 @@ test('what the menu and the graphics settings remember is restored on the next v
   await expectNoErrors(page, pageLog);
 });
 
-test('a stale calibration is said plainly; nothing measured shows no cost; the calibration holds the menu and returns; a recovery code', async ({ page, pageLog }) => {
+test('a stale calibration is said plainly; nothing measured shows no cost; the calibration holds the menu and returns; the callsign, and where its pilot lives', async ({ page, pageLog }) => {
   // Measured on another display: its values still apply, and the screen says to run it again.
   await openLab(page, '&queue=free&graphics=display');
   await toSettings(page);
@@ -281,6 +281,6 @@ test('a stale calibration is said plainly; nothing measured shows no cost; the c
   expect(await clipped(page)).toEqual([]);
   await page.locator('[data-focus="set-back"]').click();
   await settingsPage(page, 'list');
-  await expect(page.locator('[data-focus="sec-callsign"] .sh-value')).toHaveText('PLOVER-7');
+  await expect(page.locator('[data-focus="sec-callsign"] .sh-row-right')).toContainText('PLOVER-7');
   await expectNoErrors(page, pageLog);
 });
