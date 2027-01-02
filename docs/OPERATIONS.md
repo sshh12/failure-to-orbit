@@ -265,6 +265,9 @@ Measured on a development PC with real clients at full throttle; Railway's proce
   | laptop, lite picture | 2.2, 12, over 90; 2.4 | 1.0, 4.1, 52; 2.4 | 0.5, 2.9, 11; 2.2 | 0.2, 3.0, 6; 2.2 |
   | desktop | 2.1, 11, over 90; 1.7 | 0.9, 3.5, 76; 1.5 | 0.4, 2.1, 15; 1.3 | 0.3, 2.1, 6; 1.3 |
 
+  Up to the first step the longest stall is 1.2 to 1.3 s on a small phone and 0.2 to 0.6 s elsewhere; after it 0.2 to 0.45 s on phones
+  and under 0.1 s on the others.
+
   Over slow 4G the title takes 270 kB in 27 requests and the first step 2.0 MB in 45 (2.6 MB on a small phone, where the planet has begun
   to come by then). Most of that is the program (840 kB), the first picture's (240 kB) and the definitions (220 kB); limits hold them in
   `tools/dev/build-client.mjs` and `tests/browser/start/begin.spec.ts`. A desktop then goes on to the full renderer, which takes longer

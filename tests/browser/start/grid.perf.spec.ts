@@ -68,7 +68,7 @@ interface Visit {
   beside: number;
   /** What one and the same piece of work took on the main thread just before, ms: with others at work on the machine it takes longer. */
   pace: number;
-  /** The longest time without a new frame, ms: from the title until they walk, and from there on. */
+  /** The longest time without a new frame, ms: from the title until they walk, and from there on for as long as the visit was watched. */
   stalls: { before: number; after: number };
   files: { url: string; kilobytes: number; asked: number; first: number; done: number }[];
   /** What the page itself measures of its start (`app.boot.<step>`), s. */
@@ -161,13 +161,14 @@ async function visit({ page, meter }: { page: Page; meter: Meter }, device: Devi
   return { title, walks, whole, best, missing, stalls: { before: longest(from + title.seconds * 1000, walksAt), after: longest(walksAt, Infinity) }, end: now(), beside: beside(), pace, files, steps: steps.map(({ name, at, ms }) => ({ name, from: (at - from) / 1000, to: (at + ms - from) / 1000 })) };
 }
 
-/** What only the last visit was watched for. */
-const endOf = (visits: readonly Visit[]): Pick<Visit, 'whole' | 'best' | 'missing' | 'end'> => {
-  const { whole, best, missing, end } = visits.at(-1)!;
-  return { whole, best, missing, end };
-};
 /** The visit whose player walks neither first nor last. */
 const middle = (visits: readonly Visit[]): Visit => [...visits].sort((a, b) => a.walks.seconds - b.walks.seconds)[visits.length >> 1]!;
+/** The middle visit to the first step; what comes after it is the last one's, which alone was watched further. */
+const summed = (visits: readonly Visit[]): Visit => {
+  const counts = middle(visits);
+  const { whole, best, missing, end, stalls } = visits.at(-1)!;
+  return { ...counts, whole, best, missing, end, stalls: { before: counts.stalls.before, after: stalls.after } };
+};
 
 for (const [lineName, line] of among(LINES, process.env.LOADING_LINES)) {
   for (const [name, device] of among(DEVICES, process.env.LOADING_DEVICES)) {
@@ -203,7 +204,7 @@ for (const [lineName, line] of among(LINES, process.env.LOADING_LINES)) {
           }
         }
       });
-      const record = { line: lineName, device: name, draws: device.draws, first: { ...middle(first), ...endOf(first) }, again: { ...middle(again), ...endOf(again) }, all: { first: first.map(({ files: _, steps: __, ...v }) => v), again: again.map(({ files: _, steps: __, ...v }) => v) } };
+      const record = { line: lineName, device: name, draws: device.draws, first: summed(first), again: summed(again), all: { first: first.map(({ files: _, steps: __, ...v }) => v), again: again.map(({ files: _, steps: __, ...v }) => v) } };
       const dir = path.resolve('out', 'loading', RUN);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(record, null, 1));

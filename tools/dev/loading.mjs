@@ -47,7 +47,7 @@ function table() {
       return r ? [row(line, device, r, 'first', r.first), row(line, device, r, 'again', r.again)] : [];
     }),
   );
-  return ['| Device, line | Visit | Title, s | Walks, s | Whole picture, s | kB, requests to the title | to walking | Longest stall before / after walking, ms |', '|---|---|---|---|---|---|---|---|', ...rows].join('\n');
+  return ['| Device, line | Visit | Title, s | Walks, s | Whole picture, s | kB, requests to the title | to walking | Longest stall until walking / until the picture is whole, ms |', '|---|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
 if (typeof opts.waterfall === 'string') {
