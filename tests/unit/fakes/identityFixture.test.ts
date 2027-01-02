@@ -1,7 +1,7 @@
 /**
  * The identity fixture (src/core/fakes/identityFixture.ts): the seam the menu's identity screen calls - a check
  * that answers available, taken (with suggestions) or invalid (with the service's words), a create that fixes
- * the callsign, a 100-bit recovery code when it is asked for, answers held until `advance` moves the fixture's time.
+ * the callsign, answers held until `advance` moves the fixture's time.
  */
 import { describe, expect, it } from 'vitest';
 import { createIdentityFixture } from '@/core/fakes/identityFixture';
@@ -15,12 +15,10 @@ describe('the identity fixture', () => {
     expect(await id.check('PLOVER-7')).toEqual({ status: 'available' });
   });
 
-  it('creates the account once: the callsign is set, and its recovery code has 20 symbols of 5 bits', async () => {
+  it('creates the account once: the callsign is set, and taken from then on', async () => {
     const id = createIdentityFixture();
     await id.create('plover-7');
     expect(id.callsign()).toBe('PLOVER-7');
-    const renewed = await id.renewRecoveryCode();
-    expect(renewed.ok && renewed.recoveryCode).toMatch(/^([2-9A-HJ-NP-Z]{4}-){4}[2-9A-HJ-NP-Z]{4}$/);
     expect(await id.check('PLOVER-7')).toMatchObject({ status: 'taken' });
     await expect(id.create('x')).rejects.toThrow(/must be/);
   });

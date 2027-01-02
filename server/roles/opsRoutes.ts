@@ -380,7 +380,7 @@ export class OpsRoutes {
       isolateWatch: { silentMs: Math.round(silentMs), boundMs: settings.isolateSilenceMs },
       publisher: { ...publisher.stats, pollAfterS: publisher.pollAfterS(), readers: publisher.readers(), requestsPerS: publisher.rate(), stretchedForS: publisher.stretchedForS(), requestBudget: settings.pub.requestBudget, addresses: publisher.addresses.addresses },
       api: { ...api.stats },
-      accounts: { ...accounts.counts, slowHashes: { ...accounts.slow.counts }, challenges: { ...accounts.challenges.counts, outstanding: accounts.challenges.outstanding } },
+      accounts: { ...accounts.counts, challenges: { ...accounts.challenges.counts, outstanding: accounts.challenges.outstanding } },
       door: { trustedProxies: settings.trustedProxies.map((t) => t.text) },
     };
   }

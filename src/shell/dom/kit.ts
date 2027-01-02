@@ -22,12 +22,11 @@
  */
 import { byHand, HANDS_CSS } from './hands';
 
-/** Families of the shipped OFL type (public/assets/ui/fonts, credits.json): display, labels and body; codes in the system's mono face. */
+/** Families of the shipped OFL type (public/assets/ui/fonts, credits.json): display, labels and body. */
 export const SHELL_FONTS = {
   display: "'Barlow Condensed', Bahnschrift, 'Segoe UI', system-ui, sans-serif",
   label: "'Barlow Semi Condensed', Bahnschrift, 'Segoe UI', system-ui, sans-serif",
   body: "Barlow, Bahnschrift, 'Segoe UI', system-ui, sans-serif",
-  mono: "ui-monospace, 'Cascadia Mono', Consolas, 'Lucida Console', monospace",
 } as const;
 
 /**
@@ -257,7 +256,6 @@ const SHELL_CSS = `
 .sh-fieldrow { display: flex; gap: calc(1 * var(--u)); align-items: stretch; }
 .sh-fieldrow .sh-field { flex: 1; min-width: 0; }
 .sh-verdict { min-height: 1.6em; font-family: ${F.label}; font-weight: 600; font-size: var(--f-body); display: flex; flex-wrap: wrap; align-items: center; gap: calc(0.8 * var(--u)); }
-.sh-code { font-family: ${F.mono}; font-weight: 600; font-size: max(20px, calc(2.5 * var(--u))); letter-spacing: 0.04em; color: var(--ink); user-select: text; padding: calc(1.2 * var(--u)) calc(1.4 * var(--u)); border: 1px solid var(--line-2); background: rgba(0, 0, 0, 0.45); word-break: break-all; }
 
 .sh-readouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.4 * var(--u)) calc(1.6 * var(--u)); }
 .sh-readouts.sh-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }

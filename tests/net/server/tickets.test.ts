@@ -10,7 +10,7 @@ import { FieldReports } from '../../../server/api/fieldReports';
 import { Accounts, TICKET_LIFE_S } from '../../../server/gate/identity';
 import { scratchLobby } from './stack';
 
-const LIMITS = { createBurst: 50, createPerAddressHour: 50, recoverPerAddressHour: 10, renameDays: 30, slowHashesAtOnce: 1, slowHashesWaiting: 1 };
+const LIMITS = { createBurst: 50, createPerAddressHour: 50, renameDays: 30 };
 const MIN = 60_000;
 const LIFE = TICKET_LIFE_S * 1000;
 type Write = (fn: (c: pg.Client) => Promise<void>) => Promise<void>;

@@ -1,6 +1,6 @@
 /**
  * THE SERVER'S NONCES FOR THE PROOFS OF THE API (review 1 of this package, finding 3; server/gate/identity.ts):
- * a proof of renew, rename or delete is over a sentence that ends with a nonce the server handed out, and the
+ * a proof of ticket, rename or delete is over a sentence that ends with a nonce the server handed out, and the
  * nonce is good ONCE, for two minutes. (The replay itself, over HTTP against the accounts of a database, is the
  * stack suite's: tests/net/server/pub.test.ts.)
  */

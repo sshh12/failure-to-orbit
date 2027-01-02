@@ -9,7 +9,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { quat } from '../../../src/core/math/quat';
 import { v3, type Vec3 } from '../../../src/core/math/vec3';
 import { appUrl, assertDiscreteGpu, expect, saveScreenshot } from '../harness';
-import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
+import { key, settle, waitMain, waitState } from '../app/menuDriver';
 import { flight, press, test } from '../multiplayer/players';
 
 const SHOTS = 'start';
@@ -90,10 +90,6 @@ test('with none of the planet\'s files to be had a player comes in, walks, and l
     await press(page, 'fm-leave');
     await waitMain(page, 'hub');
     await settle(page, 6);
-    if ((await hooks(page)).modal === 'offerCode') {
-      await page.waitForFunction(() => window.__menu!.hooks()['modalReady']);
-      await press(page, 'modal-secondary');
-    }
     await press(page, 'launch');
     await waitState(page, 'deploy/vehicle');
     await key(page, 'Enter', 'deploy/pad');

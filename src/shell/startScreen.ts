@@ -9,7 +9,7 @@ import type { ClientStores, SpawnRequest } from '@/core/contracts/session';
 import { flyableShips, ownShips } from '@/core/crews';
 import { clipText, el, playerText, scrollBox, setText } from './dom/kit';
 import { findFriend, friendPad, friendSlot, friendWords, sitesIn } from './friend';
-import { callsignChoice, callsignField, callsignReady, needsIdentity, type IdentityFlow } from './identity';
+import { callsignChoice, callsignField, callsignReady, needsIdentity, PILOT_LIVES, type IdentityFlow } from './identity';
 import type { MenuVehicle } from './library';
 import { linkTone } from './link';
 import { newestFirst, removedWords } from './notices';
@@ -44,8 +44,6 @@ export interface StartExtras {
   flow: IdentityFlow;
   /** The callsign is made. */
   named(): void;
-  /** The card for whoever has flown before, on another device; null where none can be recovered. */
-  pilot: (() => void) | null;
   /** Out of practice, back to the shared universe. */
   live(): void;
   /** The pad of a launch that had to wait, with the craft on it; null while there is none. */
@@ -128,7 +126,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     const last = (s: ShipRecord): number => (s.vesselId === memory.flown ? Infinity : s.lastFlownWallMs);
     return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => mine.has(s) && resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
   };
-  const isUnnamed = (): boolean => !ctx.practice && needsIdentity(deps.identity, x.flow);
+  const isUnnamed = (): boolean => !ctx.practice && needsIdentity(deps.identity);
   const unnamed = isUnnamed();
   if (unnamed && memory.named) memory.asked = memory.named = false;
   const ready = x.ready();
@@ -267,7 +265,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   else if (ctx.practice) title = head('Practice', 'Your own pads, no network. Nothing is kept.');
   else if (friend !== null) title = head(el('span', '', 'Fly with ', playerText(friend, 24)), where_);
   else if (ship) title = head(playerText(ship.name, S.NAME_MAX), where_);
-  else if (unnamed) title = head('Your first flight', 'All is chosen for you. Launch, or change it.');
+  else if (unnamed) title = head('Your first flight', choice ? PILOT_LIVES : 'All is chosen for you. Launch, or change it.');
   else title = head('A new flight', null);
 
   const practise = instead(ctx.startPractice);
@@ -279,7 +277,6 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     const invites = deps.friends?.join ?? null;
     if (friend !== null) links.append(S.button('fly-alone', 'Fly on your own', instead(() => ((sel.friend = null), (sel.slot = { kind: 'live' }), ctx.rebuild()))));
     else if (invites !== null) links.append(S.button('fly-with', `Fly with ${isolate(invites, 24)}`, instead(() => ((sel.friend = invites), (sel.padTaken = false), ctx.rebuild()))));
-    if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
     if (deps.spectate) links.append(S.button('look-around', 'Look around', instead(() => S.lookAround(ctx))));
     if (!unnamed && deps.friends) links.append(S.button('invite-friends', 'Invite friends', instead(() => S.inviteFriends(ctx))));
@@ -325,7 +322,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   // (Another subject is read from its top.)
   const first = ship !== null || ready !== null;
   const waits = ctx.spawn.pending();
-  const body = scrollBox(`start-${ctx.practice ? 'practice' : (friend ?? 'own')}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, callsign ? naming : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
+  const body = scrollBox(`start-${ctx.practice ? 'practice' : (friend ?? 'own')}`, title, notice, back || lost ? el('div', 'sh-list', back?.row, lost?.row) : null, first ? el('div', 'sh-start-new', el('div', 'sh-label', 'A new flight'), newOne) : null, choice && (ctx.practice || friend !== null) ? el('p', 'sh-body sh-dim', PILOT_LIVES) : null, callsign ? naming : null, list, waits && !first ? el('div', 'sh-btns', newOne) : null, details ? el('div', 'sh-list', details.row) : null, links.firstElementChild ? links : null);
   const view = craftInView(ctx);
   /** The page was made for this ship, or for none. */
   const madeFor = own?.vesselId;

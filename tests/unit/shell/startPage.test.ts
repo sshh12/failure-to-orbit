@@ -83,7 +83,6 @@ async function phone({ callsign = null as string | null, taken = [] as string[],
       check: () => Promise.resolve({ status: 'available' }),
       generate: () => NAMES[next++]!,
       rule: () => 'letters and digits',
-      recover: () => Promise.resolve({ ok: false, reason: 'No pilot has this code' }),
       create: async (wanted: string) => {
         asked.push(wanted);
         if (taken.includes(wanted)) throw new Error('That callsign is taken');
@@ -155,22 +154,6 @@ describe('the way to a flight on a phone', () => {
     p.link('online');
     await p.wait(0.5);
     expect(p.launches).toHaveLength(1);
-  });
-
-  it('takes a pilot who flew elsewhere to their recovery code, and launches nobody meanwhile', async () => {
-    const p = await phone({ link: 'connecting' });
-    await p.press('title-fly');
-    await p.press('launch-commit');
-    await p.press('have-pilot');
-    expect(page.uiRoot.written()).toContain('Use a recovery code');
-    p.link('online');
-    await p.wait(0.5);
-    // (Nor when they find that they have no code at hand.)
-    page.uiRoot.querySelectorAll('button').find((b) => b.written().includes('Not now'))!.click();
-    await p.wait(1);
-    expect(page.uiRoot.written()).not.toContain('Use a recovery code');
-    expect(p.asked).toEqual([]);
-    expect(p.launches).toEqual([]);
   });
 
   it('is no longer when a suggested callsign turns out to be taken', async () => {
@@ -275,6 +258,21 @@ describe('the way to a flight on a phone', () => {
     await p.press(taken!);
     await p.press('launch-commit');
     expect(p.launches.map((r) => `pad-${r.site}-${r.pad}`)).toEqual([taken]);
+  });
+
+  it('tells a new pilot where they live before the first launch', async () => {
+    const lives = 'Your pilot lives in this browser';
+    const p = await phone();
+    await p.press('title-fly');
+    expect(page.uiRoot.written()).toContain(lives);
+    await p.press('callsign-change');
+    expect(page.uiRoot.written()).toContain(lives);
+  });
+
+  it('does not repeat to a pilot with a callsign where they live', async () => {
+    const p = await phone({ callsign: 'PLOVER-7' });
+    await p.press('title-fly');
+    expect(page.uiRoot.written()).not.toContain('Your pilot lives in this browser');
   });
 
   it('makes no account of a callsign that is still being typed', async () => {

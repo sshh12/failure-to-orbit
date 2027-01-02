@@ -75,7 +75,7 @@ People and `smoke.ts` look at `/readyz`.
 
 Done: the page is https://failure-to-orbit.up.railway.app, the game https://failure-to-orbit-game.up.railway.app. To do it again
 from nothing, with the `railway` CLI logged in and linked (`railway link`), follow the steps below. Keep the page's domain: pilots'
-keys live in the browser under it, so a change costs every pilot their account unless they kept their recovery code.
+keys live in the browser under it, so a change costs every pilot their account.
 
 In a new project, first: `railway init`, `railway bucket create packs --region iad` and `railway bucket create dumps --region iad`;
 then put the new project's and its environment's ids (`railway status --json`) into `deploy/railway/provision.mjs`.

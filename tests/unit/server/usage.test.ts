@@ -1,12 +1,12 @@
 /**
- * THE COST NUMBERS, THE TRIGGERS AND THE RECOVERY CODE (brief `server-persistence`: observability, the API): the
+ * THE COST NUMBERS, THE TRIGGERS AND THE PROOF OF A KEY (brief `server-persistence`: observability, the API): the
  * accumulators per hour and what a start reads back, the one formula at list prices, the thresholds an
- * operator reads, the Prometheus text, and the code's form and slow hash. The routes themselves, the store's
+ * operator reads, the Prometheus text, and what a signature proves. The routes themselves, the store's
  * `usage_hour` rows and their read-back are flown on the stack (tests/net/server/api.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { settingsFromEnv } from '../../../server/config';
-import { hashRecoveryCode, newRecoveryCode, normaliseRecoveryCode, verifySignature } from '../../../server/gate/identity';
+import { verifySignature } from '../../../server/gate/identity';
 import { metricsText, opsText, triggersOf } from '../../../server/ops';
 import { CANNOT_SEE, costOf, UsageMeter, type UsageRow } from '../../../server/usage';
 
@@ -157,24 +157,7 @@ describe('the settings', () => {
   });
 });
 
-describe('the recovery code', () => {
-  it('is 100 bits in four groups of Crockford base32, read as people type it, and found by a slow hash that is the same for every spelling', async () => {
-    const code = newRecoveryCode();
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/);
-    expect(newRecoveryCode()).not.toBe(code);
-    // 13 random bytes are read, 100 bits of them are used: all ones is twenty Z.
-    expect(newRecoveryCode(() => new Uint8Array(13).fill(255))).toBe('ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ');
-    expect(normaliseRecoveryCode('abcde-fghjk mnpqr-stvwx')).toBe('ABCDEFGHJKMNPQRSTVWX');
-    expect(normaliseRecoveryCode('OIL00-00000-00000-00000')).toBe('01100000000000000000');
-    expect(normaliseRecoveryCode('ABCDE-FGHJK-MNPQR-STVW')).toBeNull();
-    expect(normaliseRecoveryCode('ABCDE-FGHJK-MNPQR-STVWU')).toBeNull();
-    const hash = await hashRecoveryCode(code);
-    expect(hash).toMatch(/^scrypt15\$[A-Za-z0-9+/]{43}=$/);
-    expect(await hashRecoveryCode(code.toLowerCase().replace(/-/g, ' '))).toBe(hash);
-    expect(await hashRecoveryCode(newRecoveryCode())).not.toBe(hash);
-    await expect(hashRecoveryCode('short')).rejects.toThrow();
-  });
-
+describe('the proof of a key', () => {
   it('a device key\'s signature over the sentence that names the act verifies, and no other sentence does', async () => {
     const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
     const raw = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey));

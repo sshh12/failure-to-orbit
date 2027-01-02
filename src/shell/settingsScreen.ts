@@ -11,7 +11,7 @@
  *   Display    the size of the menu, less motion, fullscreen and keyboard, the view a flight starts in: the
  *              menu's own, kept in this browser (prefs.ts).
  *   Controls   the keys' reference.
- *   Callsign   who the player is here, and the recovery code's way in.
+ *   Callsign   who the player is here.
  *   Sound      the volume and mute.
  *
  * A value is changed with LEFT and RIGHT (with the mouse: its arrows, or a level of the strip); Enter on a value
@@ -19,9 +19,10 @@
  */
 import { byHand, hasKeys } from './dom/hands';
 import { el, focusable, playerText, scrollBox, setText } from './dom/kit';
+import { PILOT_LIVES } from './identity';
 import { button, NAME_MAX, readout, row, titles, type ModalSpec, type PromptEntry, type ScreenCtx, type ScreenView } from './screens';
 import { calibrationWords, changeWords, graphicsRows, isCurrent, levelCells, lowestChange, profileWords, restartsView, ROW_PRESET, stepChange, UI_SCALES, type SettingsSection, type ValueRow } from './settingsView';
-import type { GraphicsChange, GraphicsHost, IdentityHost, SoundHost } from './types';
+import type { GraphicsChange, GraphicsHost, SoundHost } from './types';
 
 export interface SettingsExtras {
   /** The page that is open; null = the list. */
@@ -34,12 +35,6 @@ export interface SettingsExtras {
   calibrate(): void;
   /** To the choice of a callsign (the first Play's screen). */
   chooseCallsign(): void;
-  /**
-   * The account has a NEW recovery code (the typed one was used up by a recovery, or the player asked for a new
-   * one): the shell shows it through the recovery screen and holds the menu until it is confirmed as saved. Null:
-   * the account was recovered and its new code did not arrive.
-   */
-  showNewCode(recoveryCode: string | null, why: 'recovered' | 'renewed'): void;
   /** A wall time as a date and time in the player's own zone. */
   formatWallDate(wallMs: number): string;
   /** True when the menu is over a flight (the flight menu's Settings): the flight is the scene behind. */
@@ -109,7 +104,7 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const graphics = row('sec-graphics', 'sh-none', 'Graphics', g ? '' : 'Not available here', '', '', () => x.open('graphics'), g === null);
   const display = row('sec-display', 'sh-none', 'Display', byHand() ? 'The size of the menu, motion, where a flight starts' : 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
-  const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
+  const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here', '', null, () => x.open('callsign'));
   const test = row('sec-performance', 'sh-none', 'Performance test', '', '', null, () => deps.settings?.performance?.open(), true);
   const sound = row('sec-sound', 'sh-none', 'Sound', 'How loud the game is', '', null, () => x.open('sound'));
   // (Fingers have no keys to look up, and no room for a tab of credits.)
@@ -475,90 +470,22 @@ function soundScreen(ctx: ScreenCtx, x: SettingsExtras, s: SoundHost): ScreenVie
 
 // ---------------------------------------------------------------------------------------------- callsign
 
-/** Longest recovery code the field takes, in characters. */
-const CODE_MAX = 40;
-
-/** The card that takes a recovery code, with its own first words. */
-export function recoverCard(recover: NonNullable<IdentityHost['recover']>, show: (newCode: string | null) => void, words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: string }): ModalSpec {
-  return {
-    name: words.name,
-    title: words.title,
-    body: words.body,
-    field: { label: 'Recovery code', value: '', maxLength: CODE_MAX },
-    primary: {
-      text: 'Recover',
-      run: async (value) => {
-        const code = value.trim();
-        if (code === '') return 'Type the code you saved.';
-        const r = await recover(code);
-        if (!r.ok) return r.reason;
-        show(r.recoveryCode);
-        return null;
-      },
-    },
-    secondary: { text: words.notNow ?? 'Not now' },
-  };
-}
-
-/** The card that makes the account's recovery code, with its own first words. (The code goes to the shell and not through the card: it is shown also to a player who stopped waiting for it, since the one before works no more.) */
-export function recoveryCodeCard(renew: () => Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>, show: SettingsExtras['showNewCode'], words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: () => void }): ModalSpec {
-  return {
-    name: words.name,
-    title: words.title,
-    body: [...words.body, 'The code is shown once: have something to write on, or a place to save a file.'],
-    primary: {
-      text: 'Show my code',
-      run: async () => {
-        const r = await renew();
-        if (!r.ok) return r.reason;
-        show(r.recoveryCode, 'renewed');
-        return null;
-      },
-    },
-    secondary: { text: 'Not now', ...(words.notNow ? { run: words.notNow } : {}) },
-  };
-}
-
 function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const { deps } = ctx;
   const identity = deps.identity;
   const name = identity?.callsign() ?? null;
-  const up = ctx.linkUp();
   const who = readout('Your callsign', '', null, true);
   who.value.replaceChildren(name !== null ? playerText(name, NAME_MAX) : 'None yet');
   const lines = el(
     'div',
     'sh-group',
-    el('p', 'sh-body', name !== null ? 'Everyone sees it above your craft. No sign-up, no email: this browser holds the key that is you.' : 'You choose one before your first launch. No sign-up, no email: this browser holds the key that is you.'),
-    el('p', 'sh-body sh-dim', 'A recovery code brings your callsign and your ships to another browser, or back to this one after its data was cleared. Without one, clearing this browser loses them.'),
+    el('p', 'sh-body', `${name !== null ? 'Everyone sees it above your craft.' : 'You choose one before your first launch.'} No sign-up, no email.`),
+    el('p', 'sh-body sh-dim', PILOT_LIVES),
   );
   const buttons = el('div', 'sh-btns');
-  if (identity && name === null && up) buttons.append(button('set-choose-callsign', 'Choose a callsign', () => x.chooseCallsign(), null));
-  const recover = identity?.recover;
-  const renew = identity?.renewRecoveryCode;
-  // A code changes whose session this is, and its new code holds the menu until it is saved: both are offered in
-  // the hub only, with no launch request waiting and no pad ready (review 2, N6).
-  const requestNow = (): boolean => ctx.spawn.pending() !== null || ctx.spawn.phase().kind === 'seated';
-  const closed = x.inFlight ? 'A recovery code is used or renewed from the menu, not during a flight.' : requestNow() ? 'A recovery code can be used or renewed once your launch request is over.' : null;
-  if (identity && renew && name !== null && closed === null) {
-    const spec = recoveryCodeCard(() => renew.call(identity), x.showNewCode, { name: 'renewCode', title: 'Get your recovery code?', body: ['A code you saved before stops working at once.'] });
-    const b = button('set-renew-code', 'Get my recovery code', () => ctx.modal(spec), null);
-    if (!up) b.setAttribute('aria-disabled', 'true');
-    buttons.append(b);
-  }
-  if (identity && recover && closed === null) {
-    const spec = recoverCard((code) => recover.call(identity, code), (code) => x.showNewCode(code, 'recovered'), {
-      name: 'recover',
-      title: 'Use a recovery code',
-      body: [name !== null ? el('span', '', 'This browser becomes the account the code belongs to. ', playerText(name, NAME_MAX), ' is not lost: its own code brings it back.') : 'This browser becomes the account the code belongs to: its callsign and its ships.'],
-    });
-    const b = button('set-recover', 'Use a recovery code', () => ctx.modal(spec), null);
-    if (!up) b.setAttribute('aria-disabled', 'true');
-    buttons.append(b);
-  }
-  const cannot = !identity || !recover ? 'Recovery codes are not available here.' : closed !== null ? closed : !up ? 'The universe cannot be reached now: a recovery code is checked there.' : null;
+  if (identity && name === null && ctx.linkUp()) buttons.append(button('set-choose-callsign', 'Choose a callsign', () => x.chooseCallsign(), null));
   buttons.append(back(ctx, x));
-  const main = el('div', 'sh-rail-body', titles('Callsign', 'Settings'), scrollBox('settings-callsign', el('div', 'sh-readouts sh-two', who.root), lines, cannot !== null ? el('p', 'sh-note', cannot) : null, buttons));
+  const main = el('div', 'sh-rail-body', titles('Callsign', 'Settings'), scrollBox('settings-callsign', el('div', 'sh-readouts sh-two', who.root), lines, buttons));
   return {
     main,
     chrome: 'frame',
@@ -566,7 +493,7 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     focus: buttons.querySelector<HTMLElement>('[data-focus]')?.dataset['focus'],
     hero: heroOf(x, 'earth'),
-    key: () => `${identity?.callsign() ?? ''}|${ctx.linkUp()}|${requestNow()}`,
+    key: () => `${identity?.callsign() ?? ''}|${ctx.linkUp()}`,
   };
 }
 
