@@ -18,6 +18,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createInputSystem } from '@/input';
 import { WATCH_RATES } from '@/client/net';
+import { MapController } from '@/map';
 import type { WatchedFrom } from '@/shell';
 import type { DockingCardView } from '@/ui';
 import { WorldRoster } from '@/sim/world/roster';
@@ -83,7 +84,7 @@ class AtTheKeys {
     });
     const scene = {
       deps: { canvas, uiRoot: this.page.uiRoot, defs: known, menu: undefined, settings: { view: 'chase', deterministic: false, paused: false, pilot: null, pilotWarp: true }, reportError: (m: string) => expect.unreachable(m) },
-      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: null, view: null, paused: false, deterministic: false, frames: 0,
+      input: this.input, places, link, sim, home: null, terrain: world.clientTerrain(), hud: null, goalDesk: led && { pilot: { engaged: false }, goals: { port: led }, hands: (c: unknown) => c }, picture: { features: { map: new MapController(known, { now: () => (this.frames * 1000) / 60 }), cockpitControls: {} } }, view: null, paused: false, deterministic: false, frames: 0,
       seat: watches ? { vesselId: null, name: 'the pad', watches } : null,
       timings: { mark: () => undefined },
       notify: (m: string) => void this.notes.push(m),
@@ -768,7 +769,7 @@ it('whoever is on foot and taps the ground on the map is asked nothing: they sit
     await g.tap('KeyM');
     await world.run(2);
     expect(g.person.views.mode).toBe('map');
-    await g.click(0.5, 0.5);
+    await g.click(0.5, 0.65);
     await world.run(1.5);
   };
   await click();
