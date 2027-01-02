@@ -43,7 +43,10 @@ const GOOD = 0.25;
 const LOPSIDED = 0.5;
 const LYING = 300;
 const POINTED = 5 * DEG;
-/** More than this is missing, m/s: it lies along that first, for across it the same push costs many times as much. */
+/**
+ * More than this is missing, m/s: it lies along that first, for across it the same push costs many times as much. For less it does not turn
+ * after it: turning pushes a craft with a load on its nose sideways by nearly that, and it would go round and round after its own push.
+ */
 const MUCH = 0.5;
 const STILL = 0.1 * DEG;
 /** Past this many times what it should take, and s on top, it leads nowhere. */
@@ -165,7 +168,7 @@ class ClosesIn {
       const missing = toPoint(s, place.of, p.mu, aim, this.timeLeft(s, place.of, aim, pace, tick));
       const band = Math.max(BAND, BAND_SHARE * pace);
       this.pushing = v3.len(missing) > (this.pushing ? GOOD * band : band);
-      const turns = lies && v3.len(missing) > (this.turned ? MUCH / 2 : MUCH);
+      const turns = lies && v3.len(missing) > MUCH;
       if (turns !== this.turned) this.ahead = null;
       this.turned = turns;
       if (turns) way = missing;

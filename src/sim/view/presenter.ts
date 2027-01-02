@@ -6,7 +6,7 @@
  */
 import type { SasMode } from '@/core/contracts/controls';
 import type { TimeView } from '@/core/contracts/net';
-import type { SimEvent, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Vec3 } from '@/core/math/vec3';
 import { utOfTick } from '../clock';
@@ -83,7 +83,9 @@ export class Presenter {
   private readonly figures: StageFigures;
   /** The pilot's vessel was removed with nothing to take over yet: what it last was, and what is kept in view of it. */
   private lost: ViewVessel | null = null;
-  private wreck: VesselSnapshot | null = null;
+  /** The state it came to its end in, and when: what is kept in view goes on from there. */
+  private end: { r: Vec3; v: Vec3; ut: number } | null = null;
+  private keeps = false;
   /** The mission time last shown of the pilot's vessel: where the clock stands once it is lost. */
   private met = 0;
   private readonly lostEnv: IslandEnv;
@@ -248,17 +250,23 @@ export class Presenter {
   /** The pilot's vessel left the island for good. */
   lose(d: Departure): void {
     this.lost = viewOfDeparted(this.h.frames, this.lostEnv, d, this.h.tick);
+    this.end = { r: this.lost.r, v: this.lost.v, ut: d.ut };
   }
 
   /** Nothing takes the lost vessel's place: its wreck stays in view. */
   keepWreck(): void {
-    if (!this.wreck) this.wreck = wreckSnapshot(this.h.frames, this.lost!, utOfTick(this.h.tick));
+    this.keeps = true;
+  }
+
+  /** The lost vessel where it would be by now: the world it was lost in goes on. */
+  private lostAt(ut: number): ViewVessel {
+    return { ...this.lost!, ...this.h.frames.afterEnd(this.lost!.bodyId, this.end!, this.end!.ut, ut) };
   }
 
   /** The pilot has a vessel again. */
   regain(): void {
     this.lost = null;
-    this.wreck = null;
+    this.keeps = false;
   }
 
   /** The render root follows the pilot's vessel: to its SOI body, or to its island's reference orbit (a new one after every rebase). True when it moved. With nothing in view it stays where it is. */
@@ -272,6 +280,7 @@ export class Presenter {
 
   private build(lag: number): SimSnapshot {
     const h = this.h;
+    if (this.lost !== null) this.lost = this.lostAt(utOfTick(h.tick));
     h.plan.noteTargetRevision(utOfTick(h.tick));
     h.refresh();
     // The render root is at the pilot's vessel whatever replaced its island's reference orbit since the host last said so (a member that was the anchor left).
@@ -296,7 +305,7 @@ export class Presenter {
       focus: this.present ? vessels.find((e) => e.vessel === h.active)! : this.lost,
       focusPresent: this.present,
       seated: h.seated !== false,
-      wreck: this.wreck,
+      wreck: this.lost !== null && this.keeps ? wreckSnapshot(h.frames, this.lostAt(utOfTick(h.tick) - lag), utOfTick(h.tick) - lag) : null,
       subject: this.empty ? null : this.subject(),
       envOf: (e) => this.envOf(e),
       target: h.plan.targetCraft ? (vessels.find((e) => e.vessel.id === h.plan.targetCraft!.vesselId) ?? null) : null,

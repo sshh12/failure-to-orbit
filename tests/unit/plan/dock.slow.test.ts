@@ -3,7 +3,7 @@
  * away again for good. What an operator would check: it docks or says why, it comes near by the way in before the port and no other,
  * and it never takes itself down with somebody aboard.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Goal } from '@/core/contracts/plan';
 import { Prng } from '@/core/math/hash';
 import { quat, type Quat } from '@/core/math/quat';
@@ -304,6 +304,28 @@ describe('a slot of a plan in orbit', () => {
       expect(answer.ok && answer.plan.legs.some((l) => l.kind === 'burn'), `${off} m off`).toBe(Math.abs(off) > 5e3);
     }
   });
+});
+
+describe('a tug whose piece weighs about as much as itself', () => {
+  let was: Setup;
+  beforeAll(async () => {
+    was = s;
+    s = setup(withTug(await loadLibrary(), 4_000));
+  });
+  afterAll(() => void (s = was));
+
+  // (Turning pushes it sideways: whoever turns after his own push goes round until the thrusters are dry.)
+  it.each([7, 8, 9, 12, 21])('turns to its way and no more than about once round on it, and docks (%i)', (seed) => {
+    const d = dice(seed);
+    const host = station([ENDS[0]!], d.turn());
+    const mine = put(carrier('load'), v3.scale(d.way(), 1200 + 1200 * d.next()), v3.scale(d.way(), 0.3 * d.next()), d.turn());
+    const sky = new Sky(s, [host, mine]);
+    const pilot = sky.auto('mine', onto(ENDS[0]!, { craft: 'load', part: 'b' }));
+    let turned = 0;
+    sky.run(4000, () => (turned += pilot.record.leg?.kind === 'close-in' ? v3.len(sky.craft('mine')!.w) * (4 / 120) : 0));
+    expect(pilot.end, pilot.legs.join(', ')).toEqual({ kind: 'done' });
+    expect(turned / DEG).toBeLessThan(500);
+  }, 900_000);
 });
 
 describe('out of the way for good', () => {
