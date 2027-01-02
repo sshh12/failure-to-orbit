@@ -20,7 +20,7 @@
  * counted from the seat; then the directory rolls it back and the card says so). Another launch, or
  * Practice, while one waits is cancel-then-spawn after a confirmation that names the waiting request.
  *
- * MODAL CARDS (the recovery code, confirmations, the ready pad, the explanation of a flight the host ended)
+ * MODAL CARDS (confirmations, the ready pad, the explanation of a flight the host ended)
  * lock the machine: no tab, no Back and no banner action leaves them.
  *
  * Keys. In the menu and transit contexts the shell reads `keydown` through the context tables it was given
@@ -36,12 +36,12 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { padLocationOf } from '@/core/defs/sites';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 import { pageStorage, readPrefs, writePrefs, type MenuPrefs } from './prefs';
-import { calibrateScreen, recoverCard, recoveryCodeCard, settingsScreen } from './settingsScreen';
+import { calibrateScreen, settingsScreen } from './settingsScreen';
 import { progressWords, type SettingsSection } from './settingsView';
 import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
 import { byHand, followHands, hasKeys } from './dom/hands';
 import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, windowTooSmall as tooSmall, type Direction, type ScrimRect } from './dom/kit';
-import { identityLocked, identityScreen, needsIdentity, newIdentityFlow, replacedCodeFlow, type IdentityFlow } from './identity';
+import { identityScreen, needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from './link';
 import { createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type HubTab, type ShellEvent, type ShellMachine, type ShellState } from './machine';
 import { ArrivalLine, heroDrawn } from './heroArrival';
@@ -117,8 +117,6 @@ export interface Shell {
   flightEnded(end: FlightEnd): void;
   /** A question of the host's: a card over the menu, once no other is open. Another one, or null, takes it back. */
   ask(card: S.ModalSpec | null): void;
-  /** The code that replaced the recovery code a card of the host's took: shown until the player has saved it (null: it did not arrive). */
-  showNewCode(code: string | null): void;
   /** The ship was lost and the player flies the same one again: a new launch, straight to the pad. */
   flyAgain(lost: { vehicleId: string; name: string }): void;
   /** The element id that has the focus (test hook). */
@@ -158,7 +156,6 @@ export function createShell(deps: ShellDeps): Shell {
   let uiScale = deps.uiScale ?? stored.uiScale ?? 1;
   /** "Less motion" as the player set it by hand (stored); null = the system's preference decides. */
   let reducedChosen: boolean | null = stored.reducedMotion ?? null;
-  let codeOffered = stored.codeOffered ?? false;
   let reduced = deps.reducedMotion ?? reducedChosen ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const root = el('div', 'sh-root');
   root.dataset['shell'] = '';
@@ -239,7 +236,6 @@ export function createShell(deps: ShellDeps): Shell {
     const prefs: Partial<MenuPrefs> = { tab: st.main === 'hub' ? st.tab : (stored.tab ?? 'play'), startView: sel.startView, craftName: sel.craftName.slice(0, S.NAME_MAX), uiScale };
     if (lastSettingsPage !== null) prefs.section = lastSettingsPage;
     if (reducedChosen !== null) prefs.reducedMotion = reducedChosen;
-    if (codeOffered) prefs.codeOffered = true;
     const text = JSON.stringify(prefs);
     if (text === lastPrefs) return;
     lastPrefs = text;
@@ -270,10 +266,6 @@ export function createShell(deps: ShellDeps): Shell {
   let overlayPanel: 'controls' | 'rules' | 'settings' | null = null;
   let identityFlow: IdentityFlow = newIdentityFlow();
   const start = newStart(deps.lobby.stores);
-  /** A recovery code the server has made and the player has not seen yet: it is shown in the hub, as soon as no card is open there. */
-  let newCode: { code: string; why: 'recovered' | 'renewed' } | null = null;
-  /** The first flight is over: a recovery code is offered when the hub is quiet. */
-  let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
   /** What is done once the player has a callsign and is in the menu: the place the page was opened for, or the view they asked for before they had one. Null: that was done, or they did something else. */
@@ -476,27 +468,10 @@ export function createShell(deps: ShellDeps): Shell {
     notices.push({ spec, overFlight });
     offerCards();
   };
-  const showNewCode = (code: string | null, why: 'recovered' | 'renewed'): void => {
-    if (code !== null) newCode = { code, why };
-    else queueNotice(notice('noNewCode', 'Your callsign is back', ['Your new recovery code did not arrive, and the one you typed may have stopped working.', 'Settings, under Callsign, gives you a new one.'], 'warn'));
-    codeOffered = true;
-    savePrefs();
-  };
   const offerCards = (): void => {
     if (modal || calibrating) return;
     const st = machine.state();
     if (st.lock !== null) return;
-    if (newCode && st.main === 'hub') {
-      // The menu is held until "I have saved it": the code is never shown again.
-      identityFlow = replacedCodeFlow(newCode.code, newCode.why);
-      newCode = null;
-      machine.send({ type: 'overlay', overlay: 'identity' });
-      machine.send({ type: 'lock', name: 'identity' });
-      dirty = true;
-      byScreen = true;
-      render();
-      return;
-    }
     const inMenu = st.main === 'title' || st.main === 'hub' || st.main === 'deploy';
     // The ready pad first: its hold is running.
     if (padReady && !padReady.aside && inMenu) {
@@ -505,22 +480,6 @@ export function createShell(deps: ShellDeps): Shell {
     }
     const i = notices.findIndex((n) => inMenu || (n.overFlight && st.main === 'flightMenu'));
     if (i >= 0) openModal(notices.splice(i, 1)[0]!.spec, null, true);
-    else if (offerCode && st.main === 'hub' && st.overlay === null && linkUp() && flow().pending() === null) {
-      offerCode = false;
-      const renew = deps.identity?.renewRecoveryCode?.bind(deps.identity);
-      if (!renew || codeOffered) return;
-      const words = {
-        name: 'offerCode',
-        title: 'Save a way back to your ships?',
-        body: ['This browser holds the only key to your callsign and your ships. If its data is cleared, they are gone for good.', 'A recovery code brings them back, in this browser or another.'],
-        notNow: () => {
-          codeOffered = true;
-          savePrefs();
-          setNote('Settings, under Callsign, gives you a code whenever you want one.');
-        },
-      };
-      openModal(recoveryCodeCard(renew, showNewCode, words), null, true);
-    }
   };
 
   // ------------------------------------------------------------------------------------------ the launch request
@@ -736,7 +695,7 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const launch = (request: SpawnRequest): void => {
     // (The page that leads to a flight makes the callsign first.)
-    if (byHand() && !practiceOn() && needsIdentity(deps.identity, identityFlow)) {
+    if (byHand() && !practiceOn() && needsIdentity(deps.identity)) {
       send({ type: 'home' });
       return;
     }
@@ -824,7 +783,7 @@ export function createShell(deps: ShellDeps): Shell {
       return;
     }
     // (Also who only looks on is let in by their callsign.)
-    if (needsIdentity(deps.identity, identityFlow)) {
+    if (needsIdentity(deps.identity)) {
       next = () => watch(from, name);
       namedFor = false;
       leadOn();
@@ -852,7 +811,7 @@ export function createShell(deps: ShellDeps): Shell {
       return;
     }
     if (modal || st.lock !== null || S.liveClosedReason(ctx()) !== null) return;
-    if (!needsIdentity(deps.identity, identityFlow)) next();
+    if (!needsIdentity(deps.identity)) next();
     else if (!namedFor) {
       namedFor = true;
       send({ type: 'overlay', overlay: 'identity' });
@@ -880,7 +839,7 @@ export function createShell(deps: ShellDeps): Shell {
       return;
     }
     afterIdentity = step;
-    if (needsIdentity(deps.identity, identityFlow)) send({ type: 'overlay', overlay: 'identity' });
+    if (needsIdentity(deps.identity)) send({ type: 'overlay', overlay: 'identity' });
     else enterLive();
   };
   const enterPractice = (step: DeployStep): void => {
@@ -1054,7 +1013,6 @@ export function createShell(deps: ShellDeps): Shell {
       chooseCallsign: () => {
         if (machine.state().main === 'hub') send({ type: 'overlay', overlay: 'identity' });
       },
-      showNewCode,
       formatWallDate: wallDate,
       inFlight: machine.state().main === 'flightMenu',
     });
@@ -1063,23 +1021,9 @@ export function createShell(deps: ShellDeps): Shell {
   const named = (): void => {
     identityFlow = newIdentityFlow();
     machine.send({ type: 'unlock' });
-    codeOffered = false;
     dirty = true;
     byScreen = true;
   };
-
-  const { recover } = deps.identity ?? {};
-  /** The page that leads to a flight asks for the recovery code itself. */
-  const recoverHere = recover
-    ? (): void =>
-        openModal(
-          recoverCard((code) => recover.call(deps.identity, code), (code) => showNewCode(code, 'recovered'), {
-            name: 'recover',
-            title: 'Use a recovery code',
-            body: ['It brings your callsign and your ships here. The browser you have flown in shows it: Settings, under Callsign.'],
-          }),
-        )
-    : null;
 
   const screenFor = (st: ShellState): S.ScreenView | null => {
     const c = ctx();
@@ -1097,21 +1041,16 @@ export function createShell(deps: ShellDeps): Shell {
         if (st.overlay === 'lobby') return S.lobbyScreen(c);
         if (st.overlay === 'identity' && deps.identity) {
           return identityScreen(c, deps.identity, identityFlow, () => {
-            const created = identityFlow.recoveryCode === null && identityFlow.phase === 'done';
             identityFlow = newIdentityFlow();
             machine.send({ type: 'unlock' });
-            // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
-            if (created) {
-              codeOffered = false;
-              if (next !== null) send({ type: 'back' });
-              else enterLive();
-              setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
-            } else send({ type: 'back' });
+            if (next !== null) send({ type: 'back' });
+            else enterLive();
+            setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
           });
         }
         switch (st.tab) {
           case 'play':
-            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, pilot: recoverHere, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
+            return byHand() ? startScreen(c, { memory: start, flow: identityFlow, named, ready: () => padReady && { request: seatedRequest(padReady.request, padReady.vesselId), held: holdWords, go: goToPad, giveUp: () => releasePad('You gave up the pad. Your craft is back in the hangar.') }, inView: () => !modal && machine.state().main === 'hub' && machine.state().overlay === null && machine.state().lock === null, live: () => send({ type: 'side', side: 'practice', on: false }) }) : S.playScreen(c);
           case 'hangar':
             return S.vehicleScreen(c, false);
           case 'ships':
@@ -2174,14 +2113,6 @@ export function createShell(deps: ShellDeps): Shell {
       send({ type: 'openFlightMenu' });
     } else if (st.main !== 'leaving') runAction(st.main === 'transit' ? 'transit:back' : 'menu:back');
   };
-  // The page's edge (review 2, N7): a reload, a closed tab or a Back past the trap while a recovery code is shown
-  // and not yet confirmed would lose it for good. The browser asks before it leaves, for exactly that long.
-  const onBeforeUnload = (e: BeforeUnloadEvent): void => {
-    if (identityFlow.recoveryCode === null && newCode === null) return;
-    e.preventDefault();
-    e.returnValue = '';
-  };
-  window.addEventListener('beforeunload', onBeforeUnload);
   window.addEventListener('keydown', armTrap, { capture: true });
   window.addEventListener('pointerdown', armTrap, { capture: true });
   window.addEventListener('keydown', onKeyDown);
@@ -2267,7 +2198,7 @@ export function createShell(deps: ShellDeps): Shell {
       }
       // The ready pad's card, then a notice that waits: whenever no card is open and the menu is in view.
       leadOn();
-      if (!modal && (padReady !== null || notices.length > 0 || newCode !== null || offerCode)) offerCards();
+      if (!modal && (padReady !== null || notices.length > 0)) offerCards();
       textClock += realDt;
       if (textClock >= 1 / TEXT_HZ) {
         textClock = 0;
@@ -2321,7 +2252,6 @@ export function createShell(deps: ShellDeps): Shell {
     },
     left() {
       overlayPanel = null;
-      if (!practiceOn() && !codeOffered) offerCode = true;
       send({ type: 'left' });
       render();
       // Back at the menu: a pad that came up meanwhile, then what the host had to say about the flight.
@@ -2364,7 +2294,6 @@ export function createShell(deps: ShellDeps): Shell {
       if (before !== null && modal?.spec === before) closeModal();
       if (card !== null) queueNotice(card);
     },
-    showNewCode: (code) => showNewCode(code, 'recovered'),
     flyAgain(lost) {
       const st = machine.state();
       const vehicle = deps.defs.vehicles[lost.vehicleId];
@@ -2393,7 +2322,6 @@ export function createShell(deps: ShellDeps): Shell {
       return { state: stateName(st), main: st.main, side: st.side, focus: focusId, scrimRects: lastScrimCount, spawn: flow().phase().kind, practice: practiceOn(), textRefreshes, screenChanges, rebuilds, modal: modal?.spec.name ?? null, modalReady: modal === null || (armed(modal) && !modal.busy), padReady: padReady !== null, lock: st.lock, chip: chip.root !== null, settings: settingsShown(st) ? (settingsPage ?? 'list') : null, warm: { state: warm.state, screens: warm.screens.slice(), pictures: warm.pictures, shownAt: warm.shownAt, removedAt: warm.removedAt } };
     },
     dispose() {
-      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('keydown', armTrap, { capture: true });
       window.removeEventListener('pointerdown', armTrap, { capture: true });
       window.removeEventListener('keydown', onKeyDown);
@@ -2437,4 +2365,3 @@ function decodePicture(url: string): Promise<void> {
 
 // Words shared with the screens (kept here so the banner reads like the queue card).
 import { formatEstimate as estimateWords, ordinal as ordinalWords } from './spawnFlow';
-void identityLocked;

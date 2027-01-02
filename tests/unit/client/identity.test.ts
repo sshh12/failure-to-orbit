@@ -34,12 +34,6 @@ async function player(service: AccountService, callsign: string, storage: Identi
   return p;
 }
 
-async function codeOf(p: DeviceIdentity): Promise<string> {
-  const r = await p.renewRecoveryCode();
-  if (!r.ok) throw new Error(r.reason);
-  return r.recoveryCode;
-}
-
 /** Whether a gateway lets this page in as its account. */
 async function letIn(service: AccountService, p: DeviceIdentity): Promise<boolean> {
   const nonce = crypto.getRandomValues(new Uint8Array(16));
@@ -61,34 +55,6 @@ describe('the device identity', () => {
     expect(await again.create('OTHER')).toEqual({ ok: false, reason: 'This browser already has an account' });
   });
 
-  it('a player gets a recovery code, and with it the same account in another browser, typed carelessly', async () => {
-    const service = new AccountService();
-    const laptop = await player(service, 'KESTREL');
-    const code = await codeOf(laptop);
-    const phone = await page(service);
-    const bound = await phone.recover(`  ${code.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o')} `);
-    expect(bound).toMatchObject({ ok: true, callsign: 'KESTREL' });
-    expect(phone.accountId).toBe(laptop.accountId);
-    expect(await letIn(service, phone)).toBe(true);
-    expect(await letIn(service, laptop)).toBe(true);
-    // The code that was typed is used up; the one that came back is the account's.
-    const third = await page(service);
-    expect(await third.recover(code)).toMatchObject({ ok: false, reason: 'That recovery code is not known' });
-    expect(third.accountId).toBeNull();
-    expect(await third.recover((bound as { recoveryCode: string }).recoveryCode)).toMatchObject({ ok: true, callsign: 'KESTREL' });
-  });
-
-  it('a new recovery code ends the one before', async () => {
-    const service = new AccountService();
-    const p = await page(service);
-    expect(await p.renewRecoveryCode()).toEqual({ ok: false, reason: 'This browser has no account yet' });
-    await p.create('KESTREL');
-    const old = await codeOf(p);
-    const next = await codeOf(p);
-    expect((await (await page(service)).recover(old)).ok).toBe(false);
-    expect((await (await page(service)).recover(next)).ok).toBe(true);
-  });
-
   it('another callsign, a second change too soon with the rule that says so, and the end of the account, whose name is free again', async () => {
     const service = new AccountService();
     const storage = browserStorage(true);
@@ -101,10 +67,15 @@ describe('the device identity', () => {
     await player(service, 'OSPREY');
   });
 
-  it('nobody renews, renames or ends an account with the key of another', async () => {
+  it('a browser with no pilot has none to rename, to end or to hand on', async () => {
+    const p = await page(new AccountService());
+    const none = { ok: false, reason: 'This browser has no account yet' };
+    expect([await p.rename('OSPREY'), await p.deleteAccount(), await p.ticket(null)]).toEqual([none, none, none]);
+  });
+
+  it('nobody renames or ends an account with the key of another', async () => {
     const service = new AccountService();
     const p = await player(service, 'KESTREL');
-    const code = await codeOf(p);
     const thief = await player(service, 'HERON');
     const api = httpIdentityApi(service.endpoints);
     const proof = async (sentence: string): Promise<[string, Uint8Array]> => {
@@ -113,10 +84,9 @@ describe('the device identity', () => {
       return [c.nonce, await thief.sign(new TextEncoder().encode(`${sentence}:${c.nonce}`), '', '')];
     };
     const id = p.accountId!;
-    expect(await api.renewRecoveryCode(id, ...(await proof(`renew:${id}`)))).toMatchObject({ ok: false, status: 401 });
     expect(await api.rename(id, 'STOLEN', ...(await proof(`rename:${id}:STOLEN`)))).toMatchObject({ ok: false, status: 401 });
     expect(await api.deleteAccount(id, ...(await proof(`delete:${id}`)))).toMatchObject({ ok: false, status: 401 });
-    expect((await (await page(service)).recover(code)).ok).toBe(true);
+    expect(await letIn(service, p)).toBe(true);
   });
 });
 
@@ -133,27 +103,6 @@ describe('an answer that is lost on its way', () => {
     expect(await reloaded.create('MIRA')).toEqual({ ok: true });
     expect(await letIn(service, reloaded)).toBe(true);
     expect(service.tables.account.length).toBe(1);
-  });
-
-  it('a recovery: the same code works again', async () => {
-    const service = new AccountService();
-    const code = await codeOf(await player(service, 'KESTREL'));
-    service.loseAnswerOf = '/api/recover';
-    const phone = await page(service);
-    expect((await phone.recover(code)).ok).toBe(false);
-    const bound = await phone.recover(code);
-    expect(bound).toMatchObject({ ok: true, callsign: 'KESTREL' });
-    expect((await (await page(service)).recover((bound as { recoveryCode: string }).recoveryCode)).ok).toBe(true);
-  });
-
-  it('the new code of a recovery: the player has the account, is told that no code came, and can have one', async () => {
-    const service = new AccountService();
-    const code = await codeOf(await player(service, 'KESTREL'));
-    service.loseAnswerOf = '/api/recovery/renew';
-    const phone = await page(service);
-    expect(await phone.recover(code)).toEqual({ ok: true, callsign: 'KESTREL', recoveryCode: null });
-    expect(await letIn(service, phone)).toBe(true);
-    expect((await (await page(service)).recover(await codeOf(phone))).ok).toBe(true);
   });
 
   it('a browser that cannot keep the key says so before the server makes anything', async () => {

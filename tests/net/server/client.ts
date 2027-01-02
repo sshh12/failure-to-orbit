@@ -101,7 +101,7 @@ export class WireClient {
     return new WireClient(body.accountId, body.callsign!, pair.privateKey, build, defsHash);
   }
 
-  /** A client of an account that exists, with a device key of it (a key bound by a recovery code). */
+  /** A client of an account that exists, with a device key of it (a key bound by a ticket). */
   static of(accountId: string, callsign: string, privateKey: webcrypto.CryptoKey, build: string, defsHash: string): WireClient {
     return new WireClient(accountId, callsign, privateKey, build, defsHash);
   }
@@ -122,7 +122,7 @@ export class WireClient {
     return r ? { reason: r.reason, retryAfterMs: r.retryAfterMs } : null;
   }
 
-  /** The device key's signature (r || s, base64) over a sentence: what the API asks outside a session (`renew:`, `rename:`, `delete:`). */
+  /** The device key's signature (r || s, base64) over a sentence: what the API asks outside a session (`ticket:`, `rename:`, `delete:`). */
   async sign(text: string): Promise<string> {
     return Buffer.from(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.key, new TextEncoder().encode(text))).toString('base64');
   }

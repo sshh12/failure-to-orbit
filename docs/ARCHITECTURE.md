@@ -308,7 +308,9 @@ so it runs while the page loads. A timer that somebody has to be there for says 
 `src/universe/timers.ts`). A ship that has been in the air for hours with nobody there is a row that no clock paces: its flight goes on
 when somebody connects (`src/universe/fates.ts`).
 
-Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, and may have several.
+Identity is an anonymous device credential. An account record is separate from the credential, and may have several. An account lives in the
+browser it was made in: whoever clears that browser's data, or comes with another device, begins as a new pilot, and the page says so where a
+callsign is chosen and shown. The one way on is into a page installed from that browser.
 Safari gives a page on the home screen a storage of its own, so its first start knows no key. While the game is in view in the browser, a
 **ticket** lies in a cookie that no script reads (`deploy/roles/deviceTicket.ts`); the phone copies it when the page is installed, and
 the page joins the account with it and a key of its own (`src/client/identity/handover.ts`). A ticket works once and lapses in thirty days unless

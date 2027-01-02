@@ -236,8 +236,8 @@ describe('a ticket', () => {
     };
     expect(await api.ticket(id, null, ...(await signed(thief, `ticket:${id}`)))).toMatchObject({ ok: false, status: 401 });
     // What was signed for something else is no word for a ticket, and the other way round.
-    expect(await api.ticket(id, null, ...(await signed(safari, `renew:${id}`)))).toMatchObject({ ok: false, status: 401 });
-    expect(await api.renewRecoveryCode(id, ...(await signed(safari, `ticket:${id}`)))).toMatchObject({ ok: false, status: 401 });
+    expect(await api.ticket(id, null, ...(await signed(safari, `delete:${id}`)))).toMatchObject({ ok: false, status: 401 });
+    expect(await api.deleteAccount(id, ...(await signed(safari, `ticket:${id}`)))).toMatchObject({ ok: false, status: 401 });
     const once = await signed(safari, `ticket:${id}`);
     expect(await api.ticket(id, null, ...once)).toMatchObject({ ok: true });
     expect(await api.ticket(id, null, ...once)).toMatchObject({ ok: false, status: 401 });

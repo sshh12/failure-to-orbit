@@ -1,13 +1,10 @@
 /**
- * WHOSE ADDRESS A LIMIT IS COUNTED ON, AND THE SLOW HASH AS A BOUNDED RESOURCE (review 1 of this package, finding
- * 4; server/address.ts, server/gate/identity.ts `SlowHashes`). The reviewer's twelve accounts, each with a
- * forwarding header of its own, are ONE address unless the socket's peer is a proxy the deployment names; and
- * forty-eight slow hashes asked at once run two at a time, eight wait, and the rest are refused.
+ * WHOSE ADDRESS A LIMIT IS COUNTED ON (server/address.ts). Twelve accounts, each with a forwarding header of its own,
+ * are ONE address unless the socket's peer is a proxy the deployment names.
  */
 import { describe, expect, it } from 'vitest';
 import { addressKey, clientAddress, requestAddress, trustedProxiesFor, trustedProxiesOf } from '../../../server/address';
 import { settingsFromEnv } from '../../../server/config';
-import { SlowHashes } from '../../../server/gate/identity';
 
 describe('six players behind one edge (review 2 of this package, finding 3)', () => {
   it('A PRODUCTION PROCESS REFUSES TO START WITHOUT `TRUSTED_PROXIES`; `edge` makes every peer the edge: SIX PLAYERS BEHIND ONE EDGE ADDRESS ARE SIX ADDRESSES, each the `X-Real-IP` the edge states; `X-Forwarded-For`, whose last hop is the edge, is not read there', () => {
@@ -81,33 +78,5 @@ describe('the address a limit is counted on', () => {
     expect(addressKey('::1')).toBe('0:0:0:0::/64');
     expect(() => trustedProxiesOf('127.0.0.1, edge')).toThrow(/"edge" is not an address or a CIDR block/);
     expect(() => trustedProxiesOf('10.0.0.0/33')).toThrow(/not an address or a CIDR block/);
-  });
-});
-
-describe('the slow hash as a bounded resource', () => {
-  it('two run at once, eight wait their turn, and the rest are refused at once; everything that was taken is carried out, in order', async () => {
-    const slow = new SlowHashes(2, 8);
-    let running = 0;
-    let most = 0;
-    const done: number[] = [];
-    const work = (i: number) => async (): Promise<number> => {
-      running++;
-      most = Math.max(most, running);
-      await new Promise((r) => setTimeout(r, 5));
-      running--;
-      done.push(i);
-      return i;
-    };
-    // Forty-eight at once (the reviewer's burst).
-    const results = await Promise.all(Array.from({ length: 48 }, (_, i) => slow.run(work(i))));
-    expect(most).toBe(2);
-    expect(results.filter((r) => r !== null)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(results.filter((r) => r === null)).toHaveLength(38);
-    expect(done).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(slow.counts).toEqual({ run: 10, waited: 8, refused: 38 });
-    // Afterwards it is free again; a hash that throws gives its turn back.
-    await expect(slow.run(async () => Promise.reject(new Error('no')))).rejects.toThrow('no');
-    expect(await slow.run(work(99))).toBe(99);
-    expect(running).toBe(0);
   });
 });

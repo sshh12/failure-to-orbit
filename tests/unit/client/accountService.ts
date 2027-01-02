@@ -10,7 +10,6 @@ const same = (a: unknown, b: unknown): boolean => Buffer.compare(a as Buffer, b 
 class Tables {
   account: { id: string; callsign: string; renamed_ms: number | null }[] = [];
   credential: { account_id: string; public_key: Buffer }[] = [];
-  recovery: { account_id: string; code_hash: string }[] = [];
   /** `expires` in ms; -Infinity: spent. */
   device_ticket: { hash: Buffer; account_id: string; expires: number }[] = [];
 
@@ -44,14 +43,10 @@ class Tables {
           .filter((t) => same(t.hash, v[0]))
           .map((t) => ({ ...this.account.find((a) => a.id === t.account_id)!, state: t.expires === -Infinity ? 'spent' : t.expires > (v[2] as number) ? 'live' : 'lapsed', bound: this.credential.some((c) => c.account_id === t.account_id && same(c.public_key, v[1])) })),
       );
-    } else if (text.startsWith('insert into recovery')) {
-      this.recovery = [...this.recovery.filter((r) => r.account_id !== v[0]), { account_id: v[0] as string, code_hash: v[1] as string }];
     } else if (text.startsWith('select a.callsign, k.public_key')) {
       return out(this.credential.filter((c) => c.account_id === v[0]).map((c) => ({ callsign: this.account.find((a) => a.id === v[0])!.callsign, public_key: c.public_key })));
     } else if (text.startsWith('select a.id from account')) {
       return out(this.account.filter((a) => a.callsign === v[0] && this.credential.some((c) => c.account_id === a.id && same(c.public_key, v[1]))));
-    } else if (text.startsWith('select a.id, a.callsign from recovery')) {
-      return out(this.recovery.filter((r) => r.code_hash === v[0]).map((r) => this.account.find((a) => a.id === r.account_id)!));
     } else if (text.startsWith('select extract(epoch from renamed_at)')) {
       return out(this.account.filter((a) => a.id === v[0]));
     } else if (text.startsWith('update account set callsign')) {
@@ -60,7 +55,6 @@ class Tables {
     } else if (text.startsWith('delete from account')) {
       this.account = this.account.filter((a) => a.id !== v[0]);
       this.credential = this.credential.filter((c) => c.account_id !== v[0]);
-      this.recovery = this.recovery.filter((r) => r.account_id !== v[0]);
       this.device_ticket = this.device_ticket.filter((t) => t.account_id !== v[0]);
     } else throw new Error(`no such statement here: ${text}`);
     return out();
@@ -96,10 +90,7 @@ export class AccountService {
     this.accounts = new Accounts({ use: async (_connection: string, fn: (c: never) => unknown) => fn(client) } as never, (fn) => fn(client), {
       createBurst: 20,
       createPerAddressHour: 30,
-      recoverPerAddressHour: 10,
       renameDays: 30,
-      slowHashesAtOnce: 2,
-      slowHashesWaiting: 8,
     });
     this.api = new Api({
       settings: { bytesPerDay: 1e9, perAddressBytesPerDay: 2e6, sessionBytesPerDay: 1e9, perAccountBytesPerDay: 2e6, tokenRequestsPerS: 2, tokenBurst: 10 },

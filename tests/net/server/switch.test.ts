@@ -146,14 +146,14 @@ describe('the operator switch off: combined shape, host stack', () => {
       expect(made).toBeGreaterThanOrEqual(16);
       expect(made).toBeLessThanOrEqual(18);
       expect(statuses.filter((s) => s === 429)).toHaveLength(30 - made);
-      // Recovery codes likewise: ten an hour from the one address whatever the headers say, and one slow hash for each wrong code.
-      const tries = await Promise.all(Array.from({ length: 48 }, (_, i) => fetch(`${api}/api/recover`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.78.0.${i + 1}` }, body: JSON.stringify({ code: 'AAAAA-AAAAA-AAAAA-AAAAA', publicKey }) }).then(async (r) => (await r.arrayBuffer(), r.status))));
-      expect(tries.filter((s) => s === 401).length + tries.filter((s) => s === 429).length).toBe(48);
-      expect(tries.filter((s) => s === 401).length).toBeLessThanOrEqual(10);
-      const door = (await ops()) as unknown as { accounts: { limited: number; recoverFailed: number; slowHashes: { run: number; waited: number; refused: number } } };
-      expect(door.accounts.limited).toBeGreaterThanOrEqual(48);
-      // (One hash a wrong code: never two for a guess.)
-      expect(door.accounts.slowHashes.run).toBeLessThanOrEqual(10);
+      // Guessed tickets likewise: twenty at once from the one address whatever the headers say (one more by the refill).
+      const tries = await Promise.all(Array.from({ length: 48 }, (_, i) => fetch(`${api}/api/device`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.78.0.${i + 1}` }, body: JSON.stringify({ ticket: 'A'.repeat(43), publicKey }) }).then(async (r) => (await r.arrayBuffer(), r.status))));
+      const guessed = tries.filter((s) => s === 410).length;
+      expect(guessed + tries.filter((s) => s === 429).length).toBe(48);
+      expect(guessed).toBeLessThanOrEqual(21);
+      const door = (await ops()) as unknown as { accounts: { limited: number; joinFailed: number } };
+      expect(door.accounts.limited).toBeGreaterThanOrEqual(30 - made + 48 - guessed);
+      expect(door.accounts.joinFailed).toBe(guessed);
     } finally {
       for (const c of clients) c.stop();
     }

@@ -47,7 +47,7 @@ export type Arrival =
   | 'asking'
   /** The ticket has lapsed: the pilot follows once the game is looked at in the browser again. */
   | 'lapsed'
-  /** No ticket came with this page, or it was used: a recovery code is the way, or a new pilot. */
+  /** No ticket came with this page, or it was used: the pilot stays in the browser, and this page begins with a new one. */
   | 'absent';
 
 /** The browser vouches for its ticket again when this share of its time is over, and after ten minutes at the latest: a ticket that was used is replaced for the next page. */

@@ -170,11 +170,11 @@ describe('the first start of a page installed from the browser', { timeout: 60_0
     await reads('HERON-1');
   });
 
-  it('asks a page that brought no ticket for a recovery code, and leaves whoever is new alone', async () => {
+  it('tells a page that brought no ticket where a pilot of before is, and leaves whoever is new alone', async () => {
     const menu = await open({ platform: pageOf(true, new Jar()) });
-    await reads('Have you flown before?', 'Recovery code', 'New pilot');
+    await reads('Have you flown before?', 'stays there', 'New pilot');
     await cardListens();
-    page.press('modal-secondary');
+    page.press('modal-primary');
     await cardGone();
     page.key('Enter');
     await reads('Pick a craft and a pad');

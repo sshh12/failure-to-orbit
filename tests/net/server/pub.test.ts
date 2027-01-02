@@ -1,7 +1,7 @@
 /**
  * THE API AND THE ONE PUBLISHER ON THE HOST STACK (brief `server-persistence`; combined shape, one isolate; the
- * acceptance line AT STAGE-0 SIZE, not the load profile): the account's whole life over HTTP (create with its
- * recovery code, renew, recover on a new device key that then flies, rename, delete), the operator's routes
+ * acceptance line AT STAGE-0 SIZE, not the load profile): the account's whole life over HTTP (create, a ticket
+ * and the new device key it lets in, which then flies, rename, delete), the operator's routes
  * with the switch on, the metrics and the operator's page; then 500 POLLING MENU READERS against the real
  * publisher BESIDE A PILOT UNDER THRUST: `pollAfterS` stretches until the readers are back inside the request
  * budget, 429 beyond four times the budget and once the day's byte budget is spent, a request with the pilot's
@@ -128,35 +128,33 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
       expect(c.expiresInS).toBe(120);
       return c.nonce;
     };
-    // A recovery code: the device key signs the sentence.
+    // A ticket: the device key signs the sentence.
     const nonce1 = await challenge();
-    const renewal = { accountId: ann.accountId, nonce: nonce1, proof: await ann.sign(`renew:${ann.accountId}:${nonce1}`) };
-    const renewed = await post(`${api()}/api/recovery/renew`, renewal);
-    expect(renewed.status).toBe(200);
-    const code = renewed.json.recoveryCode as string;
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/);
-    // THE REVIEWER'S REPLAY: the same request again, a second and a half later, from another address: REFUSED (it
-    // was answered 200 with a second code, and that code bound a stranger's key to the account).
+    const asking = { accountId: ann.accountId, nonce: nonce1, proof: await ann.sign(`ticket:${ann.accountId}:${nonce1}`) };
+    const given = await post(`${api()}/api/ticket`, asking);
+    expect(given.status).toBe(200);
+    const ticket = given.json.ticket as string;
+    expect(ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // THE REPLAY: the same request again, a second and a half later, from another address: REFUSED (a second ticket
+    // would bind a stranger's key to the account).
     await sleep(1500);
-    const replay = await post(`${api()}/api/recovery/renew`, renewal, { 'x-real-ip': '10.9.8.7' });
+    const replay = await post(`${api()}/api/ticket`, asking, { 'x-real-ip': '10.9.8.7' });
     expect(replay).toMatchObject({ status: 401, json: { error: expect.stringMatching(/took too long/) } });
     // The sentence of before (no nonce), a nonce the server never handed out, and another account's sentence: refused.
-    expect((await post(`${api()}/api/recovery/renew`, { accountId: ann.accountId, proof: await ann.sign(`renew:${ann.accountId}`) })).status).toBe(400);
-    expect((await post(`${api()}/api/recovery/renew`, { accountId: ann.accountId, nonce: 'bm90LW9mLXRoaXMtc2VydmVy', proof: await ann.sign(`renew:${ann.accountId}:bm90LW9mLXRoaXMtc2VydmVy`) })).status).toBe(401);
+    expect((await post(`${api()}/api/ticket`, { accountId: ann.accountId, proof: await ann.sign(`ticket:${ann.accountId}`) })).status).toBe(400);
+    expect((await post(`${api()}/api/ticket`, { accountId: ann.accountId, nonce: 'bm90LW9mLXRoaXMtc2VydmVy', proof: await ann.sign(`ticket:${ann.accountId}:bm90LW9mLXRoaXMtc2VydmVy`) })).status).toBe(401);
     const nonce2 = await challenge();
-    expect((await post(`${api()}/api/recovery/renew`, { accountId: ann.accountId, nonce: nonce2, proof: await ann.sign(`renew:someone-else:${nonce2}`) })).status).toBe(401);
+    expect((await post(`${api()}/api/ticket`, { accountId: ann.accountId, nonce: nonce2, proof: await ann.sign(`ticket:someone-else:${nonce2}`) })).status).toBe(401);
     // (A nonce is spent by a proof that did not verify too.)
-    expect((await post(`${api()}/api/recovery/renew`, { accountId: ann.accountId, nonce: nonce2, proof: await ann.sign(`renew:${ann.accountId}:${nonce2}`) })).status).toBe(401);
-    // Recover on a new device, typed as people type.
+    expect((await post(`${api()}/api/ticket`, { accountId: ann.accountId, nonce: nonce2, proof: await ann.sign(`ticket:${ann.accountId}:${nonce2}`) })).status).toBe(401);
+    // The page that was installed from the browser joins with a key of its own.
     const device2 = await newKey();
-    const recovered = await post(`${api()}/api/recover`, { code: code.toLowerCase().replace(/-/g, ' '), publicKey: device2.publicKey });
-    expect(recovered.status).toBe(200);
-    expect(recovered.json).toMatchObject({ accountId: ann.accountId, callsign: ann.callsign });
-    // A second code ends the first.
-    const nonce5 = await challenge();
-    expect((await post(`${api()}/api/recovery/renew`, { accountId: ann.accountId, nonce: nonce5, proof: await ann.sign(`renew:${ann.accountId}:${nonce5}`) })).status).toBe(200);
-    expect((await post(`${api()}/api/recover`, { code, publicKey: (await newKey()).publicKey })).status).toBe(401);
-    // THE GATEWAY'S CHALLENGE AND THE API'S ACCOUNT ARE ONE ACCOUNT: the recovered device key opens a session of it.
+    const joined = await post(`${api()}/api/device`, { ticket, publicKey: device2.publicKey });
+    expect(joined.status).toBe(200);
+    expect(joined.json).toMatchObject({ accountId: ann.accountId, callsign: ann.callsign });
+    // A ticket is good for one key.
+    expect((await post(`${api()}/api/device`, { ticket, publicKey: (await newKey()).publicKey })).status).toBe(410);
+    // THE GATEWAY'S CHALLENGE AND THE API'S ACCOUNT ARE ONE ACCOUNT: the key that joined opens a session of it.
     const ann2 = WireClient.of(ann.accountId, ann.callsign, device2.pair.privateKey, health.buildId, defsHash);
     ann2.connect();
     await ann2.untilOnline(15_000);

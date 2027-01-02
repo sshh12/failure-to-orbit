@@ -11,7 +11,7 @@
  *  - A stale calibration is said plainly and its values still apply; with nothing measured no cost is shown.
  *  - The calibration's run holds the menu and comes back with its outcome (this lab plays the run's steps only:
  *    `&calibration=scripted`; without it the page says why it cannot run one).
- *  - The recovery code's way in (Settings > Callsign), and the one honest line about sound.
+ *  - Who the player is here and where their pilot lives (Settings > Callsign), and the one honest line about sound.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu/settings.spec.ts --project=functional
  */
@@ -270,64 +270,17 @@ test('a stale calibration is said plainly; nothing measured shows no cost; the c
   await waitModal(page, null);
   await settingsPage(page, 'graphics');
 
-  // Callsign: who the player is here, and the recovery code's way in (a wrong code answers in the service's words).
+  // Callsign: who the player is here, and that the pilot ends with this browser's data.
   await page.keyboard.press('Escape');
   await settingsPage(page, 'list');
   await page.locator('[data-focus="sec-callsign"]').click();
   await settingsPage(page, 'callsign');
   await expect(page.locator('.sh-rail')).toContainText('PLOVER-7');
+  await expect(page.locator('.sh-rail')).toContainText('Your pilot lives in this browser');
   await shot(page, 'settings-callsign-1280');
-  await page.locator('[data-focus="set-recover"]').click();
-  await waitModal(page, 'recover');
-  await page.keyboard.type('AAAA-BBBB');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.sh-dialog .sh-error')).toContainText('No account has this code');
-  await page.locator('.sh-dialog input').fill('7kq2 m9xd 4tpw cc8h r3nv');
-  await page.keyboard.press('Enter');
-  await waitModal(page, null);
-  // THE CODE IS ROTATED ON USE (review 2, N6): the one that was typed is dead, and the new one
-  // is shown through the recovery screen exactly as at creation, holding the menu until it is confirmed.
-  const hooksNow = (): Promise<{ state: string; lock: string | null }> => page.evaluate(() => window.__shell!.hooks());
-  await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');
-  const code = page.locator('[data-testid="recovery-code"]');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('Save your recovery code');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('Welcome back, KESTREL-41');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('The code you typed is used up');
-  const first = (await code.innerText()).trim();
-  expect(first).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/);
-  expect(first).not.toBe('7KQ2-M9XD-4TPW-CC8H-R3NV');
-  expect(await page.evaluate((c) => [window.__shell!.identity.knows('7KQ2-M9XD-4TPW-CC8H-R3NV'), window.__shell!.identity.knows(c)], first)).toEqual([false, true]);
-  await shot(page, 'identity-recovery-rotated-1280');
-  // No key, tab or Back leaves it; and the page's own edge is guarded while the code is unconfirmed (N7).
-  const before = (await hooksNow()).state;
-  for (const key of ['Escape', 'Backspace', 'KeyQ', 'KeyE']) await page.keyboard.press(key);
-  expect((await hooksNow()).state).toBe(before);
-  const leaves = (): Promise<boolean> =>
-    page.evaluate(() => {
-      const e = new Event('beforeunload', { cancelable: true });
-      window.dispatchEvent(e);
-      return e.defaultPrevented;
-    });
-  expect(await leaves()).toBe(true);
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__shell!.hooks().lock === null);
-  await settingsPage(page, 'callsign');
-  expect(await leaves()).toBe(false);
-  await expect(page.locator('.sh-rail')).toContainText('KESTREL-41');
-  await expect(page.locator('.sh-who')).toContainText('KESTREL-41');
-  // A new code on request (frontend-ux 5.14): asked first; the old one stops working; shown the same way.
-  await page.locator('[data-focus="set-renew-code"]').click();
-  await waitModal(page, 'renewCode');
-  await expect(page.locator('.sh-dialog')).toContainText('stops working at once');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('A code you saved before no longer works');
-  const second = (await code.innerText()).trim();
-  expect(second).not.toBe(first);
-  expect(await page.evaluate(([a, b]) => [window.__shell!.identity.knows(a!), window.__shell!.identity.knows(b!)], [first, second])).toEqual([false, true]);
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__shell!.hooks().lock === null);
-  await settingsPage(page, 'callsign');
-  await expect(code).toHaveCount(0);
+  expect(await clipped(page)).toEqual([]);
+  await page.locator('[data-focus="set-back"]').click();
+  await settingsPage(page, 'list');
+  await expect(page.locator('[data-focus="sec-callsign"] .sh-value')).toHaveText('PLOVER-7');
   await expectNoErrors(page, pageLog);
 });
