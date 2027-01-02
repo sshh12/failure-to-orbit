@@ -9,11 +9,28 @@ import type { BrowserContext } from '@playwright/test';
 import { v3 } from '../../../src/core/math/vec3';
 import { appUrl, assertDiscreteGpu, expect, saveScreenshot } from '../harness';
 import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { flight, press, test } from '../multiplayer/players';
+import { flight, press, test as amongPlayers } from '../multiplayer/players';
 import { begin, comeIn, firstVisit, LINK, stands, whereabouts } from './arrive';
 import { emulate, LINES } from './line';
 
 const SHOTS = 'start';
+
+/**
+ * Every test has a browser of its own: one whose last page closed while its full renderer was still being compiled gives the next page
+ * no graphics before that is done, and that would be counted as the start.
+ */
+const test = amongPlayers.extend({
+  context: async ({ playwright, launchOptions, channel, headless }, use) => {
+    const browser = await playwright.chromium.launch({ ...launchOptions, channel, headless });
+    try {
+      await use(await browser.newContext({ viewport: { width: 1280, height: 720 } }));
+    } finally {
+      await browser.close();
+    }
+  },
+});
+/** (Taken for good once somebody has it.) */
+const named = (name: string): string => `${name}-${Date.now() % 1e5}`;
 
 const told = <T>(file: string): T => JSON.parse(fs.readFileSync(process.env[file]!, 'utf8')) as T;
 
@@ -32,14 +49,13 @@ async function blocked(context: BrowserContext): Promise<string[]> {
   return inVain;
 }
 
-test('with none of the planet\'s files to be had a player comes in, walks, and lifts off from a pad', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+test('with none of the planet\'s files to be had a player comes in, walks, and lifts off from a pad', async ({ context }) => {
   const inVain = await blocked(context);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   try {
-    await firstVisit(page, 'EDDA');
+    await firstVisit(page, named('EDDA'));
     await stands(page);
     await assertDiscreteGpu(page);
     await settle(page, 60);
@@ -90,7 +106,6 @@ test('with none of the planet\'s files to be had a player comes in, walks, and l
     expect(Object.values(packs!.bytesReceived).reduce((a, b) => a + b, 0)).toBe(0);
   } finally {
     await saveScreenshot(page, SHOTS, 'blocked-last').catch(() => undefined);
-    await context.close();
   }
 });
 
@@ -109,7 +124,7 @@ test('a server that is still waking up does not hold the title back, and lets th
   await page.goto(appUrl(LINK), { waitUntil: 'commit' });
   await begin(page).waitFor({ state: 'visible' });
   expect(Date.now() - from).toBeLessThan(WAKES_MS / 2);
-  const coming = comeIn(page, 'GERDA');
+  const coming = comeIn(page, named('GERDA'));
   await expect(page.locator('#ui-root')).toContainText('Connecting to the universe. One moment.');
   await saveScreenshot(page, SHOTS, 'asleep-1-waits');
   await coming;
@@ -118,13 +133,12 @@ test('a server that is still waking up does not hold the title back, and lets th
   await saveScreenshot(page, SHOTS, 'asleep-2-stands');
 });
 
-test('over a slow line the title can be pressed and the player stands at the place before the planet is here', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+test('over a slow line the title can be pressed and the player stands at the place before the planet is here', async ({ context }) => {
   try {
     // She has been here before, and her browser kept nothing but who she is.
     const before = await context.newPage();
     await blocked(context);
-    await firstVisit(before, 'FREYA');
+    await firstVisit(before, named('FREYA'));
     await stands(before);
     await before.close({ runBeforeUnload: false });
     await context.unrouteAll();
@@ -153,13 +167,13 @@ test('over a slow line the title can be pressed and the player stands at the pla
     fs.writeFileSync('out/start/begin.json', JSON.stringify({ title, control, files }, null, 2));
     expect(files.filter((f) => /fullPicture/.test(f.url)).map((f) => f.url), 'the renderer of later').toEqual([]);
     // (A little over what it is today: whoever adds to the start meets these, and takes as much away or moves what they add behind it.)
-    expect(title.kilobytes).toBeLessThan(290);
+    expect(title.kilobytes).toBeLessThan(285);
     expect(title.requests).toBeLessThan(30);
-    expect(title.seconds).toBeLessThan(2.6);
-    expect(control.kilobytes).toBeLessThan(2250);
-    expect(control.requests).toBeLessThan(50);
-    expect(control.seconds).toBeLessThan(13);
+    expect(title.seconds).toBeLessThan(2.5);
+    expect(control.kilobytes).toBeLessThan(2100);
+    expect(control.requests).toBeLessThan(45);
+    expect(control.seconds).toBeLessThan(12.5);
   } finally {
-    await context.close();
+    for (const page of context.pages()) await saveScreenshot(page, SHOTS, 'slow-last').catch(() => undefined);
   }
 });
