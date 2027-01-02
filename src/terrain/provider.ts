@@ -70,11 +70,12 @@ import { BodyTerrain } from './body';
 import { CollisionSurface } from './collision';
 import { tangentBasis } from './discTiles';
 import { TileIntake, type IntakeStats, type YieldTurn } from './intake';
+import { PROVEN_HOME_BOUNDS } from './provenBoundsHome';
 import { PROVEN_SURFACES } from './provenSurfaces';
 import { toInstance } from './rocks';
 import type { SharedTileStore } from './sharedStore';
 import { amplificationBound, collisionQuadReach, stableBoundFromProof, type SurfaceProof } from './surfaceBounds';
-import { buildSurfaceField, fieldDataBound, SurfaceField, type SurfaceFieldRecord } from './surfaceField';
+import { buildSurfaceField, fieldDataBound, SurfaceField, type SurfaceFieldBounds, type SurfaceFieldRecord } from './surfaceField';
 import { TileBudgetError, TileStore, type LayerRef, type TileRequest } from './tileStore';
 
 export interface TerrainProviderOptions {
@@ -254,7 +255,7 @@ interface BodyRuntime {
   memoUncharged: boolean;
   /** By the content hash of its tile set: the proof of one of global levels (surfaceBounds.ts), and the record of its field, on its way. */
   proof: SurfaceProof | null;
-  recorded: Promise<SurfaceFieldRecord | null>;
+  recorded: Promise<SurfaceFieldBounds | null>;
   /**
    * What is proven about the body's data, from the end of its load on: the proof, and the field by place of the
    * resident level in use (surfaceField.ts; decoded at its first use), with what the amplification can raise, what
@@ -266,7 +267,8 @@ interface BodyRuntime {
 
 interface ProvenGround {
   proof: SurfaceProof | null;
-  fieldRecord: SurfaceFieldRecord | null;
+  /** Without its cells where they did not come. */
+  fieldRecord: SurfaceFieldBounds | null;
   field: SurfaceField | null;
   rise: number;
   quad: number;
@@ -316,6 +318,8 @@ const LOADED: TerrainLoadResult = { ok: true };
 const NOTHING_RESIDENT: TerrainResidency = { residentLevel: -1, availableLevel: -1, effectiveLevel: 0, complete: false };
 const memoOwner = (bodyId: string): string => `memo:${bodyId}`;
 
+const hasCells = (f: SurfaceFieldBounds): f is SurfaceFieldRecord => 'cells' in f;
+
 /**
  * The field recorded for a tile set, null without one. The records are text that hardly packs, a third of a megabyte in all: in a
  * page they are chunks of their own, which come beside the tiles of the body and not with the program.
@@ -357,8 +361,8 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
     // a proof is of a tile set without sparse levels and of a body without earthworks (surfaceBounds.ts)
     const proof = terrain.heightCov.maxLevel === terrain.g && terrain.works.empty ? (PROVEN_SURFACES[manifest.contentHash] ?? null) : null;
     // no field is of a coarser level than an away body is held at: who holds less (a worker) asks for none
-    // (a page whose line broke goes on with the body's own bound, which is wider)
-    const recorded = terrain.residentLevel < AWAY_RESIDENT_LEVEL ? Promise.resolve(null) : recordedField(manifest.contentHash, isHome).catch(() => null);
+    // (where the line broke, the body's own bound holds at every place: it is wider)
+    const recorded = terrain.residentLevel < AWAY_RESIDENT_LEVEL ? Promise.resolve(null) : recordedField(manifest.contentHash, isHome).catch(() => PROVEN_HOME_BOUNDS[manifest.contentHash] ?? null);
     return { terrain, collision: new CollisionSurface(terrain, capacity), baker: new TileBaker(terrain), memoUncharged: isLazy, proof, recorded, proven: null };
   };
   /** What is proven about a body, the last of it that its load waits for. */
@@ -401,7 +405,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
    */
   const buildField = (b: BodyRuntime, wanted: () => boolean): Promise<void> | null => {
     const p = b.proven;
-    if (!(opts.fieldAtLoad ?? true) || !p || !p.fieldRecord || p.field) return null;
+    if (!(opts.fieldAtLoad ?? true) || !p || !p.fieldRecord || !hasCells(p.fieldRecord) || p.field) return null;
     const steps = buildSurfaceField(p.fieldRecord);
     if (!store.hasIntake()) {
       for (;;) {
@@ -686,7 +690,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       if (whole === null && f) whole = under(f.max);
       if (pinned) p.pinnedWhole = whole;
     }
-    if (dir === null || !f || whole === null) return whole;
+    if (dir === null || !f || !hasCells(f) || whole === null) return whole;
     p.field ??= new SurfaceField(f);
     return Math.min(whole, under(p.field.at(dir)));
   };
