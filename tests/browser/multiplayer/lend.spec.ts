@@ -1,13 +1,13 @@
 /**
  * A ship is its owner's alone until they let anyone fly it: DIGBY, with a phone in his hands, boards the lander that WANDA stands
- * ready for anyone, is refused the one that is hers alone, and flies it as soon as she says so.
+ * ready for anyone, is refused the one that is hers alone, and flies it as soon as she says so, over a reload of his page too.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import { devices, type Page } from '@playwright/test';
 import { expect, saveScreenshot } from '../harness';
 import { heroSettled, hooks, key, settle, waitState } from '../app/menuDriver';
-import { arrive, choosesCallsign, flight, inFlight, leave, openShips, ops, press, SHOTS, test, type Player } from './players';
+import { arrive, BOOT_MS, choosesCallsign, flight, inFlight, leave, openShips, ops, press, SHOTS, test, type Player } from './players';
 
 const SCREEN = { width: 390, height: 844 };
 const PHONE = { userAgent: devices['iPhone 14 Pro'].userAgent, viewport: SCREEN, screen: SCREEN, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -93,10 +93,22 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   const sits = () => bob.page.evaluate((craft) => window.__test!.enter!({ kind: 'station', craft }), craftIds[0]!);
   expect(await sits()).toMatchObject(NOT_HIS);
 
-  // The one on the pad can be boarded, and whoever boards it has it.
+  // The one on the pad can be boarded for as long as she lets anyone, and whoever boards it has it.
+  const says = async (word: 'Only me' | 'Anyone'): Promise<void> => {
+    await ann.page.bringToFront();
+    await press(ann.page, word === 'Anyone' ? 'lend-anyone' : 'lend-owner');
+    await expect(chosen(ann.page)).toHaveText(word);
+    await bob.page.bringToFront();
+  };
+  await ann.page.bringToFront();
+  await openShips(ann);
+  await expect(chosen(ann.page)).toHaveText('Anyone');
+  await says('Only me');
   await tap(bob, 'pad-change');
   await tap(bob, SITE);
-  await expect(bob.page.locator(`[data-focus="${pad}"]`)).toContainText('stands ready');
+  await expect(bob.page.locator(`[data-focus="${pad}"]`)).toContainText('Taken');
+  await says('Anyone');
+  await expect(bob.page.locator(`[data-focus="${pad}"]`)).toContainText('Board', { timeout: 30_000 });
   await picture(bob, 'lend-bob-pads');
   await tap(bob, pad);
   await expect(bob.page.locator('[data-focus="modal-primary"]')).toContainText('Board it');
@@ -127,6 +139,11 @@ test('WANDA lets anyone fly her landers, and on his phone DIGBY does', async ({ 
   expect((await flight(bob.page)).vessels.find((v) => v.id === vesselId)?.owner).toBe('WANDA');
   await settle(bob.page, 90);
   await picture(bob, 'lend-bob-flies');
+  await bob.page.reload();
+  await bob.page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: BOOT_MS });
+  await inFlight(bob);
+  expect(bob.vesselId).toBe(vesselId);
+  await picture(bob, 'lend-bob-flies-on');
 
   // She reads that somebody is in it, and takes it back: he keeps the seat until he leaves it, and has none after.
   await ann.page.bringToFront();
