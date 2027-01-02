@@ -71,11 +71,14 @@ export async function emulate(page: Page, line: Line): Promise<Meter> {
     else if (method === 'Network.loadingFinished') Object.assign(f, { bytes: Math.max(f.bytes, params.encodedDataLength ?? 0), done: Date.now() });
   };
   /** The workers that `cdp` is told of. Their sessions are Chrome's nested ones: Playwright has no handle for them. */
+  const known = new Set<string>();
   const workersOf = (cdp: CDPSession): void => {
     const heard = new Map<string, (e: Heard) => void>();
     cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
       if (!/worker/.test(targetInfo.type)) return;
-      heard.set(sessionId, listen(`${targetInfo.type === 'service_worker' ? 'kept' : targetInfo.title || 'worker'} `));
+      // (The service worker's is told of twice: by the page's session and by the browser's.)
+      if (!known.has(targetInfo.targetId)) heard.set(sessionId, listen(`${targetInfo.type === 'service_worker' ? 'kept' : targetInfo.title || 'worker'} `));
+      known.add(targetInfo.targetId);
       ['Network.enable', 'Network.emulateNetworkConditions', 'Runtime.runIfWaitingForDebugger'].forEach((method, id) => {
         const message = JSON.stringify({ id, method, params: method.endsWith('Conditions') ? conditions : {} });
         cdp.send('Target.sendMessageToTarget', { sessionId, message }).catch(() => undefined);

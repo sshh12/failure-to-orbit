@@ -24,7 +24,7 @@ interface Device {
   slower: number;
   cores: number;
   memoryGB: number;
-  /** The best it draws: the gate's word is taken for it where the page's address says nothing. */
+  /** The renderer it ends with: the gate's word is taken for it where the page's address says nothing. */
   draws: 'lite' | 'full';
   query: string;
 }
@@ -56,15 +56,23 @@ interface Visit {
   title: Moment;
   /** They walk by hand. */
   walks: Moment;
-  /** Nothing of what they see is on its way; null: not within WHOLE_S, undefined: not waited for. */
+  /** Nothing of what they see is on its way, whichever renderer draws it; null: not within WHOLE_S, undefined: not waited for. */
   whole?: Moment | null;
+  /** The same, drawn by the renderer the device ends with. */
+  best?: Moment | null;
+  /** What was still on its way when it was no longer waited for. */
+  missing: string[];
   /** What had crossed when it was no longer waited for. */
   end: Moment;
   /** Other jobs on the machine's processor then (tools/dev/heavy.mjs). */
   beside: number;
+  /** What one and the same piece of work took on the main thread just before, ms: with others at work on the machine it takes longer. */
+  pace: number;
   /** The longest time without a new frame, ms: from the title until they walk, and from there on. */
   stalls: { before: number; after: number };
   files: { url: string; kilobytes: number; asked: number; first: number; done: number }[];
+  /** What the page itself measures of its start (`app.boot.<step>`), s. */
+  steps: { name: string; from: number; to: number }[];
 }
 
 const among = <T>(all: Readonly<Record<string, T>>, names: string | undefined): [string, T][] => {
@@ -98,7 +106,16 @@ async function open(browser: Browser, device: Device, line: (typeof LINES)[keyof
   return { page, meter: await emulate(page, line) };
 }
 
+const paceOf = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const from = performance.now();
+    let x = 1;
+    for (let i = 0; i < 5e6; i++) x = (x * 48271) % 2147483647;
+    return Math.round(performance.now() - from) + (x === 0 ? 1 : 0);
+  });
+
 async function visit({ page, meter }: { page: Page; meter: Meter }, device: Device, callsign: string | null, toWhole: boolean, shots: string | null): Promise<Visit> {
+  const pace = await paceOf(page);
   const from = Date.now();
   const now = (): Moment => ({ seconds: (Date.now() - from) / 1000, kilobytes: meter.kilobytes(), requests: meter.files.length });
   await page.goto(appUrl(LINK + device.query), { waitUntil: 'commit' });
@@ -116,26 +133,39 @@ async function visit({ page, meter }: { page: Page; meter: Meter }, device: Devi
   const files = meter.files.map((f) => ({ url: f.url, kilobytes: f.bytes / 1000, asked: (f.asked - from) / 1000, first: f.first && (f.first - from) / 1000, done: f.done && (f.done - from) / 1000 }));
   if (shots) await saveScreenshot(page, 'loading', `${shots}-2-walks`);
   let whole: Moment | null | undefined;
+  let best: Moment | null | undefined;
+  let missing: string[] = [];
   if (toWhole) {
-    whole = null;
-    let quiet: Moment | null = null;
-    while (whole === null && (Date.now() - from) / 1000 < WHOLE_S) {
-      const waits = await page.evaluate((draws) => {
-        const arriving = window.__app!.arriving().filter((what) => !what.startsWith('ground heights'));
-        return arriving.length > 0 || !window.__test!.isIdle() || document.documentElement.dataset['graphics'] !== draws;
-      }, device.draws);
-      if (waits) quiet = null;
-      else if (quiet === null) quiet = now();
-      else if ((Date.now() - from) / 1000 - quiet.seconds > QUIET_MS / 1000) whole = quiet;
+    whole = best = null;
+    let quiet = null as { at: Moment; drawn: string | undefined } | null;
+    while (best === null && (Date.now() - from) / 1000 < WHOLE_S) {
+      const { drawn, arriving } = await page.evaluate(() => ({
+        drawn: document.documentElement.dataset['graphics'],
+        arriving: [...window.__app!.arriving().filter((what) => !what.startsWith('ground heights')), ...(window.__test!.isIdle() ? [] : ['the renderer works'])],
+      }));
+      missing = [...arriving, ...(drawn === device.draws ? [] : [`the ${device.draws} renderer`])];
+      if (arriving.length > 0) quiet = null;
+      else if (quiet === null || quiet.drawn !== drawn) quiet = { at: now(), drawn };
+      else if ((Date.now() - from) / 1000 - quiet.at.seconds > QUIET_MS / 1000) {
+        if (shots && whole === null) await saveScreenshot(page, 'loading', `${shots}-3-whole`);
+        whole ??= quiet.at;
+        if (drawn === device.draws) best = quiet.at;
+      }
       await page.waitForTimeout(100);
     }
-    if (shots) await saveScreenshot(page, 'loading', `${shots}-3-${whole === null ? 'not-whole' : 'whole'}`);
+    if (shots && (whole === null || device.draws === 'full')) await saveScreenshot(page, 'loading', `${shots}-4-after-${Math.round((Date.now() - from) / 1000)}-s`);
   }
   const gaps = await page.evaluate(() => (window as unknown as { __gaps: [number, number][] }).__gaps);
   const longest = (since: number, until: number): number => Math.round(Math.max(0, ...gaps.filter(([at]) => at > since && at <= until).map(([, ms]) => ms)));
-  return { title, walks, whole, stalls: { before: longest(from + title.seconds * 1000, walksAt), after: longest(walksAt, Infinity) }, end: now(), beside: beside(), files };
+  const steps = await page.evaluate(() => performance.getEntriesByType('measure').filter((m) => m.name.startsWith('app.boot.')).map((m) => ({ name: m.name.slice('app.boot.'.length), at: performance.timeOrigin + m.startTime, ms: m.duration })));
+  return { title, walks, whole, best, missing, stalls: { before: longest(from + title.seconds * 1000, walksAt), after: longest(walksAt, Infinity) }, end: now(), beside: beside(), pace, files, steps: steps.map(({ name, at, ms }) => ({ name, from: (at - from) / 1000, to: (at + ms - from) / 1000 })) };
 }
 
+/** What only the last visit was watched for. */
+const endOf = (visits: readonly Visit[]): Pick<Visit, 'whole' | 'best' | 'missing' | 'end'> => {
+  const { whole, best, missing, end } = visits.at(-1)!;
+  return { whole, best, missing, end };
+};
 /** The visit whose player walks neither first nor last. */
 const middle = (visits: readonly Visit[]): Visit => [...visits].sort((a, b) => a.walks.seconds - b.walks.seconds)[visits.length >> 1]!;
 
@@ -173,7 +203,7 @@ for (const [lineName, line] of among(LINES, process.env.LOADING_LINES)) {
           }
         }
       });
-      const record = { line: lineName, device: name, first: { ...middle(first), whole: first.at(-1)!.whole, end: first.at(-1)!.end }, again: { ...middle(again), whole: again.at(-1)!.whole, end: again.at(-1)!.end }, all: { first: first.map(({ files: _, ...v }) => v), again: again.map(({ files: _, ...v }) => v) } };
+      const record = { line: lineName, device: name, draws: device.draws, first: { ...middle(first), ...endOf(first) }, again: { ...middle(again), ...endOf(again) }, all: { first: first.map(({ files: _, steps: __, ...v }) => v), again: again.map(({ files: _, steps: __, ...v }) => v) } };
       const dir = path.resolve('out', 'loading', RUN);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(record, null, 1));

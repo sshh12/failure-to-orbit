@@ -8,8 +8,8 @@
  *   npm run loading -- --run=<name> --table               only prints the table of what is there
  *   npm run loading -- --run=<name> --waterfall="slow 4G, laptop"   every request of that first visit, until the player walks
  *
- * The stack serves the last commit, not the working tree. Times count only while nothing else runs beside them: look at
- * `node tools/dev/heavy.mjs --status` first.
+ * The stack serves the last commit; with STACK_SERVE=worktree in the environment, the working tree. The times of one turn compare well,
+ * those of two turns only when nothing else ran beside either: look at `node tools/dev/heavy.mjs --status` first.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,8 +38,9 @@ const found = (line, device) => (fs.existsSync(fileOf(line, device)) ? JSON.pars
 
 function table() {
   const s = (m) => m.seconds.toFixed(1);
+  const by = (m, v) => (m ? m.seconds.toFixed(0) : m === null ? `over ${Math.floor(v.end.seconds / 10) * 10}` : '-');
   const row = (line, device, r, what, v) =>
-    `| ${what === 'first' ? `${device}, ${line}` : ''} | ${what} | ${s(v.title)} | ${s(v.walks)} | ${v.whole ? v.whole.seconds.toFixed(0) : v.whole === null ? `over ${Math.floor(v.end.seconds / 10) * 10}` : '-'} | ${v.title.kilobytes.toFixed(0)}, ${v.title.requests} | ${v.walks.kilobytes.toFixed(0)}, ${v.walks.requests} | ${v.stalls.before} / ${v.stalls.after} |`;
+    `| ${what === 'first' ? `${device}, ${line}` : ''} | ${what} | ${s(v.title)} | ${s(v.walks)} | ${by(v.whole, v)}${r.draws === 'full' ? `, full renderer ${by(v.best, v)}` : ''} | ${v.title.kilobytes.toFixed(0)}, ${v.title.requests} | ${v.walks.kilobytes.toFixed(0)}, ${v.walks.requests} | ${v.stalls.before} / ${v.stalls.after} |`;
   const rows = LINES.flatMap((line) =>
     DEVICES.flatMap((device) => {
       const r = found(line, device);
@@ -53,10 +54,11 @@ if (typeof opts.waterfall === 'string') {
   const [line, device] = opts.waterfall.split(',').map((x) => x.trim());
   const r = found(line, device);
   if (!r) throw new Error(`nothing was measured of ${opts.waterfall} in ${dir}`);
-  const { files, title, walks } = r.first;
+  const { files, steps, title, walks } = r.first;
   const width = 60;
   const at = (t) => Math.min(width, Math.round((t / walks.seconds) * width));
   console.log(`title ${title.seconds.toFixed(1)} s, walks ${walks.seconds.toFixed(1)} s`);
+  for (const s of steps.filter((s) => s.from < walks.seconds)) console.log(`        ${s.from.toFixed(2).padStart(6)} ${s.to.toFixed(2).padStart(6)} ${s.name}`);
   for (const f of files.sort((a, b) => a.asked - b.asked)) {
     const [a, b, c] = [f.asked, f.first || walks.seconds, f.done || walks.seconds].map(at);
     console.log(`${f.kilobytes.toFixed(1).padStart(7)} ${f.asked.toFixed(2).padStart(6)} ${(f.done ? f.done.toFixed(2) : '-').padStart(6)} ${' '.repeat(a)}${'.'.repeat(b - a)}${'#'.repeat(Math.max(1, c - b))}${' '.repeat(width + 1 - Math.max(b + 1, c))} ${f.url}`);
