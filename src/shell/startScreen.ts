@@ -8,7 +8,7 @@ import type { ShipRecord } from '@/core/contracts/net';
 import type { ClientStores, SpawnRequest } from '@/core/contracts/session';
 import { shipsToFly } from '@/core/ships';
 import { clipText, el, playerText, scrollBox, setText } from './dom/kit';
-import { callsignChoice, callsignField, callsignReady, needsIdentity, type IdentityFlow } from './identity';
+import { callsignChoice, callsignField, callsignReady, needsIdentity, PILOT_LIVES, type IdentityFlow } from './identity';
 import type { MenuVehicle } from './library';
 import { linkTone } from './link';
 import { newestFirst, removedWords } from './notices';
@@ -41,8 +41,6 @@ export interface StartExtras {
   flow: IdentityFlow;
   /** The callsign is made. */
   named(): void;
-  /** The card for whoever has flown before, on another device; null where none can be recovered. */
-  pilot: (() => void) | null;
   /** Out of practice, back to the shared universe. */
   live(): void;
   /** The pad of a launch that had to wait, with the craft on it; null while there is none. */
@@ -119,7 +117,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
     const last = (s: ShipRecord): number => (s.vesselId === memory.flown ? Infinity : s.lastFlownWallMs);
     return all.find((s) => s.sessionState === 'flownHere') ?? all.filter((s) => resumeBlock(s, true, true) === null).sort((a, b) => Math.sign(last(b) - last(a)) || 0)[0] ?? null;
   };
-  const isUnnamed = (): boolean => !ctx.practice && needsIdentity(deps.identity, x.flow);
+  const isUnnamed = (): boolean => !ctx.practice && needsIdentity(deps.identity);
   const unnamed = isUnnamed();
   if (unnamed && memory.named) memory.asked = memory.named = false;
   const ready = x.ready();
@@ -256,7 +254,7 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   if (ready) title = head('Your pad is ready', where_);
   else if (ctx.practice) title = head('Practice', 'Your own pads, no network. Nothing is kept.');
   else if (ship) title = head(playerText(ship.name, S.NAME_MAX), where_);
-  else if (unnamed) title = head('Your first flight', 'All is chosen for you. Launch, or change it.');
+  else if (unnamed) title = head('Your first flight', choice ? PILOT_LIVES : 'All is chosen for you. Launch, or change it.');
   else title = head('A new flight', null);
 
   const practise = instead(ctx.startPractice);
@@ -265,7 +263,6 @@ export function startScreen(ctx: S.ScreenCtx, x: StartExtras): S.ScreenView {
   if (ready) links.append(S.button('pad-give-up', 'Give the pad up', () => x.ready()?.giveUp()));
   if (ctx.practice) links.append(S.button('leave-practice', 'Back to the shared universe', instead(x.live)));
   else {
-    if (unnamed && x.pilot) links.append(S.button('have-pilot', 'I already have a pilot', instead(x.pilot)));
     if (deps.practice) links.append(S.button('practice', 'Practise offline', practise));
     if (deps.spectate) links.append(S.button('look-around', 'Look around', instead(() => S.lookAround(ctx))));
   }

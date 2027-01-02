@@ -1,5 +1,5 @@
 /**
- * What must never be read in a film: e-mail addresses, paths of this computer, codes and tokens, and the names of whoever
+ * What must never be read in a film: e-mail addresses, paths of this computer, tokens, and the names of whoever
  * sits at it. The recorder looks for them in the pages while they are filmed, the editor and the check in the film's words.
  */
 import { spawnSync } from 'node:child_process';
@@ -8,7 +8,6 @@ import os from 'node:os';
 export const PRIVATE_PATTERNS: Record<string, string> = {
   'an e-mail address': String.raw`[\w.+-]+@[\w-]+\.\w{2,}`,
   'a path of a computer': String.raw`(?:\b[A-Za-z]:[\\/]\w|(?:^|\s)/(?:home|Users|root)/\w)`,
-  'a recovery code': String.raw`\b[0-9A-Z]{5}(?:-[0-9A-Z]{5}){3}\b`,
   'a token': String.raw`\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}\b`,
 };
 

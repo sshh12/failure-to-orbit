@@ -373,7 +373,7 @@ export async function openMenu(o: MenuOptions): Promise<MenuEntry> {
   });
   made = shell;
   if (link) {
-    const greet = (): void => shell.ask(firstRunCard(link, shell.showNewCode));
+    const greet = (): void => shell.ask(firstRunCard(link));
     link.arrival.subscribe(greet);
     greet();
   }

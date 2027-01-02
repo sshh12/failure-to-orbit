@@ -418,7 +418,7 @@ const gameRole = {
         }
       });
     };
-    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, createBurst: settings.accountsBurst, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
+    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, createBurst: settings.accountsBurst, renameDays: settings.renameDays, authQueueMax: settings.authQueueMax });
 
     // THE GROUND: the packs this process hands its clients, or a directory of the same bake (server/shard/tiles.ts).
     const packs = ctx.services?.packList ?? null;
@@ -905,14 +905,12 @@ const gameRole = {
       { metered: (p) => isDocument(p) || p.startsWith('/api/') || p === '/packs.json' },
     );
 
-    // THE LOG SAYS WHEN SOMEBODY LEANS ON THE DOOR (review 1, finding 13: seventy failed recoveries, fifteen refused
-    // operator requests, two thousand sockets and not a line). With no alert routed by decision, one line a minute
+    // THE LOG SAYS WHEN SOMEBODY LEANS ON THE DOOR (review 1, finding 13: fifteen refused operator
+    // requests, two thousand sockets and not a line). With no alert routed by decision, one line a minute
     // while a counter of refusals moves, with what moved in that minute, is what an operator has.
     const abuseCounters = (): Record<string, number> => ({
       opsTokenRefused: ops.refused,
-      recoverFailed: accounts.counts.recoverFailed,
       accountsLimited: accounts.counts.limited,
-      slowHashesRefused: accounts.slow.counts.refused,
       challengesRefused: accounts.challenges.counts.refused,
       authFailed: (gateway?.stats.authFailed ?? 0) + standbyGate.stats.authFailed,
       authBusy: (gateway?.stats.authBusy ?? 0) + standbyGate.stats.authBusy,

@@ -95,14 +95,10 @@ export interface ServerSettings {
   operatorSwitch: boolean;
   /**
    * Accounts one address may create: `accountsBurst` at once (a household, a class, a party behind one address),
-   * refilled at `accountsPerAddressHour`; the recovery codes it may try in an hour.
+   * refilled at `accountsPerAddressHour`.
    */
   accountsPerAddressHour: number;
   accountsBurst: number;
-  recoverPerAddressHour: number;
-  /** The slow hash of a recovery code as a bounded resource (review 1, finding 4): how many run at once and how many more may wait; beyond, 429. */
-  slowHashesAtOnce: number;
-  slowHashesWaiting: number;
   /**
    * THE HANDSHAKE's WAY TO POSTGRES, BOUNDED (review 2, finding 11: every `auth` of any socket was one query on the spare
    * connection, queued without a bound, with no statement timeout, and nothing counted attempts per address): proofs an
@@ -143,7 +139,7 @@ export interface ServerSettings {
   freezeMaxS: number;
   /** The heap the shard's isolate may have, MB. */
   isolateHeapMb: number;
-  /** How often the log states the refusals that moved (failed recoveries, wrong operator tokens, refused sockets, the publisher's and the API's refusals), s (review 1, finding 13: one line a minute while a counter moves). */
+  /** How often the log states the refusals that moved (accounts past their limit, wrong operator tokens, refused sockets, the publisher's and the API's refusals), s (review 1, finding 13: one line a minute while a counter moves). */
   refusalLogS: number;
   /** How often a connected pilot is sent its ships without a change of a seat, s (My Ships states the orbit; a deployment's setting, not a rule: review 1, finding 15). */
   shipsEveryS: number;
@@ -265,9 +261,6 @@ export function settingsFromEnv(env: Env): ServerSettings {
     socketsBeforeWelcomePerAddress: numberOf(env, 'SOCKETS_BEFORE_WELCOME_PER_ADDRESS', 16),
     accountsPerAddressHour,
     accountsBurst: numberOf(env, 'ACCOUNTS_PER_ADDRESS_BURST', Math.ceil((accountsPerAddressHour * 2) / 3)),
-    recoverPerAddressHour: numberOf(env, 'RECOVER_PER_ADDRESS_HOUR', 10),
-    slowHashesAtOnce: numberOf(env, 'SLOW_HASHES_AT_ONCE', 2),
-    slowHashesWaiting: numberOf(env, 'SLOW_HASHES_WAITING', 8),
     authPerAddressMinute: numberOf(env, 'AUTH_PER_ADDRESS_MINUTE', 60),
     authQueueMax: numberOf(env, 'AUTH_QUEUE_MAX', 32),
     statementTimeoutMs: { spare: numberOf(env, 'SPARE_STATEMENT_TIMEOUT_MS', 5000), reader: numberOf(env, 'READER_STATEMENT_TIMEOUT_MS', 120_000) },

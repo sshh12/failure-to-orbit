@@ -7,7 +7,7 @@
  * at once holds its pad. The session is put on it when the program brings what a flight is made of (`flightReady`).
  *
  * The page has ONE set of stores for its life (its panels subscribe once); sessions come and go behind them: a new
- * one when an account is made or recovered, when another tab gave the account back, when the server came back as
+ * one when an account is made or has arrived, when another tab gave the account back, when the server came back as
  * another build. The socket is open while the page has an account, in the menu too: My Ships are the server's word.
  *
  * WHAT THE PLAYER IS TOLD is `stores.link` and nothing else: a page without an account is 'online' as soon as the
@@ -550,12 +550,6 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       if (!r.ok) throw new Error(r.reason);
       adopt();
     },
-    async recover(code) {
-      const r = await (device ?? noDevice()).recover(code);
-      if (r.ok) adopt();
-      return r;
-    },
-    renewRecoveryCode: () => (device ?? noDevice()).renewRecoveryCode(),
   };
 
   platform.openIdentity(httpIdentityApi(endpoints)).then(

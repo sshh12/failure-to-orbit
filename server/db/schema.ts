@@ -39,7 +39,7 @@ import type pg from 'pg';
 import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 
-export const TABLES_VERSION = 17;
+export const TABLES_VERSION = 18;
 /** `MIGRATIONS[n]`: from tables n to n + 1. */
 export const MIGRATIONS: Record<number, readonly string[]> = {};
 /** What wrote the bytes of an island: its codec and that of the vessels in it. */
@@ -57,9 +57,6 @@ const TABLES: readonly string[] = [
      id bigserial primary key, account_id uuid not null references account(id) on delete cascade, kind text not null,
      public_key bytea not null, label text, added_at timestamptz not null default now(), revoked_at timestamptz)`,
   `create index credential_account on credential (account_id)`,
-  `create table recovery (account_id uuid primary key references account(id) on delete cascade, code_hash text not null, rotated_at timestamptz not null default now())`,
-  // An account is found by its code (`POST /api/recover` names no account).
-  `create unique index recovery_code on recovery (code_hash)`,
   `create table vessel (id text primary key, state smallint not null, doc text not null, parked text)`,
   `create table vessel_removed (vessel_id text primary key, reason text not null, wall_ms float8 not null)`,
   `create table clock (id text primary key, kind smallint not null, tick0 float8 not null, anchor_uptime_ms float8 not null, rate float8 not null, until_tick float8, members jsonb)`,

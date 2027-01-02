@@ -60,7 +60,7 @@ declare global {
       tune(patch: Record<string, number | null>): Record<string, number | null>;
       /** The quality profile the renderer has in force (null before the first setQuality). */
       quality(): { pixelCap: number; levels: Record<string, string> } | null;
-      identity: { checks: number; failNextCheck(message: string): void; knows(code: string): boolean };
+      identity: { checks: number; failNextCheck(message: string): void };
       input(): { context: string; held: string[] };
       sun(siteId?: string, padId?: string): { elevationDeg: number; night: boolean };
       fixture: {

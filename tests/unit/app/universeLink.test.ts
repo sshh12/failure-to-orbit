@@ -431,17 +431,18 @@ describe('a page installed from a browser that keeps its storage to itself', () 
     expect(await site.run(20, () => link.identity.callsign() === 'HERON-1' && state(link) === 'online')).toBe(true);
   });
 
-  it('without a ticket it says so, and a recovery code brings the pilot', async () => {
+  it('without a ticket it says so, and goes on with a pilot of its own', async () => {
     site = await Site.open();
     const first = site.page();
     await site.run(5, () => state(first.link) === 'online');
     await first.link.identity.create('HERON-1');
-    const code = await first.link.identity.renewRecoveryCode!();
     first.link.dispose();
     const { link } = site.page(memoryStorage(), undefined, { installed: true, jar: new Jar() });
     expect(await site.run(5, () => link.arrival.get() === 'absent')).toBe(true);
-    expect(await link.identity.recover!(code.ok ? code.recoveryCode : '')).toMatchObject({ ok: true, callsign: 'HERON-1' });
+    await expect(link.identity.create('HERON-1')).rejects.toThrow('That callsign is taken');
+    await link.identity.create('HERON-2');
     expect(await site.run(5, () => link.arrival.get() === 'none' && state(link) === 'online')).toBe(true);
+    expect(link.identity.callsign()).toBe('HERON-2');
   });
 });
 
