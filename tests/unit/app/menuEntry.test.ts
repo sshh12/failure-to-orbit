@@ -216,9 +216,11 @@ describe('who may fly a ship, in the menu', { timeout: 60_000 }, () => {
     await reads('flies it now. You can come aboard.');
     expect(page.text()).not.toContain('It is docked');
     // It is flown by another and as much the player's as before.
+    await until(world, () => stranger.stores.borrowed!.get()?.vesselId === own, 15, { each: () => page.frame(33) });
     expect(stranger.stores.ships.get()).toEqual([]);
     expect(focused('ship-rename')!.closest('[hidden]')).toBeNull();
     await told(stranger.universe.detach());
+    await until(world, () => stranger.stores.borrowed!.get() === null, 15, { each: () => page.frame(33) });
 
     page.press('lend-owner');
     await reads('Only you fly');

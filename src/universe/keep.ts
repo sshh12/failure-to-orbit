@@ -155,7 +155,7 @@ type Hands = Pick<Craft, 'ownerId' | 'access' | 'abandonedBy' | 'advanceLimit' |
 
 const handsOf = ({ ownerId, access, abandonedBy, advanceLimit, station }: Craft): Hands => ({ ownerId, access, abandonedBy, advanceLimit, station });
 
-/** The index of the row, what its owner let others do with it, the clocks it was let be taken along by, and what is stored of the craft follow whoever owns it. */
+/** The index of the row, what others may do with it, the clocks it may be taken along by, and what is stored of the craft follow whoever owns it. */
 function handTo(u: UniverseCore, rec: VesselRec, craft: Craft, hands: Hands): void {
   u.unindexOwners(rec);
   Object.assign(craft, { access: undefined, ...hands });
