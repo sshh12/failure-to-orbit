@@ -71,6 +71,8 @@ const MAP_SCALE_MAX_SHARE = 0.18;
 /** A crossing's label stands this far right of and above its crossing, px; one that would come this close to a pad's marker (x, y) is left out. */
 const MAP_LABEL_OFFSET = 7;
 const MAP_LABEL_CLEAR = { left: 150, right: 280, y: 60, scale: 16 };
+/** A pad's name that has to be moved keeps this far off the picture's sides, px. */
+const MARK_NAME_EDGE = 8;
 /** The keys that act while a text field has the focus (they leave it or confirm it); every other key types. */
 const TEXT_FIELD_KEYS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter', 'Escape', 'ArrowUp', 'ArrowDown']);
 /** Seconds after a change during which the scrim follows the plates every frame (the enter animation, a scroll). */
@@ -1661,7 +1663,7 @@ export function createShell(deps: ShellDeps): Shell {
       const t = p ? `translate(${Math.round(p.x - s.left)}px, ${Math.round(p.y - s.top)}px) translateY(-50%)` : 'translate(-200vw, 0)';
       if (m.el.style.transform !== t) m.el.style.transform = t;
       const label = m.el.querySelector<HTMLElement>('span');
-      if (p && label) named.push({ x: p.x, y: p.y, label, el: m.el });
+      if (p && label && label.offsetWidth > 0) named.push({ x: p.x, y: p.y, label, el: m.el });
       const mark = p ? m.el.querySelector<HTMLElement>('i') : null;
       if (mark) marks.push(mark.getBoundingClientRect());
     }
@@ -1679,6 +1681,17 @@ export function createShell(deps: ShellDeps): Shell {
       let dx = 0;
       const reach = n.label.offsetWidth + line;
       for (const o of named) if (o !== n && o.x > n.x && o.x - n.x < reach && Math.abs(o.y - y) < line) dx = Math.max(dx, o.x - n.x);
+      // A name that the picture's right edge would cut stands below its pad instead, or above it, clear of every mark and name there.
+      const [first, width, half] = [n.label.offsetLeft, n.label.offsetWidth, n.label.offsetHeight / 2];
+      if (n.x + first + dx + width > s.right) {
+        const x = Math.max(s.left + MARK_NAME_EDGE, Math.min(n.x - width / 2, s.right - width - MARK_NAME_EDGE));
+        const clear = (way: 1 | -1): number | null => {
+          for (let at = n.y + way * line; at - half >= s.top && at + half <= s.bottom; at += way * 2) if (!marks.some((b) => b.right > x && b.left < x + width && b.bottom > at - half && b.top < at + half)) return at;
+          return null;
+        };
+        y = clear(1) ?? clear(-1) ?? y;
+        dx = x - n.x - first;
+      }
       const t = y === n.y && dx === 0 ? '' : `translate(${Math.round(dx)}px, ${Math.round(y - n.y)}px)`;
       if (n.label.style.transform !== t) n.label.style.transform = t;
       // Where the name STANDS once its move is done (it glides there: its rectangle now may be mid-way): the map's
@@ -1783,8 +1796,8 @@ export function createShell(deps: ShellDeps): Shell {
     for (const l of m.labels) {
       const p = at2(l.latDeg, l.lonDeg);
       const right = p !== null ? p.x + MAP_LABEL_OFFSET + labelWidth(l.el) : 0;
-      // A name is written whole or not at all: one the free area's right edge would cut is left out, and one that would stand on the scale bar.
-      const whole = p !== null && right <= s.right - MAP_LABEL_OFFSET && !(right > scaleBox.left - MAP_LABEL_CLEAR.scale && p.x < scaleBox.right && p.y > scaleBox.top - MAP_LABEL_CLEAR.scale && p.y < scaleBox.bottom + MAP_LABEL_CLEAR.y);
+      // A name is written whole or not at all: one that an edge of the free area would cut is left out, and one that would stand on the scale bar.
+      const whole = p !== null && p.x >= s.left && p.y <= s.bottom && p.y - MAP_LABEL_OFFSET - labelHeight(l.el) >= s.top && right <= s.right - MAP_LABEL_OFFSET && !(right > scaleBox.left - MAP_LABEL_CLEAR.scale && p.x < scaleBox.right && p.y > scaleBox.top - MAP_LABEL_CLEAR.scale && p.y < scaleBox.bottom + MAP_LABEL_CLEAR.y);
       // ...nor on a pad's mark or name WHERE IT STANDS (menu-round, gallery at 3840 x 2160 by night: a name stacked below
       // its pad, out of the clearance about the pad's point, lay under "19° N 156° W").
       const x0 = p !== null ? p.x + MAP_LABEL_OFFSET : 0;

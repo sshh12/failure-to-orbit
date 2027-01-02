@@ -211,3 +211,61 @@ test('a slow acknowledgement holds the transit in its drift with the pad in view
   await waitMain(page, 'flight', 120_000);
   await expectNoErrors(page, pageLog);
 });
+
+for (const [name, width, height] of [['upright', 390, 844], ['sideways', 852, 393]] as const) {
+  test.describe(`on a phone held ${name}`, () => {
+    // (Less motion: the lab opens when its picture stands still, and a phone's title turns about its craft.)
+    test.use({ viewport: { width, height }, screen: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, contextOptions: { reducedMotion: 'reduce' } });
+    test('the map of the pads by night ends with its picture, and the chosen pad has its whole name on it', async ({ page, pageLog }) => {
+      await openLab(page, '&queue=free&padhour=23');
+      const tap = async (focus: string, state: string): Promise<void> => {
+        await page.locator(`[data-focus="${focus}"]:visible`).tap({ timeout: 30_000 });
+        await waitState(page, state);
+      };
+      await tap('title-fly', 'hub/play');
+      await tap('pad-change', 'deploy/pad');
+      await heroSettled(page, 40);
+      await shot(page, `phone-pads-night-${name}`);
+      const seen = await page.evaluate(() => {
+        // What is left of a box once everything about it that cuts has cut.
+        const left = (e: Element): { x0: number; y0: number; x1: number; y1: number } | null => {
+          const r = e.getBoundingClientRect();
+          const b = { x0: Math.max(0, r.left), y0: Math.max(0, r.top), x1: Math.min(innerWidth, r.right), y1: Math.min(innerHeight, r.bottom) };
+          for (let p = e.parentElement; p; p = p.parentElement) {
+            if (getComputedStyle(p).overflow === 'visible') continue;
+            const c = p.getBoundingClientRect();
+            b.x0 = Math.max(b.x0, c.left);
+            b.y0 = Math.max(b.y0, c.top);
+            b.x1 = Math.min(b.x1, c.right);
+            b.y1 = Math.min(b.y1, c.bottom);
+          }
+          return b.x1 > b.x0 && b.y1 > b.y0 ? b : null;
+        };
+        const words = Array.from(document.querySelectorAll('.sh-rail button, .sh-rail .sh-label, .sh-topbar')).map(left);
+        const drawn = Array.from(document.querySelectorAll('.sh-stage .sh-map path, .sh-stage .sh-map text, .sh-stage .sh-marker > *'));
+        const names = Array.from(document.querySelectorAll<HTMLElement>('.sh-stage .sh-marker span')).filter((e) => e.offsetWidth > 0);
+        return {
+          map: Number(document.querySelector<SVGSVGElement>('[data-testid="site-map"]')!.style.opacity),
+          over: drawn.filter((e) => {
+            const b = left(e);
+            return b !== null && words.some((w) => w !== null && b.x0 < w.x1 && b.x1 > w.x0 && b.y0 < w.y1 && b.y1 > w.y0);
+          }).map((e) => `${e.getAttribute('class') ?? e.tagName} ${e.textContent}`),
+          names: names.map((e) => {
+            const r = e.getBoundingClientRect();
+            const b = left(e);
+            const under = Array.from(document.querySelectorAll('.sh-stage .sh-marker i')).filter((i) => {
+              const m = i.getBoundingClientRect();
+              return m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
+            });
+            return { text: e.textContent, whole: b !== null && Math.abs(b.x1 - b.x0 - r.width) < 0.5 && Math.abs(b.y1 - b.y0 - r.height) < 0.5, marksOver: under.length };
+          }),
+          chosen: document.querySelector('.sh-stage .sh-marker[data-on="true"]')?.textContent,
+        };
+      });
+      expect(seen.map, 'the map is drawn at all').toBeGreaterThan(0.5);
+      expect(seen.over).toEqual([]);
+      expect(seen.names).toEqual([{ text: seen.chosen, whole: true, marksOver: 0 }]);
+      await expectNoErrors(page, pageLog);
+    });
+  });
+}
