@@ -67,7 +67,6 @@ export const entry: LegModel = {
         }
         const lift = liftFor(s.r, flow.wind, aimed.by.steering);
         Object.assign(out.channels, ride(s.q, s.w, glide, flow.wind, lift, caps.space!.turn, flow.q > THICK));
-        out.aims = { axis: glide.into, dir: v3.toTuple(v3.normalize(flow.wind)) };
         if (s.configuration['rcs'] === false && tick - asked > AGAIN * TICKS_PER_SECOND) {
           out.acts.push({ action: 'rcs', arg: { kind: 'none' } });
           asked = tick;

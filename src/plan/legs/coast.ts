@@ -87,7 +87,6 @@ export const coast: LegModel = {
         const { error, ...stick } = steer(s.q, s.w, facing ? v3.fromTuple(facing.axis) : v3.unitY(), dir, caps.space?.turn ?? [0, 0, 0], turnRate(caps));
         const still = (error < POINTED && v3.len(s.w) < STILL) || tick - begun > SETTLE * TICKS_PER_SECOND;
         if (!still) Object.assign(out.channels, stick);
-        if (facing) out.aims = facing;
         if (s.configuration['rcs'] === !still) stood = !still;
         if (tick - asked < AGAIN * TICKS_PER_SECOND) return 'going';
         // (Thrusters only while it turns: the path must be the one that was reckoned.)

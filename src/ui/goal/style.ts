@@ -5,8 +5,6 @@
 import { UI_COLORS as C, UI_FONT_FAMILY } from '@/core/ui/theme';
 
 export const GOAL_STYLE_ID = 'fto-goal-style';
-/** Where the guide wants the nose and the lever, on every instrument that shows it. */
-export const GUIDE_COLOR = '#ff9df0';
 
 export const GOAL_CSS = /* css */ `
 .goal, .gstep { --g: max(1px, min(0.139vh, 0.0781vw)); font-size: calc(14 * var(--g)); line-height: 1.3; color: ${C.text}; font-variant-numeric: tabular-nums; }
@@ -72,10 +70,9 @@ export const GOAL_CSS = /* css */ `
 .goal-lines { margin: calc(4 * var(--g)); display: grid; gap: calc(4 * var(--g)); font-size: 0.94em; }
 .goal-panel[data-state="refused"] .goal-lines p { font-weight: 600; }
 .goal-lines p { margin: 0; }
-.goal-foot { flex: none; display: flex; flex-wrap: wrap; gap: calc(8 * var(--g)); padding: calc(8 * var(--g)) calc(10 * var(--g)); border-top: 1px solid ${C.line}; }
+.goal-foot { flex: none; display: flex; padding: calc(8 * var(--g)) calc(10 * var(--g)); border-top: 1px solid ${C.line}; }
 .goal-foot button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
-.goal-foot .main { flex: 1 1 40%; min-height: calc(50 * var(--g)); }
-.goal-foot button { flex: 1 1 auto; }
+.goal-foot .main { flex: 1; min-height: calc(50 * var(--g)); }
 .goal-flag { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .goal-flag::before { content: ''; position: absolute; left: calc(-1 * var(--g)); bottom: 0; width: calc(2 * var(--g)); height: calc(26 * var(--g)); background: ${C.text}; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .goal-flag::after { content: ''; position: absolute; left: calc(1 * var(--g)); bottom: calc(14 * var(--g)); border: solid transparent; border-width: calc(6 * var(--g)) 0 calc(6 * var(--g)) calc(15 * var(--g)); border-left-color: ${C.accent}; filter: drop-shadow(0 0 1px #000); }
@@ -110,7 +107,7 @@ export const GOAL_CSS = /* css */ `
 .hud[data-form] .gstep-note { padding-bottom: calc(6 * var(--g)); }
 .hud[data-form] .gstep-acts { margin: 0; }
 .hud[data-form] .gstep-acts button { margin-bottom: calc(6 * var(--g)); }
-.hud[data-form] .gstep-more, .hud[data-form] .gstep:not([data-all]) :is(.gstep-next, [data-act="takeOver"], [data-act="alone"], [data-act="callOff"]), .hud[data-form] .gstep[data-tone="flies"]:not([data-all]) [data-act="other"], .hud[data-form] .gstep:not([data-all]):not([data-tone="failed"]) [data-act="auto"] { display: none; }
+.hud[data-form] .gstep-more, .hud[data-form] .gstep:not([data-all]) :is(.gstep-next, [data-act="takeOver"], [data-act="callOff"]), .hud[data-form] .gstep[data-tone="flies"]:not([data-all]) [data-act="other"], .hud[data-form] .gstep:not([data-all]):not([data-tone="failed"]) [data-act="auto"] { display: none; }
 .hud[data-form] .gstep[data-all] { flex: 0 1 auto; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: calc(4 * var(--g)); }
 .hud[data-form] .gstep[data-all] .gstep-line::after { transform: rotate(-135deg); margin-bottom: calc(-4 * var(--g)); }
 .hud[data-form] .gstep[data-all] .gstep-all { max-height: none; }
@@ -118,23 +115,13 @@ export const GOAL_CSS = /* css */ `
 /* (News keeps its height beside the card, and what can be scrolled gives way; it stands over a card that has the sheet's place.) */
 .hud[data-form] :is(.ph-cards, .ph-notes):has(> .gstep:not([hidden])) :is(.toast, .notice) { flex: none; }
 .hud[data-short] :is(.ph-cards, .ph-notes):has(> .gstep[data-all]:not([hidden])) :is(.toast, .notice) { position: relative; z-index: 8; }
-/* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line and the way to skip a wait.) */
+/* (Where the cards have little room it opens in the place of the sheet, and closed it keeps its line.) */
 .hud[data-short] .gstep[data-all] { position: fixed; z-index: 7; left: var(--sx); top: var(--sy); width: var(--sw); max-height: var(--sh); }
-.hud[data-short] .gstep:not([data-all]) .gstep-acts:not(:has([data-act="skip"]:not([hidden]))), .hud[data-short] .gstep:not([data-all]) .gstep-acts > :not([data-act="skip"]) { display: none; }
+.hud[data-short] .gstep:not([data-all]) .gstep-acts { display: none; }
 /* (With hardly any room news takes its place while it lasts, as it does the guide's.) */
 .hud[data-tight] :is(.ph-cards, .ph-notes):has(.toast) > .gstep:not([data-all]) { display: none; }
-/* (Upright there is then room for one card only: docking, or else what to do, or else the step.) */
-.hud[data-form="tall"][data-short] .gstep:where(:not([data-all]):not([hidden]):has([data-act="skip"]:not([hidden]))) { display: flex; align-items: center; gap: calc(8 * var(--g)); }
-.hud[data-form="tall"][data-short] .gstep:not([data-all]):has([data-act="skip"]:not([hidden])) :is(.gstep-mode, .gstep-next) { display: none; }
-.hud[data-form="tall"][data-short] .gstep:not([data-all]) .gstep-line { flex: 1; min-width: 0; }
+/* (Upright there is then room for one card only: docking, or else the step, or else what to do. A choice that is open stays, beside the line of the step.) */
 .hud[data-form="tall"][data-short] .ph-cards:has(.gcard:not([hidden]) .ggoal[aria-expanded="true"]) .gstep:not([data-all]) .gstep-note { display: none; }
-.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden]):not([data-tone="led"]), .gstep:not([hidden]) [data-act="skip"]:not([hidden])):not(:has(.dock:not([hidden]), .gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide,
-.hud[data-form="tall"][data-short] .gstep[data-tone="led"]:not([data-all]):not(:has([data-act="skip"]:not([hidden]))),
+.hud[data-form="tall"][data-short] .ph-cards:has(.gstep:not([hidden])):not(:has(.dock:not([hidden]), .gcard:not([hidden]) .ggoal[aria-expanded="true"])) .guide,
 .hud[data-form="tall"][data-short] .ph-cards:has(.dock:not([hidden])) .gstep:not([data-all]) { display: none; }
-
-/* Where the nose and the lever belong. */
-.hud .gmark { position: absolute; z-index: 2; width: 17%; height: 17%; margin: -8.5% 0 0 -8.5%; pointer-events: none; border: max(2px, calc(var(--u) * 0.28)) solid ${GUIDE_COLOR}; border-color: ${GUIDE_COLOR} transparent; border-radius: 22%; filter: drop-shadow(0 0 2px #000); }
-.hud .gmark.far { border-radius: 50%; border-style: dashed; border-color: ${GUIDE_COLOR}; }
-.hud .gmark.there { border-color: ${C.good} transparent; }
-.hud .gauge .glever { position: absolute; left: -1px; right: -1px; height: max(3px, calc(var(--u) * 0.35)); margin-bottom: calc(var(--u) * -0.17); background: ${GUIDE_COLOR}; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
 `;

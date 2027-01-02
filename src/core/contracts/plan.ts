@@ -424,8 +424,6 @@ export interface LegOutput {
   time: TimeWish | null;
   /** On the step card in place of the leg's own words. */
   say?: string;
-  /** What it turns to: an axis of the craft, and where that is to point. For whoever shows the way; the sticks are in `channels`. */
-  aims?: { axis: Vec3Tuple; dir: Vec3Tuple };
   /** What only the books of a place can do, asked in the name of whoever gave the goal. */
   ask?: { settlement: SettlementId; op: Extract<SettlementAsk, { op: 'fill' }> };
 }

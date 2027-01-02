@@ -26,8 +26,6 @@ describe('a goal in the shared universe', { timeout: 120_000 }, () => {
     await b.auto();
     await picks(b, 800);
     await b.reads(PANEL, /About \d+ in \d+ to get there, by estimate\. Riskiest part: .*Raise the orbit \d+ m\/s.*Uses \d+ m\/s of [\d,]+ m\/s, there in/);
-    // (Whoever wants to be shown the way flies in practice.)
-    expect(b.sees(on('guide'))).toBe('');
     expect(kept()).toEqual([]);
     expect(b.sees(CARD)).toBe('');
   });

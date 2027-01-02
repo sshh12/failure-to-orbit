@@ -1,6 +1,6 @@
 /**
  * Goals as a player meets them, on the whole page without a browser: they say where to go, see how likely it is or why it cannot be, let
- * Auto fly it, take the ship and give it back, or are shown the way with their own keys.
+ * Auto fly it, and take the ship and give it back.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGame } from '@/app/game';
@@ -14,7 +14,7 @@ import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { gameDeps } from '../../support/headlessGame';
 import type { Box } from '../../support/headlessPage';
 import { KEYS, type Thumbs } from '../../support/headlessThumbs';
-import { AUTO, find, fly, flyInHands, GUIDE, on, opens, orbit, page, row, sees, tap, tapsAgain, type Flight } from './goalPage';
+import { AUTO, find, fly, flyInHands, on, opens, orbit, page, row, sees, tap, tapsAgain, type Flight } from './goalPage';
 
 /** A hill on the flat ground of a world. */
 const hill = vi.hoisted((): { is: null | ((body: string, dir: Vec3) => number) } => ({ is: null }));
@@ -112,6 +112,23 @@ describe('where to', () => {
     await page.frames(5);
     expect(panel()).toMatch(/Not possible\. .*m\/s short/);
     expect(find(on('auto'))).toBeNull();
+  });
+
+  it('says on the plan why Auto does not fly it where there is no way any more by the time it is asked to', async () => {
+    let lost = false;
+    await fly(defs, PAD, { planner: (...ask) => (lost && ask[3].kind === 'orbit' ? { ok: false, reason: 'It is 90 m/s short.', missing: [], instead: null } : plan(...ask)) });
+    await tap(AUTO);
+    await tap(orbit('earth'));
+    lost = true;
+    await tap(on('auto'));
+    expect(panel()).toMatch(/Orbit Earth.*It is 90 m\/s short/);
+    expect(find(on('auto'))).toBeNull();
+    expect(step()).toBe('');
+    lost = false;
+    await tap(on('back'));
+    await tap(orbit('earth'));
+    await tap(on('auto'));
+    expect(step()).toMatch(/AUTO .*Climb/);
   });
 
   it('says that it is working the way out before it does', async () => {
@@ -363,68 +380,6 @@ describe('Auto', () => {
   });
 });
 
-describe('Guide me', () => {
-  const says = (): string => sees(`${GUIDE} .gtitle`);
-  async function led(): Promise<Flight> {
-    const flight = await fly(defs, PAD);
-    await tap(AUTO);
-    await tap(orbit('earth'));
-    await tap(on('guide'));
-    return flight;
-  }
-
-  it('shows the next key and where the lever belongs, and moves nothing itself', async () => {
-    const { game } = await led();
-    expect(says()).toBe('Open the throttle');
-    expect(sees(`${GUIDE} .gkeys`)).toContain('Press');
-    expect(find('[data-testid="guide-lever"]')!.hidden).toBe(false);
-    await page.frames(120);
-    expect(game.snapshot().readouts.throttle).toBe(0);
-    expect(game.snapshot().readouts.thrust).toBe(0);
-
-    await page.key('ShiftLeft', 130);
-    await page.frames(10);
-    expect(says()).toBe('Stage now');
-    await page.key('Space');
-    await page.frames(300);
-    expect(game.snapshot().readouts.thrust).toBeGreaterThan(0);
-    expect(says()).not.toBe('Stage now');
-  });
-
-  it('has Auto fly to the place that was chosen also when it knows no way there itself', async () => {
-    let lost = false;
-    await fly(defs, PAD, { planner: (...ask) => (lost && ask[3].kind === 'orbit' ? { ok: false, reason: 'It is 90 m/s short.', missing: [], instead: null } : plan(...ask)) });
-    await tap(AUTO);
-    await tap(orbit('earth'));
-    lost = true;
-    await tap(on('guide'));
-    expect(await page.until(() => says() === 'The way is lost', 1200)).toBe(true);
-    // Still no way: it says so.
-    await tap(AUTO);
-    expect(panel()).toMatch(/Orbit Earth.*It is 90 m\/s short/);
-    await tap(on('close'));
-    lost = false;
-    await tap(AUTO);
-    await page.frames(30);
-    expect(step()).toMatch(/AUTO .*Climb/);
-  });
-
-  it('hands over to Auto at any step', async () => {
-    const { game } = await led();
-    await page.key('ShiftLeft', 90);
-    await tap(AUTO);
-    expect(step()).toContain('AUTO');
-    expect(await page.until(() => game.snapshot().readouts.altitudeAsl > 250, 4000)).toBe(true);
-  });
-
-  it('is put away like any card', async () => {
-    await led();
-    await tap(`${GUIDE} .gclose`);
-    expect(step()).toBe('');
-    expect(find('[data-testid="guide-lever"]')!.hidden).toBe(true);
-  });
-});
-
 describe('while the way is being worked out', () => {
   /** Auto was pressed for a landing, and has not yet found the way. */
   async function pressed(): Promise<ReturnType<typeof slowPlanner> & { flight: Flight }> {
@@ -604,22 +559,22 @@ describe('on a phone', () => {
     t.game.stop();
   });
 
-  /** "Guide me" tapped where the button for the next stage lies under it. */
-  async function guided(): Promise<{ t: Thumbs; at: { x: number; y: number } }> {
+  /** A plan shut by a tap where the button for the next stage lies under it. */
+  async function shut(): Promise<{ t: Thumbs; at: { x: number; y: number } }> {
     const { t } = await flyInHands(defs, PAD, PHONE);
     await page.frames(60);
     await t.tap('auto');
     await tap(orbit('earth'));
     const at = t.control('main')!;
-    const guide = find(on('guide'))!;
-    page.send(guide, 'pointerdown', { clientX: at.x, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
-    page.send(guide, 'click', { clientX: at.x, clientY: at.y, pointerId: 5, detail: 1 });
+    const close = find(on('close'))!;
+    page.send(close, 'pointerdown', { clientX: at.x, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    page.send(close, 'click', { clientX: at.x, clientY: at.y, pointerId: 5, detail: 1 });
     await page.frames(6);
     return { t, at };
   }
 
   it('fires nothing that lies under a sheet which the first of two taps has shut', async () => {
-    const { t, at } = await guided();
+    const { t, at } = await shut();
     // (Whatever the other thumb does meanwhile.)
     t.down(1, t.control('stick')!);
     await t.tap(at);
@@ -634,7 +589,7 @@ describe('on a phone', () => {
   });
 
   it('hears whoever goes on tapping', async () => {
-    const { t, at } = await guided();
+    const { t, at } = await shut();
     for (let i = 0; i < 5; i++) {
       await t.tap(at);
       await page.frames(18);
@@ -662,8 +617,8 @@ describe('on a phone', () => {
     await t.tap('auto');
     await tap(orbit('earth'));
     const at = { x: t.control('lever')!.x, y: t.control('lever')!.y + 60 };
-    page.send(find(on('guide'))!, 'pointerdown', { clientX: at.x - 10, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
-    find(on('guide'))!.click();
+    page.send(find(on('close'))!, 'pointerdown', { clientX: at.x - 10, clientY: at.y, pointerType: 'touch', pointerId: 5, timeStamp: page.now() });
+    find(on('close'))!.click();
     await page.frames(10);
     t.down(1, at);
     for (let i = 0; i < 12; i++) {
@@ -703,23 +658,6 @@ describe('on a phone', () => {
     expect(step()).toContain('You have the ship.');
     expect(t.readouts.throttle).toBeLessThan(0.9);
     expect(t.readouts.throttle).toBeGreaterThan(0.3);
-    t.game.stop();
-  });
-
-  it('shows on its own lever where the guide wants it, and speaks of nothing a phone does not have', async () => {
-    const { t } = await flyInHands(defs, PAD);
-    await t.tap('auto');
-    await tap(orbit('earth'));
-    await tap(on('guide'));
-    expect(sees(`${GUIDE} .gtitle`)).toBe('Open the throttle');
-    expect(sees(`${GUIDE} .gkeys`)).toBe('Pull Thr ↑');
-    expect(t.has('lever', 'lead')).toBe(true);
-    const mark = (): Box => t.glass.querySelector('[data-testid="glass-want"]')!;
-    expect(mark().hidden).toBe(false);
-    expect(mark().style['transform']).toBe('translateY(0.0%)');
-    for (const part of ['.gtitle', '.gtext', '.gkeys']) expect(`${step()} ${sees(`${GUIDE} ${part}`)}`).not.toMatch(KEYS);
-    await tap(`${GUIDE} .gclose`);
-    expect(mark().hidden).toBe(true);
     t.game.stop();
   });
 });

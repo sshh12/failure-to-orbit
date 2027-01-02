@@ -33,7 +33,7 @@ export function handsSay(press: readonly Press[], push: Push, stands: number, dt
 export const shipKeys = (defs: DefLibrary): ControlNames => keyNames(createHandPlaces(defs).craft);
 
 /** What the key with this cap does. */
-export function under(names: ControlNames, cap: string): { press: Press } | { axis: PushAxis; value: 1 | -1 } {
+function under(names: ControlNames, cap: string): { press: Press } | { axis: PushAxis; value: 1 | -1 } {
   const press = [...Object.values(ACTIONS), ...HOLDS.map((h): Press => `sas:${h}`)].find((a) => names.key(a) === cap);
   if (press) return { press };
   for (const axis of ['throttle', ...AXES.map(([, a]) => a)] as PushAxis[]) for (const value of [1, -1] as const) if (names.axis(axis, value) === cap) return { axis, value };

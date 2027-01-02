@@ -17,7 +17,7 @@ export interface GoalDesk extends GamePart {
   readonly goals: GoalPicker | null;
   /** The flight has goals, and they are not on the page yet. */
   readonly coming: boolean;
-  /** What is done before each control tick of the session, while somebody other than the player flies or leads. */
+  /** What is done before each control tick of the session, while somebody other than the player flies. */
   readonly onControlTick: (() => void) | undefined;
   /** The ship is the pilot's now, where the page asked for one. `mission`: what the launch carried; absent, the page's own scenario. */
   takeOver(mission?: ScenarioDef): void;
@@ -106,15 +106,14 @@ export function createGoalDesk(g: GameScene, { planner }: GoalDeskOptions = {}):
   };
 }
 
-/** The goals as the assist asks for them: its button and its card. */
+/** The goals as the assist asks for them: its button, and whether one flies. */
 export const goalAssist = (g: GameScene): GoalAssist => ({
   get button() {
     return g.goalDesk?.goals?.button;
   },
-  get card() {
-    return g.goalDesk?.goals?.card;
+  get flies() {
+    return g.goalDesk?.goals?.flies ?? false;
   },
   press: (byKey) => g.goalDesk?.goals?.press(byKey),
-  putAway: () => g.goalDesk?.goals?.putAway(),
   giveWay: () => g.goalDesk?.goals?.giveWay(),
 });

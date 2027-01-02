@@ -40,7 +40,7 @@ describe('auto in practice', () => {
     p.hands = NEUTRAL_CONTROLS;
     await p.plays(3);
     expect(p.goal.state).toBe('flying');
-    expect(p.goal.leg!.say).toMatch(/^Press Auto, or I let go in [345] s\.$/);
+    expect(p.goal.leg!.say).toMatch(/^I let go in [345] s\.$/);
     await p.plays(8);
     expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand', reason: 'You have the ship. Auto takes it back from here.' });
     // It is theirs as it flew: the engines burn on.
@@ -172,7 +172,7 @@ describe('auto in practice', () => {
     }
     expect(p.goal).toMatchObject({ state: 'flying', leg: { say: 'You set the thrust, I do the rest.' } });
     await p.plays(1);
-    expect(p.goal.leg!.say).toMatch(/^Press Auto, or I let go in \d s\.$/);
+    expect(p.goal.leg!.say).toMatch(/^I let go in \d s\.$/);
     await p.plays(6);
     expect(p.goal).toMatchObject({ state: 'held', heldBy: 'hand' });
     expect(p.session.active!.throttle).toBeCloseTo(0.5, 2);

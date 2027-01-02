@@ -626,7 +626,7 @@ export function createThumbs(g: GameScene, inFlight: boolean): Thumbs {
       glass.draw({
         grips: touch.grips,
         pushes,
-        levers: flies() && !slides ? { lever: { asked, applied: s.readouts.throttle, wanted: g.goalDesk?.goals?.lever ?? null, other: plan } } : leversOf(s),
+        levers: flies() && !slides ? { lever: { asked, applied: s.readouts.throttle, other: plan } } : leversOf(s),
         on,
         lead: lead?.slot ?? null,
         way,
