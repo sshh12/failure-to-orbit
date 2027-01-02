@@ -111,7 +111,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
       // EVERY MESSAGE KIND, A WELL-FORMED ONE, AND ITS FIELDS.
       let id = 100;
       const kinds: { name: string; make: () => ClientMessage; fields: Path[] }[] = [
-        { name: 'enter craft', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'X' }), fields: [['reqId'], ['request', 'vehicle'], ['request', 'site'], ['request', 'pad'], ['request', 'name'], ['request', 'owner'], ['request', 'access'], ['request', 'load'], ['request', 'slot', 'kind']] },
+        { name: 'enter craft', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'live' }, name: 'X' }), fields: [['reqId'], ['request', 'vehicle'], ['request', 'site'], ['request', 'pad'], ['request', 'name'], ['request', 'access'], ['request', 'load'], ['request', 'slot', 'kind']] },
         { name: 'enter craft, cohort', make: () => launch(++id, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-3', slot: { kind: 'cohort', tick: 112_588_900_000 }, name: 'X' }), fields: [['request', 'slot', 'tick']] },
         { name: 'enterCancel', make: () => ({ type: 'enterCancel', reqId: ++id }), fields: [['reqId']] },
         { name: 'enter station', make: () => board(++id, seated[1]!), fields: [['reqId'], ['request', 'craft'], ['request', 'station']] },

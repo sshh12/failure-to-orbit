@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Access } from '@/core/contracts/assembly';
 import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import type { SpawnRequest } from '@/core/contracts/session';
-import type { EnterRequest } from '@/core/contracts/things';
+import { DEFAULT_ACCESS, type EnterRequest } from '@/core/contracts/things';
 import type { ClientMessage } from '@/core/contracts/wire';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
@@ -626,7 +626,7 @@ describe('from a pad', () => {
     expect(c.u.vessel(craft)!.crafts[0]!.ownerId).toBe('ann');
   });
 
-  it('one that was ordered for its owner alone lets nobody else aboard; whoever was in it is where everybody begins', () => {
+  it('one that is its owner\'s alone lets nobody else aboard, whatever it was before; whoever was in it is where everybody begins', () => {
     const c = coast();
     for (const who of ['ann', 'bob']) c.u.connect(who, who.toUpperCase());
     const ready = c.u.prepare('ann', { site: pad().site, pad: null, name: 'Ready', access: 'owner' }, { ...LIGHT_FACTS, vehicleId: KESTREL });
@@ -638,6 +638,7 @@ describe('from a pad', () => {
     comeIn(c, 'bob', { kind: 'station', craft: ready.vesselId });
     c.u.leave('bob');
     c.u.leave('ann');
+    expect(c.u.manage('ann', { kind: 'thing', craft: ready.vesselId, access: DEFAULT_ACCESS })).toEqual({ ok: true });
     wait(c, 11);
     expect(c.u.enter('bob', { kind: 'station', craft: ready.vesselId, station: 'cdr' })).toEqual(only);
     comeIn(c, 'bob', { kind: 'last' });
