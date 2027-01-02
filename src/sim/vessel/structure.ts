@@ -174,6 +174,8 @@ export interface Structure {
   /** Lowest y of any probe or bound in VES (where the vessel rests). */
   baseY: number;
   sasAvailable: boolean;
+  /** No part of it gives command, and none has a canopy: a piece of it alone is wreckage, whatever state it is in. */
+  bare: boolean;
   /** Maximum commanded rate, rad/s. */
   maxRate: number;
   crew: number;
@@ -373,6 +375,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     boundingRadius: 0,
     baseY: Infinity,
     sasAvailable: false,
+    bare: !parts.some(({ def: { modules, form } }) => modules.some((m) => m.type === 'command' || m.type === 'parachute') || form?.stations?.some((x) => x.helm) === true),
     maxRate: 0,
     crew: 0,
     seats: [],
